@@ -244,7 +244,7 @@ git commit -m "feat(backend): add idempotent college demo data loader"
     - `GET /api/v1/categories`（返回 `{expense_presets, income_presets, custom_categories: [{id, direction, name}]}`）、`POST /api/v1/categories`（新建自定义收支分类，重名返 409，成功返 201）、`DELETE /api/v1/categories/{category_id}`（返 204）
     - `GET /api/v1/budget?month=YYYY-MM`（无记录返回默认 `limit_cents=150000, is_default=True`）、`PUT /api/v1/budget`（入参 `year_month`, `limit_cents > 0`）
 
-- [ ] **Step 1: 编写账单解析、手写自定义收支/分类与规则学习测试 `backend/tests/test_bills.py`**
+- [x] **Step 1: 编写账单解析、手写自定义收支/分类与规则学习测试 `backend/tests/test_bills.py`**
 
 测试须覆盖（含 Review Focus #1）：
 - **WeChat CSV 测试**：构造带 16 行顶部说明、含 `¥1,234.50` 与 `¥18.50`、含一条“中性交易/不计收支”与一条“已全额退款”的 UTF-8-SIG 微信账单 CSV，验证仅导入有效收支记录、金额准确转为整数分（`123450`、`1850`），且**再次导入同一文件时 `imported_count == 0`、`duplicate_count > 0`**。
@@ -253,23 +253,23 @@ git commit -m "feat(backend): add idempotent college demo data loader"
 - **规则记忆与历史回刷测试**：两笔同商户“校门口小卖部”账单先自动分类，对第一笔调用 `PATCH` 改为 `奶茶零食` 并传 `remember_rule=True, apply_to_history=True`，验证第二笔历史账单同步更新，且随后新导入同商户账单直接命中个人规则 `奶茶零食`。
 - **用户隔离与预算测试**：用户 B 无法读取/修改/删除用户 A 的账单与自定义分类（返 404）；`PUT /api/v1/budget` 持久化后 `GET` 返回新限额。
 
-- [ ] **Step 2: 运行测试确认失败**
+- [x] **Step 2: 运行测试确认失败**
 
 Run: `pytest backend/tests/test_bills.py -v`
 Expected: FAIL
 
-- [ ] **Step 3: 实现 `bill_parser.py`、`categorizer.py`、`schemas/bills.py` 与 `api/bills.py`**
+- [x] **Step 3: 实现 `bill_parser.py`、`categorizer.py`、`schemas/bills.py` 与 `api/bills.py`**
 
 关键要求：
 - `bill_parser.py`：支持 `.csv` 与 `.xlsx`（`openpyxl` 读取）。CSV 按 `utf-8-sig` → `gb18030` → `gbk` 顺序解码；逐行扫描定位同时包含时间列（如 `交易时间`）和金额列（如 `金额`）的真实表头行；识别微信/支付宝/标准模板；忽略“不计收支/中性交易/已全额退款”；生成 `dedup_hash`（有平台单号用单号哈希，否则用 `occurred_at|direction|amount_cents|merchant|item_desc` 做 SHA-256）。
 - `categorizer.py`：严格按三级优先级执行：① `merchant_category_rules` 精确/子串匹配 → ② 校园场景关键词词典 → ③ `scikit-learn` `TfidfVectorizer(analyzer="char_wb", ngram_range=(1, 2))` + `LogisticRegression`（使用内置约 80 条中文校园标注样本 + 用户历史标注实时/缓存训练）。
 
-- [ ] **Step 4: 运行测试验证通过**
+- [x] **Step 4: 运行测试验证通过**
 
 Run: `pytest backend/tests/test_bills.py -v`
 Expected: PASS
 
-- [ ] **Step 5: 提交代码**
+- [x] **Step 5: 提交代码**
 
 ```bash
 git add backend/app/schemas/bills.py backend/app/services/bill_parser.py backend/app/services/categorizer.py backend/app/api/bills.py backend/app/main.py backend/tests/test_bills.py
