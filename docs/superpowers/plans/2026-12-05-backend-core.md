@@ -174,7 +174,7 @@ git commit -m "feat(backend): scaffold FastAPI app, SQLite schema, and JWT auth"
   - `clear_demo_data(db: Session, user_id: int) -> dict`（仅清理当前用户 `is_demo=True` 数据，绝不删除该用户真实导入数据）
   - 路由：`POST /api/v1/demo/load`、`DELETE /api/v1/demo/clear`（均需登录）
 
-- [ ] **Step 1: 编写演示数据幂等性与隔离测试 `backend/tests/test_demo.py`**
+- [x] **Step 1: 编写演示数据幂等性与隔离测试 `backend/tests/test_demo.py`**
 
 测试须覆盖：
 ```python
@@ -193,24 +193,24 @@ def test_demo_load_is_idempotent_and_preserves_real_data(client, auth_headers, s
     assert r_clear.status_code == 200
 ```
 
-- [ ] **Step 2: 运行测试确认失败**
+- [x] **Step 2: 运行测试确认失败**
 
 Run: `pytest backend/tests/test_demo.py -v`
 Expected: FAIL（路由 404）
 
-- [ ] **Step 3: 实现 `demo_service.py` 与 `api/demo.py` 并挂载到 `main.py`**
+- [x] **Step 3: 实现 `demo_service.py` 与 `api/demo.py` 并挂载到 `main.py`**
 
 关键要求：
 - 固定随机种子（基于 `user_id`）生成近 3 个月（含当前自然月）贴近大学生的模拟数据：覆盖 8 个预设分类 + 每月月初生活费入账 `150000` 分，含外卖/奶茶高频记录和 1～2 笔显著大额消费（供后续异常检测与拿铁因子模块直接呈现效果）。
 - 生成“308 宿舍合买”分账组（成员 `["我", "张三", "李四", "王五"]`），含 3 笔不同垫付人（`我`、`张三`、`李四`）的聚餐与日用品分账单，确保未优化前存在多向互欠、清账后明显减少转账笔数。
 - `load_demo_data` 开头先调用 `clear_demo_data` 保证严格幂等。
 
-- [ ] **Step 4: 运行测试验证通过**
+- [x] **Step 4: 运行测试验证通过**
 
 Run: `pytest backend/tests/test_demo.py -v`
 Expected: PASS
 
-- [ ] **Step 5: 提交代码**
+- [x] **Step 5: 提交代码**
 
 ```bash
 git add backend/app/services/demo_service.py backend/app/api/demo.py backend/app/main.py backend/tests/test_demo.py
