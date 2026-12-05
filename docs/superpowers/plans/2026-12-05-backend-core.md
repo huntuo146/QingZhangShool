@@ -294,31 +294,31 @@ git commit -m "feat(backend): add WeChat/Alipay bill import, hybrid categorizer,
   - `MonthlyAnalyticsOut` 字段：`year_month`, `total_expense_cents`, `total_income_cents`, `net_balance_cents`, `budget_limit_cents`, `budget_used_ratio`, `budget_status` (`"ok" | "warning" | "exceeded"`), `mom_expense_delta_ratio` (`float | None`), `category_breakdown: list[{category, amount_cents, ratio, count}]`, `daily_trend: list[{date, amount_cents}]`, `latte_factor: {takeout_count, takeout_cents, drink_snack_count, drink_snack_cents, combined_ratio}`, `anomalies: list[{bill_id, occurred_at, merchant, category, amount_cents, reason}]`, `forecast: {projected_expense_cents, projected_remaining_cents, confidence: "high" | "medium" | "low", note: str}`
   - 路由：`GET /api/v1/analytics/monthly?month=YYYY-MM`（默认当前自然月）
 
-- [ ] **Step 1: 编写月度统计、预测与边界测试 `backend/tests/test_analytics.py`**
+- [x] **Step 1: 编写月度统计、预测与边界测试 `backend/tests/test_analytics.py`**
 
 测试须覆盖（含 Review Focus #2）：
 - **空月边界测试**：新用户无任何账单请求 `GET /api/v1/analytics/monthly?month=2026-12`，必须返回 200、`total_expense_cents == 0`、`budget_status == "ok"`、`forecast.confidence == "low"`，绝不报错。
 - **月初 1～3 天退化测试**：仅在 12 月 1～2 日各有 1 笔消费且 `today=date(2026, 12, 2)` 调用 `compute_monthly_analytics`，验证不会触发除零或极端爆炸预测值，且 `forecast.confidence == "low"`。
 - **完整月度分析测试**：加载模拟数据或插入 15 天消费 + 1 笔 ¥899 大额耳机消费 + 预算 ¥1000，验证 `category_breakdown` 之和等于 `total_expense_cents`、`latte_factor` 准确统计外卖与奶茶频次金额、大额耳机出现在 `anomalies` 中、预算超 80%/100% 时 `budget_status` 分别准确为 `"warning"` / `"exceeded"`，以及 `projected_expense_cents >= total_expense_cents`。
 
-- [ ] **Step 2: 运行测试确认失败**
+- [x] **Step 2: 运行测试确认失败**
 
 Run: `pytest backend/tests/test_analytics.py -v`
 Expected: FAIL
 
-- [ ] **Step 3: 实现 `analytics_service.py`、`schemas/analytics.py` 与 `api/analytics.py`**
+- [x] **Step 3: 实现 `analytics_service.py`、`schemas/analytics.py` 与 `api/analytics.py`**
 
 关键要求：
 - 用 `pandas.DataFrame` 完成月度聚合、分类占比、按日补齐 0 值序列与环比计算。
 - 结余预测：若查询历史整月，`projected_expense_cents = total_expense_cents`（`confidence="high"`）；若查询当前进行中月份且已过天数 ≥ 4 且消费天数 ≥ 3，使用 `scikit-learn` `Ridge(alpha=1.0)` 对累计每日支出曲线拟合月底值并与加权日均消费做平滑混合（且下界不低于已花费金额）；否则退化为基于上月日均或月预算日均的保守估算（`confidence="low"`）。
 - 异常检测：支出笔数 ≥ 5 时使用 `Q3 + 1.5 * IQR`（且金额不低于 10000 分即 ¥100）标记单笔大额异常。
 
-- [ ] **Step 4: 运行测试验证通过**
+- [x] **Step 4: 运行测试验证通过**
 
 Run: `pytest backend/tests/test_analytics.py -v`
 Expected: PASS
 
-- [ ] **Step 5: 提交代码**
+- [x] **Step 5: 提交代码**
 
 ```bash
 git add backend/app/schemas/analytics.py backend/app/services/analytics_service.py backend/app/api/analytics.py backend/app/main.py backend/tests/test_analytics.py
