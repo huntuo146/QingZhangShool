@@ -108,7 +108,7 @@ D:\python\
   - 路由：`GET /health` → `{"status": "ok", "version": "1.0.0"}`；`POST /api/v1/auth/register`（入参 `username` 3-32 字符、`password` ≥6 字符，重名返 409，成功返 201 `TokenResponse`）；`POST /api/v1/auth/login`（返 `TokenResponse{access_token, token_type, user}`）；`GET /api/v1/auth/me`（返 `UserOut{id, username, created_at}`）
   - `tests/conftest.py` 提供 `client`、`db_session`、`auth_headers`、`second_user_headers` 供后续全部任务复用
 
-- [ ] **Step 1: 编写认证与健康检查测试 `backend/tests/conftest.py` 与 `backend/tests/test_auth.py`**
+- [x] **Step 1: 编写认证与健康检查测试 `backend/tests/conftest.py` 与 `backend/tests/test_auth.py`**
 
 测试须覆盖：
 ```python
@@ -133,12 +133,12 @@ def test_register_login_and_me_flow(client):
     assert client.get("/api/v1/auth/me").status_code == 401
 ```
 
-- [ ] **Step 2: 运行测试确认初始失败**
+- [x] **Step 2: 运行测试确认初始失败**
 
 Run: `pytest backend/tests/test_auth.py -v`
 Expected: FAIL（模块或路由尚未实现）
 
-- [ ] **Step 3: 创建 `requirements.txt`、核心配置、安全模块、10 张 SQLite ORM 表、认证路由与 `main.py`**
+- [x] **Step 3: 创建 `requirements.txt`、核心配置、安全模块、10 张 SQLite ORM 表、认证路由与 `main.py`**
 
 关键要求：
 - `config.py`：若未设置 `JWT_SECRET_KEY` 环境变量，自动生成 32 字节随机十六进制密钥并持久化至 `<db_dir>/.jwt_secret`，避免重启后历史 Token 失效。
@@ -146,12 +146,12 @@ Expected: FAIL（模块或路由尚未实现）
 - `models.py`：严格按设计文档 §7 定义 10 张表及唯一约束（含 `Transaction.note`、`CustomCategory` 与 `AIReport.source_type` / `redaction_stats_json`），金额列均为 `Integer`（`*_cents`），外键设置级联删除（`SplitGroup` → `SplitBill`/`SplitSettlement`，`SplitBill` → `SplitItem`）。
 - `security.py`：用 `hashlib.pbkdf2_hmac("sha256", ...)` 实现密码加盐哈希与校验，PyJWT（`HS256`）签发/校验 Token。
 
-- [ ] **Step 4: 运行测试验证通过**
+- [x] **Step 4: 运行测试验证通过**
 
 Run: `pytest backend/tests/test_auth.py -v`
 Expected: PASS（全部通过）
 
-- [ ] **Step 5: 提交代码**
+- [x] **Step 5: 提交代码**
 
 ```bash
 git add backend/
