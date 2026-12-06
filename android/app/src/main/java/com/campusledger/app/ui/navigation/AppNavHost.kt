@@ -69,7 +69,7 @@ private val MAIN_TABS = listOf(
     MainTab(DEST_DASHBOARD, "洞察", Icons.Filled.PieChart),
     MainTab(DEST_BILLS, "账单", Icons.Filled.ReceiptLong),
     MainTab(DEST_SPLITS, "分账", Icons.Filled.Groups),
-    MainTab(DEST_AI, "AI 顾问", Icons.Filled.AutoAwesome)
+    MainTab(DEST_SETTINGS, "设置", Icons.Filled.Settings)
 )
 
 private val MAIN_ROUTES: Set<String> = MAIN_TABS.map { it.route }.toSet()
@@ -145,21 +145,11 @@ fun AppNavHost(
                     actionIconContentColor = MaterialTheme.colorScheme.onPrimary
                 ),
                 navigationIcon = {
-                    if (currentRoute == DEST_SETTINGS) {
+                    if (currentRoute == DEST_AI) {
                         IconButton(onClick = { navController.popBackStack() }) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                                 contentDescription = "返回"
-                            )
-                        }
-                    }
-                },
-                actions = {
-                    if (currentRoute != DEST_SETTINGS) {
-                        IconButton(onClick = { navController.navigate(DEST_SETTINGS) }) {
-                            Icon(
-                                imageVector = Icons.Filled.Settings,
-                                contentDescription = "设置"
                             )
                         }
                     }
@@ -191,7 +181,8 @@ fun AppNavHost(
                     viewModel = viewModel<DashboardViewModel>(
                         factory = DashboardViewModel.Factory(
                             container.billRepository,
-                            container.authRepository
+                            container.authRepository,
+                            container.prefs
                         )
                     ),
                     onNavigateToBills = { navigateToTab(navController, DEST_BILLS) },
@@ -203,7 +194,11 @@ fun AppNavHost(
             composable(DEST_BILLS) {
                 BillsScreen(
                     viewModel = viewModel<BillsViewModel>(
-                        factory = BillsViewModel.Factory(container.billRepository)
+                        factory = BillsViewModel.Factory(
+                            container.billRepository,
+                            container.splitRepository,
+                            container.prefs
+                        )
                     ),
                     onShowSnackbar = { message ->
                         scope.launch { snackbarHostState.showSnackbar(message) }
@@ -228,7 +223,7 @@ fun AppNavHost(
                     viewModel = viewModel<AiViewModel>(
                         factory = AiViewModel.Factory(container.aiRepository, container.prefs)
                     ),
-                    onNavigateToSettings = { navController.navigate(DEST_SETTINGS) },
+                    onNavigateToSettings = { navController.popBackStack() },
                     onShowSnackbar = { message ->
                         scope.launch { snackbarHostState.showSnackbar(message) }
                     }
@@ -244,6 +239,7 @@ fun AppNavHost(
                             container.billRepository
                         )
                     ),
+                    onOpenAiAdvisor = { navController.navigate(DEST_AI) },
                     onLoggedOut = {
                         runCatching { navController.popBackStack(DEST_DASHBOARD, inclusive = false) }
                         isLoggedIn = false

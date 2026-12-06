@@ -9,21 +9,24 @@ import com.campusledger.app.data.repository.AiRepository
 import com.campusledger.app.data.repository.AuthRepository
 import com.campusledger.app.data.repository.BillRepository
 import com.campusledger.app.ui.ai.AiPresets
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.time.YearMonth
+import java.util.Locale
 
 /** 设置页状态 */
 data class SettingsUiState(
-    // 账号与服务器
+    // 账号
     val username: String = "",
-    val serverUrlInput: String = "",
-    val isTestingServer: Boolean = false,
-    val serverMessage: String? = null,
-    val serverIsError: Boolean = false,
-    // AI 配置
+    // AI 配置与自动拉取模型
     val presetId: String = AiPresets.ID_DEEPSEEK,
     val aiBaseUrl: String = "",
     val aiModelName: String = "",
@@ -33,13 +36,33 @@ data class SettingsUiState(
     val isTestingAi: Boolean = false,
     val aiTestMessage: String? = null,
     val aiTestIsError: Boolean = false,
+    val isFetchingModels: Boolean = false,
+    val availableModels: List<String> = emptyList(),
+    val showModelPicker: Boolean = false,
+    // 实用偏好与预算快捷设置
+    val currentMonthBudgetCents: Int? = null,
+    val isSavingBudget: Boolean = false,
+    val budgetWarningPercent: Int = 80,
+    val defaultOcrMode: String = "auto",
+    val defaultExpenseCategory: String = "餐饮",
+    val themeMode: String = "system",
+    val hideAmounts: Boolean = false,
+    val cacheSizeText: String = "计算中…",
+    val isClearingCache: Boolean = false,
     // 演示数据
     val isWorkingDemo: Boolean = false,
     val snackbarMessage: String? = null
-)
+) {
+    /** 当前是否已配置在线 AI Key */
+    val isOnlineAiConfigured: Boolean
+        get() = aiApiKey.isNotBlank() && aiBaseUrl.isNotBlank() && aiModelName.isNotBlank()
+}
 
 /**
- * 设置页 ViewModel：账号信息、服务器地址、AI 多厂商配置（Key 只进加密存储）、演示数据。
+ * 设置页 ViewModel：
+ * - AI 消费顾问配置（多厂商预设、加密 Key、自动拉取上游模型列表、连接测试）
+ * - 实用偏好（本月总预算快捷修改、预算预警线、OCR 默认模式、默认记账分类、主题模式、金额隐私遮挡、缓存清理）
+ * - 演示数据与账号退出（已按运营要求隐去后端服务器地址配置项）
  */
 class SettingsViewModel(
     private val prefs: AppPreferences,
@@ -51,18 +74,44 @@ class SettingsViewModel(
     private val _uiState = MutableStateFlow(
         SettingsUiState(
             username = authRepository.currentUsername().orEmpty(),
-            serverUrlInput = authRepository.getServerBaseUrl(),
             presetId = prefs.aiProviderPreset,
             aiBaseUrl = prefs.aiBaseUrl,
             aiModelName = prefs.aiModelName,
             aiApiKey = prefs.aiApiKey,
-            aiDesensitized = prefs.aiDesensitized
+            aiDesensitized = prefs.aiDesensitized,
+            budgetWarningPercent = prefs.budgetWarningPercent,
+            defaultOcrMode = prefs.defaultOcrMode,
+            defaultExpenseCategory = prefs.defaultExpenseCategory,
+            themeMode = prefs.themeMode,
+            hideAmounts = prefs.hideAmounts
         )
     )
 
     val uiState: StateFlow<SettingsUiState> = _uiState.asStateFlow()
 
-    // ---------------- AI 预设与输入 ----------------
+    init {
+        viewModelScope.launch {
+            prefs.preferencesVersion.collect {
+                _uiState.update {
+                    it.copy(
+                        budgetWarningPercent = prefs.budgetWarningPercent,
+                        defaultOcrMode = prefs.defaultOcrMode,
+                        defaultExpenseCategory = prefs.defaultExpenseCategory,
+                        themeMode = prefs.themeMode,
+                        hideAmounts = prefs.hideAmounts
+                    )
+                }
+            }
+        }
+        viewModelScope.launch {
+            billRepository.dataVersion.drop(1).collect {
+                loadCurrentMonthBudget()
+            }
+        }
+        viewModelScope.launch { loadCurrentMonthBudget() }
+    }
+
+    // ---------------- AI 预设、输入与自动拉取模型 ----------------
 
     /** 切换预设：非 custom 立即回填 Base URL / Model，保留 API Key 与脱敏开关 */
     fun selectPreset(presetId: String) {
@@ -74,6 +123,7 @@ class SettingsViewModel(
                 aiModelName = prefs.aiModelName,
                 aiApiKey = prefs.aiApiKey,
                 aiDesensitized = prefs.aiDesensitized,
+                availableModels = emptyList(),
                 aiTestMessage = null,
                 aiTestIsError = false
             )
@@ -97,7 +147,96 @@ class SettingsViewModel(
     }
 
     fun toggleDesensitized() {
-        _uiState.update { it.copy(aiDesensitized = !it.aiDesensitized) }
+        val next = !_uiState.value.aiDesensitized
+        prefs.aiDesensitized = next
+        _uiState.update { it.copy(aiDesensitized = next) }
+    }
+
+    /** 自动向当前 Base URL 的 /models 接口拉取可用模型 ID 列表 */
+    fun fetchAvailableModels() {
+        if (_uiState.value.isFetchingModels) return
+
+        val normalized = UrlNormalizer.normalizeBaseUrl(_uiState.value.aiBaseUrl).getOrNull()
+        if (normalized == null) {
+            _uiState.update {
+                it.copy(
+                    aiTestMessage = "请先填写合法的 AI Base URL（http/https）",
+                    aiTestIsError = true
+                )
+            }
+            return
+        }
+
+        val cleanBaseUrl = normalized.trimEnd('/')
+        val apiKey = _uiState.value.aiApiKey.trim()
+        _uiState.update {
+            it.copy(
+                aiBaseUrl = cleanBaseUrl,
+                isFetchingModels = true,
+                aiTestMessage = null,
+                aiTestIsError = false
+            )
+        }
+
+        viewModelScope.launch {
+            aiRepository.fetchModels(baseUrl = cleanBaseUrl, apiKey = apiKey)
+                .onSuccess { result ->
+                    if (result.ok && result.models.isNotEmpty()) {
+                        _uiState.update {
+                            it.copy(
+                                isFetchingModels = false,
+                                availableModels = result.models,
+                                showModelPicker = true,
+                                aiTestIsError = false,
+                                aiTestMessage = result.message.ifBlank {
+                                    "已拉取 ${result.models.size} 个模型，点击即可选用"
+                                }
+                            )
+                        }
+                    } else {
+                        _uiState.update {
+                            it.copy(
+                                isFetchingModels = false,
+                                aiTestIsError = true,
+                                aiTestMessage = result.message.ifBlank { "未拉取到可用模型，请手动填写" }
+                            )
+                        }
+                    }
+                }
+                .onFailure { failure ->
+                    val raw = failure.message.orEmpty()
+                    val friendly = if (raw.contains("404")) {
+                        "拉取模型失败（404）：请确认服务端已更新最新代码，或手动填写模型 ID"
+                    } else {
+                        raw.ifBlank { "拉取模型列表失败" }
+                    }
+                    _uiState.update {
+                        it.copy(
+                            isFetchingModels = false,
+                            aiTestIsError = true,
+                            aiTestMessage = friendly
+                        )
+                    }
+                }
+        }
+    }
+
+    fun selectFetchedModel(modelId: String) {
+        val trimmed = modelId.trim()
+        if (trimmed.isEmpty()) return
+        prefs.aiModelName = trimmed
+        _uiState.update {
+            it.copy(
+                aiModelName = trimmed,
+                showModelPicker = false,
+                aiTestIsError = false,
+                aiTestMessage = "已选用模型：$trimmed（别忘了点「保存配置」）"
+            )
+        }
+    }
+
+    fun dismissModelPicker() {
+        _uiState.update { it.copy(showModelPicker = false) }
     }
 
     /** 校验并保存 AI 配置（API Key 仅进本地加密存储） */
@@ -169,78 +308,103 @@ class SettingsViewModel(
         }
     }
 
-    // ---------------- 服务器地址 ----------------
+    // ---------------- 预算与记账实用偏好 ----------------
 
-    fun updateServerUrlInput(value: String) {
-        _uiState.update {
-            it.copy(
-                serverUrlInput = value,
-                serverMessage = null,
-                serverIsError = false
-            )
-        }
-    }
-
-    /** 恢复安装包内置默认服务器地址 */
-    fun resetServerToDefault() {
-        if (_uiState.value.isTestingServer) return
-        val defaultUrl = authRepository.resetServerBaseUrlToDefault()
-        _uiState.update {
-            it.copy(
-                serverUrlInput = defaultUrl,
-                serverIsError = false,
-                serverMessage = "已恢复内置默认地址：$defaultUrl",
-                snackbarMessage = "已恢复默认服务器地址"
-            )
-        }
-    }
-
-    fun saveAndTestServer() {
-        if (_uiState.value.isTestingServer) return
-
-        val saved = authRepository.saveServerBaseUrl(_uiState.value.serverUrlInput)
-        val failure = saved.exceptionOrNull()
-        if (failure != null) {
-            _uiState.update {
-                it.copy(
-                    isTestingServer = false,
-                    serverIsError = true,
-                    serverMessage = "服务器地址格式有误：${failure.message ?: "请检查后重试"}"
-                )
+    private suspend fun loadCurrentMonthBudget() {
+        billRepository.getBudget(currentMonthParam())
+            .onSuccess { budget ->
+                _uiState.update {
+                    it.copy(currentMonthBudgetCents = budget.limitCents.takeIf { cents -> cents > 0 })
+                }
             }
+    }
+
+    fun saveCurrentMonthBudget(limitCents: Int, onSuccess: () -> Unit) {
+        if (_uiState.value.isSavingBudget) return
+        if (limitCents <= 0) {
+            _uiState.update { it.copy(snackbarMessage = "预算金额必须大于 0") }
             return
         }
 
-        val normalizedUrl = saved.getOrThrow()
-        _uiState.update {
-            it.copy(
-                serverUrlInput = normalizedUrl,
-                isTestingServer = true,
-                serverMessage = null,
-                serverIsError = false
-            )
-        }
-
+        _uiState.update { it.copy(isSavingBudget = true) }
         viewModelScope.launch {
-            authRepository.checkHealth()
-                .onSuccess { health ->
+            billRepository.upsertBudget(currentMonthParam(), limitCents)
+                .onSuccess { budget ->
                     _uiState.update {
                         it.copy(
-                            isTestingServer = false,
-                            serverIsError = false,
-                            serverMessage = "连接成功！status=${health.status}，version=${health.version}"
+                            isSavingBudget = false,
+                            currentMonthBudgetCents = budget.limitCents,
+                            snackbarMessage = "本月总预算已更新，洞察页将同步提醒"
                         )
                     }
+                    onSuccess()
                 }
                 .onFailure { error ->
                     _uiState.update {
                         it.copy(
-                            isTestingServer = false,
-                            serverIsError = true,
-                            serverMessage = error.message ?: "连接失败，请检查后端地址与网络"
+                            isSavingBudget = false,
+                            snackbarMessage = error.message ?: "保存本月预算失败"
                         )
                     }
                 }
+        }
+    }
+
+    fun selectBudgetWarningPercent(percent: Int) {
+        prefs.budgetWarningPercent = percent
+        _uiState.update {
+            it.copy(
+                budgetWarningPercent = percent,
+                snackbarMessage = "预算预警阈值已设为 $percent%"
+            )
+        }
+    }
+
+    fun selectDefaultOcrMode(mode: String) {
+        prefs.defaultOcrMode = mode
+        _uiState.update { it.copy(defaultOcrMode = mode) }
+    }
+
+    fun selectDefaultExpenseCategory(category: String) {
+        prefs.defaultExpenseCategory = category
+        _uiState.update { it.copy(defaultExpenseCategory = category) }
+    }
+
+    fun selectThemeMode(mode: String) {
+        prefs.themeMode = mode
+        _uiState.update { it.copy(themeMode = mode) }
+    }
+
+    fun toggleHideAmounts() {
+        val next = !_uiState.value.hideAmounts
+        prefs.hideAmounts = next
+        _uiState.update { it.copy(hideAmounts = next) }
+    }
+
+    fun refreshCacheSize(cacheDir: File) {
+        viewModelScope.launch {
+            val bytes = withContext(Dispatchers.IO) { computeImageCacheBytes(cacheDir) }
+            _uiState.update { it.copy(cacheSizeText = formatBytes(bytes)) }
+        }
+    }
+
+    fun clearImageCache(cacheDir: File) {
+        if (_uiState.value.isClearingCache) return
+        _uiState.update { it.copy(isClearingCache = true) }
+        viewModelScope.launch {
+            val freed = withContext(Dispatchers.IO) { deleteImageCacheFiles(cacheDir) }
+            val remaining = withContext(Dispatchers.IO) { computeImageCacheBytes(cacheDir) }
+            _uiState.update {
+                it.copy(
+                    isClearingCache = false,
+                    cacheSizeText = formatBytes(remaining),
+                    snackbarMessage = if (freed > 0L) {
+                        "已清理 ${formatBytes(freed)} 临时图片缓存"
+                    } else {
+                        "当前没有可清理的图片缓存"
+                    }
+                )
+            }
         }
     }
 
@@ -316,7 +480,11 @@ class SettingsViewModel(
 
     // ---------------- 内部 ----------------
 
-    /** 校验并持久化 AI 配置；返回错误文案，null 表示成功 */
+    private fun currentMonthParam(): String {
+        val now = YearMonth.now()
+        return "${now.year}-${now.monthValue.toString().padStart(2, '0')}"
+    }
+
     private fun persistAiConfig(): String? {
         val state = _uiState.value
 
@@ -325,7 +493,7 @@ class SettingsViewModel(
 
         val modelName = state.aiModelName.trim()
         if (modelName.isEmpty()) {
-            return "请填写模型名称，例如 deepseek-chat"
+            return "请填写或自动拉取模型名称，例如 deepseek-chat"
         }
 
         val baseUrl = normalized.trimEnd('/')
@@ -337,6 +505,37 @@ class SettingsViewModel(
 
         _uiState.update { it.copy(aiBaseUrl = baseUrl) }
         return null
+    }
+
+    private fun isTempImageFile(file: File): Boolean {
+        if (!file.isFile) return false
+        val name = file.name.lowercase()
+        return name.endsWith(".jpg") || name.endsWith(".jpeg") || name.endsWith(".png") || name.endsWith(".webp")
+    }
+
+    private fun computeImageCacheBytes(cacheDir: File): Long =
+        runCatching {
+            cacheDir.listFiles().orEmpty()
+                .filter(::isTempImageFile)
+                .sumOf { it.length().coerceAtLeast(0L) }
+        }.getOrDefault(0L)
+
+    private fun deleteImageCacheFiles(cacheDir: File): Long =
+        runCatching {
+            var freed = 0L
+            cacheDir.listFiles().orEmpty()
+                .filter(::isTempImageFile)
+                .forEach { file ->
+                    val size = file.length().coerceAtLeast(0L)
+                    if (file.delete()) freed += size
+                }
+            freed
+        }.getOrDefault(0L)
+
+    private fun formatBytes(bytes: Long): String = when {
+        bytes <= 0L -> "0 KB"
+        bytes < 1024L * 1024L -> "${(bytes / 1024L).coerceAtLeast(1L)} KB"
+        else -> String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
     }
 
     companion object {

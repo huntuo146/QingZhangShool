@@ -3,6 +3,8 @@ package com.campusledger.app.ui.dashboard
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,7 +20,11 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -59,6 +65,7 @@ import kotlin.math.roundToInt
  *
  * 外层用 `Box` 而非 `Scaffold`，避免与 `AppNavHost` 的 Scaffold 双重 insets。
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DashboardScreen(
     viewModel: DashboardViewModel,
@@ -109,6 +116,27 @@ fun DashboardScreen(
 
                 if (analytics != null) {
                     val isEmptyMonth = analytics.totalExpenseCents == 0 && analytics.totalIncomeCents == 0
+                    val isExceeded = analytics.budgetLimitCents > 0 &&
+                        analytics.totalExpenseCents > analytics.budgetLimitCents
+                    val openBudgetEditor = {
+                        val current = analytics.budgetLimitCents
+                        budgetInput = if (current > 0) {
+                            MoneyFormat.formatCents(current, withSymbol = false)
+                        } else {
+                            ""
+                        }
+                        budgetError = null
+                        showBudgetDialog = true
+                    }
+
+                    // 超支强提醒：只要本月已超总预算，顶部第一时间给出醒目警示
+                    if (isExceeded) {
+                        OverBudgetAlertCard(
+                            overCents = (analytics.totalExpenseCents - analytics.budgetLimitCents).coerceAtLeast(0),
+                            hideAmounts = uiState.hideAmounts,
+                            onEditBudget = openBudgetEditor
+                        )
+                    }
 
                     if (isEmptyMonth) {
                         EmptyGuideCard(
@@ -118,23 +146,23 @@ fun DashboardScreen(
                         )
                     }
 
-                    OverviewCard(analytics)
+                    OverviewCard(
+                        analytics = analytics,
+                        hideAmounts = uiState.hideAmounts,
+                        onToggleHideAmounts = viewModel::toggleHideAmounts
+                    )
 
                     BudgetCard(
                         analytics = analytics,
-                        onEditBudget = {
-                            val current = analytics.budgetLimitCents
-                            budgetInput = if (current > 0) {
-                                MoneyFormat.formatCents(current, withSymbol = false)
-                            } else {
-                                ""
-                            }
-                            budgetError = null
-                            showBudgetDialog = true
-                        }
+                        warningPercent = uiState.budgetWarningPercent,
+                        hideAmounts = uiState.hideAmounts,
+                        onEditBudget = openBudgetEditor
                     )
 
-                    ForecastCard(analytics.forecast)
+                    ForecastCard(
+                        forecast = analytics.forecast,
+                        hideAmounts = uiState.hideAmounts
+                    )
 
                     SectionCard(title = "消费结构") {
                         CategoryDonutChart(
@@ -149,14 +177,15 @@ fun DashboardScreen(
 
                     LatteFactorCard(
                         latteFactor = analytics.latteFactor,
-                        totalExpenseCents = analytics.totalExpenseCents
+                        totalExpenseCents = analytics.totalExpenseCents,
+                        hideAmounts = uiState.hideAmounts
                     )
 
                     if (analytics.anomalies.isNotEmpty()) {
                         SectionCard(title = "大额异常消费") {
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 analytics.anomalies.forEach { anomaly ->
-                                    AnomalyRow(anomaly)
+                                    AnomalyRow(anomaly, hideAmounts = uiState.hideAmounts)
                                 }
                             }
                         }
@@ -186,6 +215,7 @@ fun DashboardScreen(
     if (showAddSheet) {
         AddEditBillSheet(
             existingBill = null,
+            defaultExpenseCategory = uiState.defaultExpenseCategory,
             categories = uiState.categories,
             isSaving = uiState.isSavingBill,
             onDismiss = { showAddSheet = false },
@@ -206,21 +236,32 @@ fun DashboardScreen(
     if (showBudgetDialog) {
         AlertDialog(
             onDismissRequest = { showBudgetDialog = false },
-            title = { Text("设置本月预算") },
+            title = { Text("设置本月消费总预算") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "月份：${uiState.monthLabel}",
+                        text = "月份：${uiState.monthLabel}（超出后洞察页将醒目提醒注意消费）",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("1000", "1500", "2000", "2500", "3000").forEach { preset ->
+                            AssistChip(
+                                onClick = {
+                                    budgetInput = preset
+                                    budgetError = null
+                                },
+                                label = { Text("¥$preset") }
+                            )
+                        }
+                    }
                     OutlinedTextField(
                         value = budgetInput,
                         onValueChange = {
                             budgetInput = it
                             budgetError = null
                         },
-                        label = { Text("预算金额（元）") },
+                        label = { Text("总预算金额（元）") },
                         placeholder = { Text("例如：1500") },
                         singleLine = true,
                         isError = budgetError != null
@@ -367,8 +408,58 @@ private fun EmptyGuideCard(
     }
 }
 
+private fun displayMoney(cents: Int, hideAmounts: Boolean): String =
+    if (hideAmounts) "¥****" else MoneyFormat.formatCents(cents)
+
 @Composable
-private fun OverviewCard(analytics: MonthlyAnalyticsOut) {
+private fun OverBudgetAlertCard(
+    overCents: Int,
+    hideAmounts: Boolean,
+    onEditBudget: () -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Warning,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.error
+            )
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "本月预算已超出，请注意消费！",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onErrorContainer
+                )
+                Text(
+                    text = "当前已超支 ${displayMoney(overCents, hideAmounts)}，建议适当放缓本月支出节奏。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onErrorContainer
+                )
+            }
+            TextButton(onClick = onEditBudget) {
+                Text("调整", color = MaterialTheme.colorScheme.error)
+            }
+        }
+    }
+}
+
+@Composable
+private fun OverviewCard(
+    analytics: MonthlyAnalyticsOut,
+    hideAmounts: Boolean,
+    onToggleHideAmounts: () -> Unit
+) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -405,9 +496,16 @@ private fun OverviewCard(analytics: MonthlyAnalyticsOut) {
                         )
                     }
                 }
+                IconButton(onClick = onToggleHideAmounts) {
+                    Icon(
+                        imageVector = if (hideAmounts) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                        contentDescription = if (hideAmounts) "显示金额" else "隐藏金额",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
             Text(
-                text = MoneyFormat.formatCents(analytics.totalExpenseCents),
+                text = displayMoney(analytics.totalExpenseCents, hideAmounts),
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.primary
@@ -420,7 +518,7 @@ private fun OverviewCard(analytics: MonthlyAnalyticsOut) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = MoneyFormat.formatCents(analytics.totalIncomeCents),
+                        text = displayMoney(analytics.totalIncomeCents, hideAmounts),
                         style = MaterialTheme.typography.titleSmall
                     )
                 }
@@ -431,7 +529,7 @@ private fun OverviewCard(analytics: MonthlyAnalyticsOut) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = MoneyFormat.formatCents(analytics.netBalanceCents),
+                        text = displayMoney(analytics.netBalanceCents, hideAmounts),
                         style = MaterialTheme.typography.titleSmall
                     )
                 }
@@ -441,10 +539,34 @@ private fun OverviewCard(analytics: MonthlyAnalyticsOut) {
 }
 
 @Composable
-private fun BudgetCard(analytics: MonthlyAnalyticsOut, onEditBudget: () -> Unit) {
-    val usedRatio = analytics.budgetUsedRatio.coerceIn(0.0, 1.0).toFloat()
-    val percent = (analytics.budgetUsedRatio.coerceAtLeast(0.0) * 100).roundToInt()
+private fun BudgetCard(
+    analytics: MonthlyAnalyticsOut,
+    warningPercent: Int,
+    hideAmounts: Boolean,
+    onEditBudget: () -> Unit
+) {
     val hasBudget = analytics.budgetLimitCents > 0
+    val usedRatio = if (hasBudget) {
+        (analytics.totalExpenseCents.toDouble() / analytics.budgetLimitCents.toDouble())
+            .coerceIn(0.0, 1.0)
+            .toFloat()
+    } else {
+        0f
+    }
+    val percent = if (hasBudget) {
+        (analytics.totalExpenseCents.toDouble() / analytics.budgetLimitCents.toDouble() * 100.0)
+            .coerceAtLeast(0.0)
+            .roundToInt()
+    } else {
+        0
+    }
+    val remainingCents = analytics.budgetLimitCents - analytics.totalExpenseCents
+    val effectiveStatus = when {
+        !hasBudget -> "unset"
+        analytics.totalExpenseCents > analytics.budgetLimitCents -> "exceeded"
+        percent >= warningPercent -> "warning"
+        else -> "normal"
+    }
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -453,66 +575,124 @@ private fun BudgetCard(analytics: MonthlyAnalyticsOut, onEditBudget: () -> Unit)
     ) {
         Column(
             modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = "本月预算",
+                    text = "本月消费总预算",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f)
                 )
                 TextButton(onClick = onEditBudget) {
-                    Text("调预算")
+                    Text(if (hasBudget) "修改预算" else "设置预算")
                 }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
+            if (!hasBudget) {
                 Text(
-                    text = if (hasBudget) {
-                        "${MoneyFormat.formatCents(analytics.totalExpenseCents)} / " +
-                            MoneyFormat.formatCents(analytics.budgetLimitCents)
-                    } else {
-                        "尚未设置预算"
-                    },
-                    style = MaterialTheme.typography.bodyMedium
+                    text = "还没有设置本月总预算，设定后可在超支时第一时间提醒你控制消费。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                if (hasBudget) {
+                Button(
+                    onClick = onEditBudget,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("立即设置本月总预算")
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column {
+                        Text(
+                            text = "本月总预算",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = displayMoney(analytics.budgetLimitCents, hideAmounts),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = "已消费",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = displayMoney(analytics.totalExpenseCents, hideAmounts),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            text = if (remainingCents >= 0) "剩余可用" else "已超出",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (remainingCents >= 0) {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            } else {
+                                MaterialTheme.colorScheme.error
+                            }
+                        )
+                        Text(
+                            text = displayMoney(kotlin.math.abs(remainingCents), hideAmounts),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = if (remainingCents >= 0) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.error
+                            }
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "预算使用进度（预警线 $warningPercent%）",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     Text(
                         text = "$percent%",
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
-                        color = progressColor(analytics.budgetStatus)
+                        color = progressColor(effectiveStatus)
                     )
                 }
-            }
 
-            LinearProgressIndicator(
-                progress = { usedRatio },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(8.dp),
-                color = progressColor(analytics.budgetStatus),
-                trackColor = MaterialTheme.colorScheme.surfaceVariant
-            )
-
-            when (analytics.budgetStatus) {
-                "warning" -> WarningBanner(
-                    text = "预算已用 $percent%，已进入 80% 预警区间，注意控制开销。",
-                    isExceeded = false
+                LinearProgressIndicator(
+                    progress = { usedRatio },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(8.dp),
+                    color = progressColor(effectiveStatus),
+                    trackColor = MaterialTheme.colorScheme.surfaceVariant
                 )
 
-                "exceeded" -> WarningBanner(
-                    text = "本月已超支，预算超额 ${MoneyFormat.formatCents(
-                        (analytics.totalExpenseCents - analytics.budgetLimitCents).coerceAtLeast(0)
-                    )}，建议调整支出节奏。",
-                    isExceeded = true
-                )
+                when (effectiveStatus) {
+                    "warning" -> WarningBanner(
+                        text = "本月预算已用 $percent%，已进入你设定的 $warningPercent% 预警区间，请注意控制消费。",
+                        isExceeded = false
+                    )
 
-                else -> Unit
+                    "exceeded" -> WarningBanner(
+                        text = "本月预算已超出 ${displayMoney(kotlin.math.abs(remainingCents), hideAmounts)}，请注意消费！",
+                        isExceeded = true
+                    )
+
+                    else -> Unit
+                }
             }
         }
     }
@@ -550,7 +730,7 @@ private fun progressColor(status: String) = when (status) {
 }
 
 @Composable
-private fun ForecastCard(forecast: ForecastOut) {
+private fun ForecastCard(forecast: ForecastOut, hideAmounts: Boolean) {
     val confidenceLabel = when (forecast.confidence) {
         "high" -> "高置信度"
         "medium" -> "中置信度"
@@ -588,7 +768,7 @@ private fun ForecastCard(forecast: ForecastOut) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = MoneyFormat.formatCents(forecast.projectedExpenseCents),
+                        text = displayMoney(forecast.projectedExpenseCents, hideAmounts),
                         style = MaterialTheme.typography.titleSmall
                     )
                 }
@@ -599,7 +779,7 @@ private fun ForecastCard(forecast: ForecastOut) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = MoneyFormat.formatCents(forecast.projectedRemainingCents),
+                        text = displayMoney(forecast.projectedRemainingCents, hideAmounts),
                         style = MaterialTheme.typography.titleSmall
                     )
                 }
@@ -616,7 +796,11 @@ private fun ForecastCard(forecast: ForecastOut) {
 }
 
 @Composable
-private fun LatteFactorCard(latteFactor: LatteFactorOut, totalExpenseCents: Int) {
+private fun LatteFactorCard(
+    latteFactor: LatteFactorOut,
+    totalExpenseCents: Int,
+    hideAmounts: Boolean
+) {
     val ratioPercent = if (totalExpenseCents > 0) {
         (latteFactor.combinedCents.toFloat() / totalExpenseCents.toFloat() * 100f).roundToInt()
     } else {
@@ -628,17 +812,17 @@ private fun LatteFactorCard(latteFactor: LatteFactorOut, totalExpenseCents: Int)
             LatticeRow(
                 label = "外卖",
                 detail = "${latteFactor.takeoutCount} 笔",
-                amount = MoneyFormat.formatCents(latteFactor.takeoutCents)
+                amount = displayMoney(latteFactor.takeoutCents, hideAmounts)
             )
             LatticeRow(
                 label = "奶茶 / 零食",
                 detail = "${latteFactor.drinkSnackCount} 笔",
-                amount = MoneyFormat.formatCents(latteFactor.drinkSnackCents)
+                amount = displayMoney(latteFactor.drinkSnackCents, hideAmounts)
             )
             LatticeRow(
                 label = "合计",
                 detail = "占本月支出 $ratioPercent%",
-                amount = MoneyFormat.formatCents(latteFactor.combinedCents)
+                amount = displayMoney(latteFactor.combinedCents, hideAmounts)
             )
         }
     }
@@ -667,7 +851,7 @@ private fun LatticeRow(label: String, detail: String, amount: String) {
 }
 
 @Composable
-private fun AnomalyRow(anomaly: AnomalyItemOut) {
+private fun AnomalyRow(anomaly: AnomalyItemOut, hideAmounts: Boolean) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically
@@ -688,7 +872,7 @@ private fun AnomalyRow(anomaly: AnomalyItemOut) {
             )
         }
         Text(
-            text = MoneyFormat.formatCents(anomaly.amountCents),
+            text = displayMoney(anomaly.amountCents, hideAmounts),
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.Medium,
             color = MaterialTheme.colorScheme.error

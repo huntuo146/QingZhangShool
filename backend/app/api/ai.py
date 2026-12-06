@@ -18,6 +18,8 @@ from app.db.models import AIReport, Transaction, User
 from app.schemas.ai import (
     AIReportOut,
     AiAnalyzeRequest,
+    AiModelsRequest,
+    AiModelsResponse,
     AiTestRequest,
     AiTestResponse,
     DesensitizedBillRowOut,
@@ -30,7 +32,9 @@ from app.services.ai_service import (
     build_ai_messages,
     build_offline_fallback_report,
     chat_completion,
+    list_available_models,
     validate_ai_base_url,
+    validate_ai_models_url,
 )
 from app.services.analytics_service import compute_monthly_analytics
 from app.services.bill_desensitizer import desensitize_bill_file
@@ -195,6 +199,46 @@ async def test_ai_connection(
         ok=True,
         latency_ms=latency_ms,
         message="连接成功",
+    )
+
+
+@router.post("/models", response_model=AiModelsResponse)
+async def fetch_ai_models(
+    payload: AiModelsRequest,
+    current_user: User = Depends(get_current_user),
+) -> AiModelsResponse:
+    """校验自定义 AI 地址并从上游 /models 自动拉取可用模型列表。"""
+    del current_user
+    api_key = (payload.api_key or "").strip()
+    allow_private = get_settings().allow_private_ai_endpoints
+    try:
+        models_url = validate_ai_models_url(payload.base_url, allow_private)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
+
+    try:
+        models = await list_available_models(models_url, api_key)
+    except RuntimeError as exc:
+        return AiModelsResponse(
+            ok=False,
+            models=[],
+            message=_sanitize_secret(str(exc), api_key),
+        )
+
+    if not models:
+        return AiModelsResponse(
+            ok=False,
+            models=[],
+            message="上游未返回可用模型，请手动填写模型 ID",
+        )
+
+    return AiModelsResponse(
+        ok=True,
+        models=models,
+        message=f"已拉取 {len(models)} 个可用模型",
     )
 
 

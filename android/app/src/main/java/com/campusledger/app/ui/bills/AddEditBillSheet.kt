@@ -53,8 +53,25 @@ import com.campusledger.app.data.remote.dto.BillOut
 import com.campusledger.app.data.remote.dto.BillPatchRequest
 import com.campusledger.app.data.remote.dto.CategoriesResponse
 import java.time.LocalDate
+import kotlin.math.abs
 
 private val DATE_PATTERN = Regex("^\\d{4}-\\d{2}-\\d{2}$")
+
+/**
+ * 个人记账 OCR 预填草稿：由小票 / 外卖截图识别生成，
+ * 直接带入 [AddEditBillSheet] 供用户微调后保存为个人支出账单。
+ */
+data class PersonalOcrBillDraft(
+    val id: Long = System.currentTimeMillis(),
+    val itemDesc: String = "",
+    val amountCents: Int = 0,
+    val merchant: String = "",
+    val note: String = "",
+    val category: String = "",
+    val detectedMode: String = "receipt",
+    val recognizedItemCount: Int = 0,
+    val diffCents: Int? = null
+)
 
 /**
  * 通用"记一笔 / 编辑账单"底部弹窗，洞察页与账单页共用。
@@ -66,6 +83,8 @@ private val DATE_PATTERN = Regex("^\\d{4}-\\d{2}-\\d{2}$")
 @Composable
 fun AddEditBillSheet(
     existingBill: BillOut? = null,
+    ocrDraft: PersonalOcrBillDraft? = null,
+    defaultExpenseCategory: String = "",
     categories: CategoriesResponse?,
     isSaving: Boolean,
     onDismiss: () -> Unit,
@@ -76,17 +95,17 @@ fun AddEditBillSheet(
     onDeleteCategory: (categoryId: Int) -> Unit
 ) {
     val isEditing = existingBill != null
-    val stateKey = existingBill?.id ?: -1
+    val stateKey: Any = existingBill?.id ?: ocrDraft?.id ?: -1
 
     var direction by remember(stateKey) {
         mutableStateOf(existingBill?.direction?.ifBlank { "expense" } ?: "expense")
     }
     var itemDesc by remember(stateKey) {
-        mutableStateOf(existingBill?.itemDesc.orEmpty())
+        mutableStateOf(existingBill?.itemDesc ?: ocrDraft?.itemDesc.orEmpty())
     }
     var amountText by remember(stateKey) {
         mutableStateOf(
-            existingBill?.amountCents
+            (existingBill?.amountCents ?: ocrDraft?.amountCents)
                 ?.takeIf { it > 0 }
                 ?.let { MoneyFormat.formatCents(it, withSymbol = false) }
                 .orEmpty()
@@ -98,9 +117,19 @@ fun AddEditBillSheet(
                 ?: LocalDate.now().toString()
         )
     }
-    var merchant by remember(stateKey) { mutableStateOf(existingBill?.merchant.orEmpty()) }
-    var note by remember(stateKey) { mutableStateOf(existingBill?.note.orEmpty()) }
-    var category by remember(stateKey) { mutableStateOf(existingBill?.category.orEmpty()) }
+    var merchant by remember(stateKey) {
+        mutableStateOf(existingBill?.merchant ?: ocrDraft?.merchant.orEmpty())
+    }
+    var note by remember(stateKey) {
+        mutableStateOf(existingBill?.note ?: ocrDraft?.note.orEmpty())
+    }
+    var category by remember(stateKey) {
+        mutableStateOf(
+            existingBill?.category
+                ?: ocrDraft?.category?.ifBlank { defaultExpenseCategory }
+                ?: defaultExpenseCategory
+        )
+    }
 
     var rememberRule by remember(stateKey) { mutableStateOf(false) }
     var applyToHistory by remember(stateKey) { mutableStateOf(false) }
@@ -199,10 +228,34 @@ fun AddEditBillSheet(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Text(
-                text = if (isEditing) "编辑账单" else "记一笔",
+                text = when {
+                    isEditing -> "编辑账单"
+                    ocrDraft != null -> "OCR 扫图记一笔"
+                    else -> "记一笔"
+                },
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.SemiBold
             )
+
+            if (!isEditing && ocrDraft != null) {
+                val modeLabel = if (ocrDraft.detectedMode == "takeout") "外卖截图" else "小票识别"
+                val diffNote = ocrDraft.diffCents
+                    ?.takeIf { abs(it) > 0 }
+                    ?.let { "（明细与实付差额 ${MoneyFormat.formatCents(it)}，请核对实付总额）" }
+                    .orEmpty()
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                ) {
+                    Text(
+                        text = "已通过 $modeLabel 自动填充（共识别 ${ocrDraft.recognizedItemCount} 项），核对金额与分类后保存即可。$diffNote",
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                    )
+                }
+            }
 
             TabRow(
                 selectedTabIndex = if (direction == "income") 1 else 0,

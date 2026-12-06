@@ -24,6 +24,21 @@ class AiTestResponse(BaseModel):
     message: str
 
 
+class AiModelsRequest(BaseModel):
+    """自动拉取上游模型列表请求。"""
+
+    base_url: str = Field(min_length=1, max_length=512)
+    api_key: str = Field(default="", max_length=512)
+
+
+class AiModelsResponse(BaseModel):
+    """上游可用模型列表响应。"""
+
+    ok: bool
+    models: list[str]
+    message: str
+
+
 class AiAnalyzeRequest(BaseModel):
     """月度 AI 分析请求。"""
 

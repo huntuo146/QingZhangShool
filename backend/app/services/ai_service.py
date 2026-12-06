@@ -61,8 +61,8 @@ def _is_blocked_ip(address: str) -> bool:
     )
 
 
-def validate_ai_base_url(base_url: str, allow_private: bool) -> str:
-    """校验 AI 接口地址的协议、凭据、端口与解析后的全部 IP，返回补全路径的地址。"""
+def _validate_ai_url_parts(base_url: str, allow_private: bool):
+    """校验 AI 接口地址的协议、凭据、端口与解析后的全部 IP。"""
     candidate = (base_url or "").strip()
     if not candidate:
         raise ValueError("AI 接口地址不能为空")
@@ -113,13 +113,105 @@ def validate_ai_base_url(base_url: str, allow_private: bool) -> str:
                 raise ValueError(
                     "安全策略禁止访问本机、内网或云元数据地址"
                 )
+    return parts
 
+
+def validate_ai_base_url(base_url: str, allow_private: bool) -> str:
+    """校验 AI 接口地址并返回补全 /chat/completions 的地址。"""
+    parts = _validate_ai_url_parts(base_url, allow_private)
     path = (parts.path or "").rstrip("/")
     if not path.endswith("/chat/completions"):
         path = f"{path}/chat/completions"
     return urlunsplit(
         (parts.scheme, parts.netloc, path, parts.query, "")
     )
+
+
+def validate_ai_models_url(base_url: str, allow_private: bool) -> str:
+    """校验 AI 接口地址并返回补全 /models 的地址。"""
+    parts = _validate_ai_url_parts(base_url, allow_private)
+    path = (parts.path or "").rstrip("/")
+    if path.endswith("/chat/completions"):
+        path = path[: -len("/chat/completions")]
+    if not path.endswith("/models"):
+        path = f"{path}/models"
+    return urlunsplit(
+        (parts.scheme, parts.netloc, path, parts.query, "")
+    )
+
+
+async def list_available_models(
+    models_url: str,
+    api_key: str,
+    limit: int = 200,
+) -> list[str]:
+    """向 OpenAI 兼容 /models 接口拉取可用模型 ID 列表。"""
+    headers: dict[str, str] = {"Accept": "application/json"}
+    key = (api_key or "").strip()
+    if key:
+        headers["Authorization"] = f"Bearer {key}"
+
+    try:
+        async with httpx.AsyncClient(
+            timeout=20.0,
+            follow_redirects=False,
+        ) as client:
+            response = await client.get(models_url, headers=headers)
+    except httpx.TimeoutException:
+        raise RuntimeError("拉取模型列表超时，请检查网络或稍后重试") from None
+    except httpx.HTTPError as exc:
+        raise RuntimeError(
+            _sanitize_secret(f"模型接口连接失败：{exc}", key)
+        ) from None
+    except Exception as exc:
+        raise RuntimeError(
+            _sanitize_secret(f"拉取模型列表异常：{exc}", key)
+        ) from None
+
+    if response.status_code in (401, 403):
+        raise RuntimeError("API Key 无效或无权访问模型列表")
+    if response.status_code == 404:
+        raise RuntimeError("该服务商不支持 /models 自动拉取，请手动填写模型 ID")
+    if response.status_code == 429:
+        raise RuntimeError("请求过于频繁或余额不足")
+    if response.status_code >= 400:
+        raise RuntimeError(
+            _sanitize_secret(
+                f"上游模型列表返回错误（HTTP {response.status_code}）",
+                key,
+            )
+        )
+
+    try:
+        data = response.json()
+    except Exception:
+        raise RuntimeError("上游模型列表响应格式异常") from None
+
+    raw_items: Any = None
+    if isinstance(data, dict):
+        raw_items = data.get("data")
+        if raw_items is None and isinstance(data.get("models"), list):
+            raw_items = data.get("models")
+    elif isinstance(data, list):
+        raw_items = data
+
+    if not isinstance(raw_items, list):
+        raise RuntimeError("上游响应缺少模型列表字段")
+
+    seen: set[str] = set()
+    models: list[str] = []
+    for item in raw_items:
+        model_id = ""
+        if isinstance(item, dict):
+            model_id = str(item.get("id") or item.get("name") or "").strip()
+        elif isinstance(item, str):
+            model_id = item.strip()
+        if model_id and model_id not in seen:
+            seen.add(model_id)
+            models.append(_sanitize_secret(model_id, key))
+
+    models.sort(key=lambda m: m.lower())
+    return models[:limit]
 
 
 async def chat_completion(

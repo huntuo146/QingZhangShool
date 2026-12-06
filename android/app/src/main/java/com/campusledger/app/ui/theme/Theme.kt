@@ -1,9 +1,11 @@
 package com.campusledger.app.ui.theme
 
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
@@ -49,6 +51,32 @@ private val CampusLedgerLightColorScheme = lightColorScheme(
     onErrorContainer = Color(0xFF410E0B)
 )
 
+private val CampusLedgerDarkColorScheme = darkColorScheme(
+    primary = Color(0xFF4AD9C2),
+    onPrimary = Color(0xFF003730),
+    primaryContainer = Color(0xFF005046),
+    onPrimaryContainer = Color(0xFFB7EFE6),
+    secondary = Color(0xFF83D5C5),
+    onSecondary = Color(0xFF003730),
+    secondaryContainer = Color(0xFF1A4B43),
+    onSecondaryContainer = Color(0xFFCFF2EA),
+    tertiary = Color(0xFF6DD4C0),
+    onTertiary = Color(0xFF003730),
+    background = Color(0xFF0F1716),
+    onBackground = Color(0xFFE2ECE9),
+    surface = Color(0xFF172220),
+    onSurface = Color(0xFFE2ECE9),
+    surfaceVariant = Color(0xFF233330),
+    onSurfaceVariant = Color(0xFFB2C5C0),
+    surfaceTint = Color(0xFF4AD9C2),
+    outline = Color(0xFF3E524E),
+    outlineVariant = Color(0xFF293A37),
+    error = Color(0xFFF2B8B5),
+    onError = Color(0xFF601410),
+    errorContainer = Color(0xFF8C1D18),
+    onErrorContainer = Color(0xFFF9DEDC)
+)
+
 private val CampusLedgerShapes = Shapes(
     extraSmall = RoundedCornerShape(6.dp),
     small = RoundedCornerShape(10.dp),
@@ -58,15 +86,15 @@ private val CampusLedgerShapes = Shapes(
 )
 
 /**
- * 轻账校园 Material 3 浅色主题。
- *
- * 仅使用 Material 3 内置的 [lightColorScheme]，不启用动态取色，
- * 保证任意 Android 版本（minSdk 26）观感一致。
+ * 轻账校园 Material 3 主题（支持跟随系统 / 浅色 / 深色）。
  */
 @Composable
-fun CampusLedgerTheme(content: @Composable () -> Unit) {
+fun CampusLedgerTheme(
+    darkTheme: Boolean = isSystemInDarkTheme(),
+    content: @Composable () -> Unit
+) {
     MaterialTheme(
-        colorScheme = CampusLedgerLightColorScheme,
+        colorScheme = if (darkTheme) CampusLedgerDarkColorScheme else CampusLedgerLightColorScheme,
         typography = Typography(),
         shapes = CampusLedgerShapes,
         content = content

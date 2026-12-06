@@ -4,7 +4,9 @@ import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.FileProvider
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -62,6 +65,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
+import java.io.File
 
 /**
  * 账单页：月份切换、CSV/XLSX 导入、方向/分类筛选、账单列表与编辑。
@@ -81,9 +85,43 @@ fun BillsScreen(
 
     var showAddSheet by remember { mutableStateOf(false) }
     var editingBill by remember { mutableStateOf<BillOut?>(null) }
-    var showBudgetDialog by remember { mutableStateOf(false) }
-    var budgetInput by remember { mutableStateOf("") }
-    var budgetError by remember { mutableStateOf<String?>(null) }
+    var showOcrSourceDialog by remember { mutableStateOf(false) }
+    var pendingCameraFile by remember { mutableStateOf<File?>(null) }
+    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
+
+    val takePictureLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { success: Boolean ->
+        val file = pendingCameraFile
+        val uri = pendingCameraUri
+        pendingCameraFile = null
+        pendingCameraUri = null
+
+        if (success && file != null && uri != null) {
+            val mode = if (uiState.defaultOcrMode == "auto") "receipt" else uiState.defaultOcrMode
+            viewModel.runPersonalOcrFromUri(
+                context = context,
+                uri = uri,
+                explicitMode = mode,
+                cleanupOriginalFile = file
+            )
+        } else if (file != null) {
+            runCatching { if (file.exists()) file.delete() }
+        }
+    }
+
+    val pickImageLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            val mode = if (uiState.defaultOcrMode == "auto") "auto" else uiState.defaultOcrMode
+            viewModel.runPersonalOcrFromUri(
+                context = context,
+                uri = uri,
+                explicitMode = mode
+            )
+        }
+    }
 
     val pickFileLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -171,23 +209,26 @@ fun BillsScreen(
                     }
 
                     OutlinedButton(
-                        onClick = {
-                            budgetInput = uiState.budget
-                                ?.limitCents
-                                ?.takeIf { it > 0 }
-                                ?.let { MoneyFormat.formatCents(it, withSymbol = false) }
-                                ?: ""
-                            budgetError = null
-                            showBudgetDialog = true
-                        },
+                        onClick = { showOcrSourceDialog = true },
+                        enabled = !uiState.isRunningOcr,
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text(
-                            text = uiState.budget?.limitCents
-                                ?.takeIf { it > 0 }
-                                ?.let { "预算 ${MoneyFormat.formatCents(it)}" }
-                                ?: "设预算"
-                        )
+                        if (uiState.isRunningOcr) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("识别中…")
+                        } else {
+                            Icon(
+                                imageVector = Icons.Filled.DocumentScanner,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("扫图记账")
+                        }
                     }
                 }
             }
@@ -315,7 +356,11 @@ fun BillsScreen(
             }
 
             items(uiState.bills, key = { it.id }) { bill ->
-                BillRow(bill = bill, onClick = { editingBill = bill })
+                BillRow(
+                    bill = bill,
+                    hideAmounts = uiState.hideAmounts,
+                    onClick = { editingBill = bill }
+                )
             }
 
             // 给 FAB 让位
@@ -335,6 +380,7 @@ fun BillsScreen(
     if (showAddSheet) {
         AddEditBillSheet(
             existingBill = null,
+            defaultExpenseCategory = uiState.defaultExpenseCategory,
             categories = uiState.categories,
             isSaving = uiState.isSaving,
             onDismiss = { showAddSheet = false },
@@ -348,6 +394,86 @@ fun BillsScreen(
             },
             onDeleteCategory = { categoryId ->
                 viewModel.deleteCustomCategory(categoryId)
+            }
+        )
+    }
+
+    uiState.ocrDraft?.let { ocrDraft ->
+        AddEditBillSheet(
+            existingBill = null,
+            ocrDraft = ocrDraft,
+            defaultExpenseCategory = uiState.defaultExpenseCategory,
+            categories = uiState.categories,
+            isSaving = uiState.isSaving,
+            onDismiss = viewModel::dismissOcrDraft,
+            onCreateBill = { request ->
+                viewModel.createBill(request) { viewModel.dismissOcrDraft() }
+            },
+            onPatchBill = null,
+            onDeleteBill = null,
+            onCreateCategory = { direction, name, onCreated ->
+                viewModel.createCustomCategory(direction, name, onCreated)
+            },
+            onDeleteCategory = { categoryId ->
+                viewModel.deleteCustomCategory(categoryId)
+            }
+        )
+    }
+
+    if (showOcrSourceDialog) {
+        AlertDialog(
+            onDismissRequest = { showOcrSourceDialog = false },
+            title = { Text("OCR 扫图个人记账") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "无需创建分账组，直接拍照识别纸质小票或选择外卖/支付截图，自动填充金额与商品明细。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Button(
+                        onClick = {
+                            showOcrSourceDialog = false
+                            val photoFile = File(
+                                context.cacheDir,
+                                "ocr_bill_${System.currentTimeMillis()}.jpg"
+                            )
+                            val photoUri = runCatching {
+                                FileProvider.getUriForFile(
+                                    context,
+                                    "${context.packageName}.fileprovider",
+                                    photoFile
+                                )
+                            }.getOrNull()
+                            if (photoUri == null) {
+                                onShowSnackbar("无法创建相机临时文件，请改用相册选图")
+                            } else {
+                                pendingCameraFile = photoFile
+                                pendingCameraUri = photoUri
+                                takePictureLauncher.launch(photoUri)
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("拍照识别纸质小票")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            showOcrSourceDialog = false
+                            pickImageLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("从相册选外卖 / 小票截图")
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showOcrSourceDialog = false }) {
+                    Text("取消")
+                }
             }
         )
     }
@@ -372,54 +498,6 @@ fun BillsScreen(
             },
             onDeleteCategory = { categoryId ->
                 viewModel.deleteCustomCategory(categoryId)
-            }
-        )
-    }
-
-    if (showBudgetDialog) {
-        AlertDialog(
-            onDismissRequest = { showBudgetDialog = false },
-            title = { Text("设置 ${uiState.monthLabel} 预算") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = budgetInput,
-                        onValueChange = {
-                            budgetInput = it
-                            budgetError = null
-                        },
-                        label = { Text("预算金额（元）") },
-                        placeholder = { Text("例如：1500") },
-                        singleLine = true,
-                        isError = budgetError != null
-                    )
-                    budgetError?.let { message ->
-                        Text(
-                            text = message,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val cents = MoneyFormat.parseYuanToCents(budgetInput)
-                        if (cents == null) {
-                            budgetError = "请输入大于 0 的金额，最多两位小数"
-                        } else {
-                            viewModel.saveBudget(cents) { showBudgetDialog = false }
-                        }
-                    }
-                ) {
-                    Text("保存")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showBudgetDialog = false }) {
-                    Text("取消")
-                }
             }
         )
     }
@@ -503,7 +581,7 @@ private fun DirectionChip(label: String, selected: Boolean, onClick: () -> Unit)
 }
 
 @Composable
-private fun BillRow(bill: BillOut, onClick: () -> Unit) {
+private fun BillRow(bill: BillOut, hideAmounts: Boolean, onClick: () -> Unit) {
     val isExpense = bill.direction != "income"
     val sign = if (isExpense) "-" else "+"
     val amountColor = if (isExpense) {
@@ -548,7 +626,7 @@ private fun BillRow(bill: BillOut, onClick: () -> Unit) {
             }
 
             Text(
-                text = "$sign${MoneyFormat.formatCents(bill.amountCents)}",
+                text = if (hideAmounts) "¥****" else "$sign${MoneyFormat.formatCents(bill.amountCents)}",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = amountColor

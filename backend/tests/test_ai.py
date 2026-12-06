@@ -496,3 +496,68 @@ def test_offline_fallback_and_report_history(
     )
     assert bob_reports.status_code == 200
     assert bob_reports.json() == []
+
+
+
+def test_ai_models_fetch_and_ssrf_and_sanitization(
+    client: TestClient,
+    auth_headers: dict[str, str],
+    monkeypatch,
+) -> None:
+    """校验 /api/v1/ai/models 的 SSRF 防护、URL 归一化、模型去重排序与密钥脱敏。"""
+    # 1) 生产默认策略拦截私网地址
+    blocked = client.post(
+        "/api/v1/ai/models",
+        headers=auth_headers,
+        json={"base_url": PRIVATE_BASE, "api_key": SECRET_KEY},
+    )
+    assert blocked.status_code == 400
+
+    # 2) 允许私网后验证 /chat/completions 自动归一化为 /models 并正确解析排序
+    _enable_private_ai(monkeypatch)
+    captured: dict[str, object] = {}
+
+    async def fake_get_ok(self, url, **kwargs):
+        captured["url"] = url
+        captured["headers"] = kwargs.get("headers")
+        return httpx.Response(
+            200,
+            json={
+                "data": [
+                    {"id": "deepseek-reasoner"},
+                    {"id": "deepseek-chat"},
+                    {"id": "deepseek-chat"},
+                ]
+            },
+        )
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", fake_get_ok)
+    ok_res = client.post(
+        "/api/v1/ai/models",
+        headers=auth_headers,
+        json={
+            "base_url": f"{PRIVATE_BASE}/chat/completions",
+            "api_key": SECRET_KEY,
+        },
+    )
+    assert ok_res.status_code == 200, ok_res.text
+    body = ok_res.json()
+    assert body["ok"] is True
+    assert body["models"] == ["deepseek-chat", "deepseek-reasoner"]
+    assert captured["url"] == f"{PRIVATE_BASE}/models"
+
+    # 3) 上游异常含 api_key 原文时必须彻底脱敏
+    async def fake_get_err(self, url, **kwargs):
+        raise httpx.ConnectError(f"failed with {SECRET_KEY}")
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", fake_get_err)
+    err_res = client.post(
+        "/api/v1/ai/models",
+        headers=auth_headers,
+        json={"base_url": PRIVATE_BASE, "api_key": SECRET_KEY},
+    )
+    assert err_res.status_code == 200
+    err_body = err_res.json()
+    assert err_body["ok"] is False
+    assert err_body["models"] == []
+    assert SECRET_KEY not in err_body["message"]

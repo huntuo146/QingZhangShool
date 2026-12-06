@@ -20,6 +20,19 @@ data class AiTestResponse(
     val message: String = ""
 )
 
+/** 自动拉取上游模型列表请求，对应 `AiModelsRequest` */
+data class AiModelsRequest(
+    @SerializedName("base_url") val baseUrl: String = "",
+    @SerializedName("api_key") val apiKey: String = ""
+)
+
+/** 上游模型列表结果，对应 `AiModelsResponse` */
+data class AiModelsResponse(
+    val ok: Boolean = false,
+    val models: List<String> = emptyList(),
+    val message: String = ""
+)
+
 /** 月度 AI 分析请求，对应 `AiAnalyzeRequest`（persona ∈ gentle/rational/roast） */
 data class AiAnalyzeRequest(
     @SerializedName("year_month") val yearMonth: String? = null,

@@ -15,6 +15,8 @@ import com.campusledger.app.data.remote.dto.DemoClearResponse
 import com.campusledger.app.data.remote.dto.DemoLoadResponse
 import com.campusledger.app.data.remote.dto.AIReportOut
 import com.campusledger.app.data.remote.dto.AiAnalyzeRequest
+import com.campusledger.app.data.remote.dto.AiModelsRequest
+import com.campusledger.app.data.remote.dto.AiModelsResponse
 import com.campusledger.app.data.remote.dto.AiTestRequest
 import com.campusledger.app.data.remote.dto.AiTestResponse
 import com.campusledger.app.data.remote.dto.FileDesensitizePreviewOut
@@ -182,6 +184,9 @@ interface ApiService {
 
     @POST("api/v1/ai/test")
     suspend fun testAiConnection(@Body body: AiTestRequest): AiTestResponse
+
+    @POST("api/v1/ai/models")
+    suspend fun fetchAiModels(@Body body: AiModelsRequest): AiModelsResponse
 
     @POST("api/v1/ai/analyze")
     suspend fun analyzeMonthly(@Body body: AiAnalyzeRequest): AIReportOut

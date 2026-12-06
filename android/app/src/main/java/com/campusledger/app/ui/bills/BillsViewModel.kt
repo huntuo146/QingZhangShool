@@ -1,15 +1,24 @@
 package com.campusledger.app.ui.bills
 
+import android.content.Context
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.campusledger.app.core.AppPreferences
+import com.campusledger.app.core.ImageCompressor
+import com.campusledger.app.core.MoneyFormat
 import com.campusledger.app.data.remote.dto.BillCreateRequest
 import com.campusledger.app.data.remote.dto.BillOut
 import com.campusledger.app.data.remote.dto.BillPatchRequest
 import com.campusledger.app.data.remote.dto.BudgetOut
 import com.campusledger.app.data.remote.dto.CategoriesResponse
 import com.campusledger.app.data.remote.dto.ImportResult
+import com.campusledger.app.data.remote.dto.OcrResponse
 import com.campusledger.app.data.repository.BillRepository
+import com.campusledger.app.data.repository.SplitRepository
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -17,6 +26,8 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import java.time.YearMonth
 
 /**
@@ -34,7 +45,12 @@ data class BillsUiState(
     val budget: BudgetOut? = null,
     val isImporting: Boolean = false,
     val lastImportResult: ImportResult? = null,
+    val isRunningOcr: Boolean = false,
+    val ocrDraft: PersonalOcrBillDraft? = null,
     val isSaving: Boolean = false,
+    val hideAmounts: Boolean = false,
+    val defaultOcrMode: String = "auto",
+    val defaultExpenseCategory: String = "餐饮",
     val snackbarMessage: String? = null
 ) {
     /** 例如 `2026年12月` */
@@ -56,13 +72,32 @@ data class BillsUiState(
  * 监听 [BillRepository.dataVersion]，洞察页载入演示数据或其它页面改动后自动重拉。
  */
 class BillsViewModel(
-    private val billRepository: BillRepository
+    private val billRepository: BillRepository,
+    private val splitRepository: SplitRepository,
+    private val prefs: AppPreferences
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(BillsUiState())
+    private val _uiState = MutableStateFlow(
+        BillsUiState(
+            hideAmounts = prefs.hideAmounts,
+            defaultOcrMode = prefs.defaultOcrMode,
+            defaultExpenseCategory = prefs.defaultExpenseCategory
+        )
+    )
     val uiState: StateFlow<BillsUiState> = _uiState.asStateFlow()
 
     init {
+        viewModelScope.launch {
+            prefs.preferencesVersion.collect {
+                _uiState.update {
+                    it.copy(
+                        hideAmounts = prefs.hideAmounts,
+                        defaultOcrMode = prefs.defaultOcrMode,
+                        defaultExpenseCategory = prefs.defaultExpenseCategory
+                    )
+                }
+            }
+        }
         viewModelScope.launch {
             billRepository.dataVersion.drop(1).collect {
                 loadAll()
@@ -329,6 +364,130 @@ class BillsViewModel(
         }
     }
 
+    // ---------------- 个人 OCR 扫图记账 ----------------
+
+    /** 压缩小票 / 外卖截图并调用 OCR，直接生成个人记账草稿打开填单弹窗 */
+    fun runPersonalOcrFromUri(
+        context: Context,
+        uri: Uri,
+        explicitMode: String? = null,
+        cleanupOriginalFile: File? = null
+    ) {
+        if (_uiState.value.isRunningOcr) {
+            deleteQuietly(cleanupOriginalFile)
+            return
+        }
+
+        val effectiveMode = when {
+            !explicitMode.isNullOrBlank() && explicitMode != "auto" -> explicitMode
+            prefs.defaultOcrMode != "auto" -> prefs.defaultOcrMode
+            else -> explicitMode ?: "auto"
+        }
+
+        _uiState.update { it.copy(isRunningOcr = true) }
+        val appContext = context.applicationContext ?: context
+
+        viewModelScope.launch {
+            try {
+                val compressedResult = withContext(Dispatchers.IO) {
+                    ImageCompressor.compressToTempJpeg(appContext, uri)
+                }
+                val compressedFile = compressedResult.getOrNull()
+                if (compressedFile == null) {
+                    val reason = compressedResult.exceptionOrNull()?.message ?: "图片压缩失败"
+                    _uiState.update {
+                        it.copy(isRunningOcr = false, snackbarMessage = reason)
+                    }
+                    return@launch
+                }
+
+                splitRepository.ocrImage(compressedFile, effectiveMode)
+                    .onSuccess { ocr ->
+                        val draft = buildPersonalOcrDraft(ocr, prefs.defaultExpenseCategory)
+                        _uiState.update {
+                            it.copy(
+                                isRunningOcr = false,
+                                ocrDraft = draft
+                            )
+                        }
+                    }
+                    .onFailure { error ->
+                        _uiState.update {
+                            it.copy(
+                                isRunningOcr = false,
+                                snackbarMessage = error.message ?: "OCR 识别失败，请重试"
+                            )
+                        }
+                    }
+            } catch (e: CancellationException) {
+                throw e
+            } finally {
+                deleteQuietly(cleanupOriginalFile)
+            }
+        }
+    }
+
+    fun dismissOcrDraft() {
+        _uiState.update { it.copy(ocrDraft = null) }
+    }
+
+    private fun buildPersonalOcrDraft(
+        ocr: OcrResponse,
+        defaultCategory: String
+    ): PersonalOcrBillDraft {
+        val itemsSum = ocr.items.sumOf { it.priceCents }
+        val totalCents = ocr.detectedTotalCents
+            ?.takeIf { it > 0 }
+            ?: (itemsSum + ocr.detectedExtraFeeCents).coerceAtLeast(0)
+
+        val itemDesc = when {
+            ocr.items.size == 1 -> ocr.items[0].name.trim().ifBlank { "扫码消费" }
+            ocr.items.size > 1 -> {
+                val first = ocr.items[0].name.trim().ifBlank { "商品" }
+                "$first 等${ocr.items.size}项"
+            }
+            ocr.detectedMode == "takeout" -> "外卖订单"
+            else -> "小票消费"
+        }
+
+        val noteParts = mutableListOf<String>()
+        if (ocr.items.isNotEmpty()) {
+            val previewItems = ocr.items.take(4).joinToString("、") { item ->
+                "${item.name.trim()}${MoneyFormat.formatCents(item.priceCents)}"
+            }
+            val suffix = if (ocr.items.size > 4) " 等${ocr.items.size}项" else ""
+            noteParts += "OCR明细：$previewItems$suffix"
+        }
+        if (ocr.detectedExtraFeeCents != 0) {
+            val sign = if (ocr.detectedExtraFeeCents > 0) "+" else ""
+            noteParts += "配送/优惠：$sign${MoneyFormat.formatCents(ocr.detectedExtraFeeCents)}"
+        }
+
+        val suggestedCategory = when {
+            ocr.detectedMode == "takeout" -> "餐饮"
+            defaultCategory.isNotBlank() -> defaultCategory
+            else -> "餐饮"
+        }
+
+        return PersonalOcrBillDraft(
+            id = System.currentTimeMillis(),
+            itemDesc = itemDesc.take(64),
+            amountCents = totalCents,
+            merchant = "",
+            note = noteParts.joinToString("；").take(120),
+            category = suggestedCategory,
+            detectedMode = ocr.detectedMode,
+            recognizedItemCount = ocr.items.size,
+            diffCents = ocr.diffCents
+        )
+    }
+
+    private fun deleteQuietly(file: File?) {
+        if (file != null) {
+            runCatching { if (file.exists()) file.delete() }
+        }
+    }
+
     // ---------------- 一次性消息 / 弹窗 ----------------
 
     fun consumeSnackbar() {
@@ -342,12 +501,16 @@ class BillsViewModel(
     companion object {
         private const val PAGE_LIMIT = 200
 
-        fun Factory(billRepository: BillRepository): ViewModelProvider.Factory =
+        fun Factory(
+            billRepository: BillRepository,
+            splitRepository: SplitRepository,
+            prefs: AppPreferences
+        ): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
                     if (modelClass.isAssignableFrom(BillsViewModel::class.java)) {
-                        return BillsViewModel(billRepository) as T
+                        return BillsViewModel(billRepository, splitRepository, prefs) as T
                     }
                     throw IllegalArgumentException("未知的 ViewModel 类型: ${modelClass.name}")
                 }

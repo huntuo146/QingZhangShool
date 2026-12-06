@@ -5,6 +5,8 @@ import com.campusledger.app.data.remote.ApiErrorParser
 import com.campusledger.app.data.remote.ApiService
 import com.campusledger.app.data.remote.dto.AIReportOut
 import com.campusledger.app.data.remote.dto.AiAnalyzeRequest
+import com.campusledger.app.data.remote.dto.AiModelsRequest
+import com.campusledger.app.data.remote.dto.AiModelsResponse
 import com.campusledger.app.data.remote.dto.AiTestRequest
 import com.campusledger.app.data.remote.dto.AiTestResponse
 import com.campusledger.app.data.remote.dto.FileDesensitizePreviewOut
@@ -34,6 +36,15 @@ class AiRepository(
     ): Result<AiTestResponse> = safeCall {
         api.testAiConnection(
             AiTestRequest(baseUrl = baseUrl, apiKey = apiKey, modelName = modelName)
+        )
+    }
+
+    suspend fun fetchModels(
+        baseUrl: String,
+        apiKey: String
+    ): Result<AiModelsResponse> = safeCall {
+        api.fetchAiModels(
+            AiModelsRequest(baseUrl = baseUrl, apiKey = apiKey)
         )
     }
 

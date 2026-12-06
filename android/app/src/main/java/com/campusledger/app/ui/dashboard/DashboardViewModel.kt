@@ -3,6 +3,7 @@ package com.campusledger.app.ui.dashboard
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.campusledger.app.core.AppPreferences
 import com.campusledger.app.data.remote.dto.BillCreateRequest
 import com.campusledger.app.data.remote.dto.CategoriesResponse
 import com.campusledger.app.data.remote.dto.MonthlyAnalyticsOut
@@ -31,6 +32,9 @@ data class DashboardUiState(
     val isLoadingDemo: Boolean = false,
     val isSavingBill: Boolean = false,
     val isSavingBudget: Boolean = false,
+    val hideAmounts: Boolean = false,
+    val budgetWarningPercent: Int = 80,
+    val defaultExpenseCategory: String = "餐饮",
     val snackbarMessage: String? = null
 ) {
     /** 例如 `2026年12月` */
@@ -50,19 +54,41 @@ data class DashboardUiState(
  */
 class DashboardViewModel(
     private val billRepository: BillRepository,
-    private val authRepository: AuthRepository
+    private val authRepository: AuthRepository,
+    private val prefs: AppPreferences
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(DashboardUiState())
+    private val _uiState = MutableStateFlow(
+        DashboardUiState(
+            hideAmounts = prefs.hideAmounts,
+            budgetWarningPercent = prefs.budgetWarningPercent,
+            defaultExpenseCategory = prefs.defaultExpenseCategory
+        )
+    )
     val uiState: StateFlow<DashboardUiState> = _uiState.asStateFlow()
 
     init {
+        viewModelScope.launch {
+            prefs.preferencesVersion.collect {
+                _uiState.update {
+                    it.copy(
+                        hideAmounts = prefs.hideAmounts,
+                        budgetWarningPercent = prefs.budgetWarningPercent,
+                        defaultExpenseCategory = prefs.defaultExpenseCategory
+                    )
+                }
+            }
+        }
         viewModelScope.launch {
             billRepository.dataVersion.drop(1).collect {
                 refreshInternal()
             }
         }
         viewModelScope.launch { refreshInternal() }
+    }
+
+    fun toggleHideAmounts() {
+        prefs.hideAmounts = !prefs.hideAmounts
     }
 
     // ---------------- 月份与刷新 ----------------
@@ -247,13 +273,14 @@ class DashboardViewModel(
     companion object {
         fun Factory(
             billRepository: BillRepository,
-            authRepository: AuthRepository
+            authRepository: AuthRepository,
+            prefs: AppPreferences
         ): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
                     if (modelClass.isAssignableFrom(DashboardViewModel::class.java)) {
-                        return DashboardViewModel(billRepository, authRepository) as T
+                        return DashboardViewModel(billRepository, authRepository, prefs) as T
                     }
                     throw IllegalArgumentException("未知的 ViewModel 类型: ${modelClass.name}")
                 }

@@ -5,6 +5,10 @@ import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import com.campusledger.app.BuildConfig
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 
 /**
  * 轻账校园本地偏好抽象。
@@ -45,7 +49,38 @@ interface AppPreferences {
 
     /** 清除自定义覆盖，恢复安装包内置默认服务器地址并返回规范化后的地址 */
     fun resetServerBaseUrlToDefault(): String = serverBaseUrl
+
+    /** 外观主题：system / light / dark */
+    var themeMode: String
+        get() = SecurePrefs.DEFAULT_THEME_MODE
+        set(_) {}
+
+    /** 金额隐私遮挡模式（开启后首页与账单金额显示为 ¥****） */
+    var hideAmounts: Boolean
+        get() = false
+        set(_) {}
+
+    /** 本月总预算提前预警阈值百分比（70 / 80 / 90） */
+    var budgetWarningPercent: Int
+        get() = SecurePrefs.DEFAULT_BUDGET_WARNING_PERCENT
+        set(_) {}
+
+    /** OCR 默认识别模式：auto / receipt / takeout */
+    var defaultOcrMode: String
+        get() = SecurePrefs.DEFAULT_OCR_MODE
+        set(_) {}
+
+    /** 个人手写记账默认支出分类（空串表示不预设） */
+    var defaultExpenseCategory: String
+        get() = SecurePrefs.DEFAULT_EXPENSE_CATEGORY
+        set(_) {}
+
+    /** 本地偏好变更版本号：供 Compose 页面实时响应主题与隐私等设置变更 */
+    val preferencesVersion: StateFlow<Long>
+        get() = DEFAULT_PREFERENCES_VERSION
 }
+
+private val DEFAULT_PREFERENCES_VERSION: StateFlow<Long> = MutableStateFlow(0L)
 
 /**
  * 基于 [EncryptedSharedPreferences] 的实现。
@@ -82,6 +117,13 @@ class SecurePrefs(
             appContext.getSharedPreferences(FALLBACK_PREFS_FILE, Context.MODE_PRIVATE)
         }
 
+    private val _preferencesVersion = MutableStateFlow(0L)
+    override val preferencesVersion: StateFlow<Long> = _preferencesVersion.asStateFlow()
+
+    private fun notifyPreferencesChanged() {
+        _preferencesVersion.update { it + 1L }
+    }
+
     // ---------------- 会话 ----------------
 
     override var token: String?
@@ -98,8 +140,11 @@ class SecurePrefs(
         get() {
             val normalizedDefault = UrlNormalizer.normalizeBaseUrl(defaultBaseUrl)
                 .getOrElse { HARDCODED_FALLBACK_BASE_URL }
+            // 上线运营版（已内置正式域名并隐去设置入口）固定采用内置正式地址，避免旧包残留局域网 IP 导致无法连通
+            if (BuildConfig.HAS_PRESET_SERVER_URL && normalizedDefault != HARDCODED_FALLBACK_BASE_URL) {
+                return normalizedDefault
+            }
             val stored = readString(KEY_SERVER_BASE_URL).orEmpty()
-            // 旧开发包曾存过 10.0.2.2，覆盖安装已预置正式地址的新包时自动切到正式地址
             val shouldUseDefault = stored.isBlank() ||
                 (stored == HARDCODED_FALLBACK_BASE_URL && normalizedDefault != HARDCODED_FALLBACK_BASE_URL)
             val candidate = if (shouldUseDefault) normalizedDefault else stored
@@ -110,13 +155,59 @@ class SecurePrefs(
             // 只持久化合法地址，非法输入直接忽略（UI 侧应先用 UrlNormalizer 校验并提示）
             val normalized = UrlNormalizer.normalizeBaseUrl(value).getOrNull() ?: return
             writeString(KEY_SERVER_BASE_URL, normalized)
+            notifyPreferencesChanged()
         }
 
     override fun resetServerBaseUrlToDefault(): String {
         writeString(KEY_SERVER_BASE_URL, null)
+        notifyPreferencesChanged()
         return UrlNormalizer.normalizeBaseUrl(defaultBaseUrl)
             .getOrElse { HARDCODED_FALLBACK_BASE_URL }
     }
+
+    // ---------------- 应用实用偏好 ----------------
+
+    override var themeMode: String
+        get() = readString(KEY_THEME_MODE)?.takeIf { it in VALID_THEME_MODES } ?: DEFAULT_THEME_MODE
+        set(value) {
+            if (value in VALID_THEME_MODES) {
+                writeString(KEY_THEME_MODE, value)
+                notifyPreferencesChanged()
+            }
+        }
+
+    override var hideAmounts: Boolean
+        get() = readBoolean(KEY_HIDE_AMOUNTS, false)
+        set(value) {
+            writeBoolean(KEY_HIDE_AMOUNTS, value)
+            notifyPreferencesChanged()
+        }
+
+    override var budgetWarningPercent: Int
+        get() = readInt(KEY_BUDGET_WARNING_PERCENT, DEFAULT_BUDGET_WARNING_PERCENT)
+            .coerceIn(50, 99)
+        set(value) {
+            writeInt(KEY_BUDGET_WARNING_PERCENT, value.coerceIn(50, 99))
+            notifyPreferencesChanged()
+        }
+
+    override var defaultOcrMode: String
+        get() = readString(KEY_DEFAULT_OCR_MODE)?.takeIf { it in VALID_OCR_MODES } ?: DEFAULT_OCR_MODE
+        set(value) {
+            if (value in VALID_OCR_MODES) {
+                writeString(KEY_DEFAULT_OCR_MODE, value)
+                notifyPreferencesChanged()
+            }
+        }
+
+    override var defaultExpenseCategory: String
+        get() = readStringAllowEmpty(KEY_DEFAULT_EXPENSE_CATEGORY, DEFAULT_EXPENSE_CATEGORY)
+        set(value) {
+            runCatching {
+                prefs.edit().putString(KEY_DEFAULT_EXPENSE_CATEGORY, value.trim()).apply()
+            }
+            notifyPreferencesChanged()
+        }
 
     // ---------------- AI 配置 ----------------
 
@@ -169,6 +260,18 @@ class SecurePrefs(
         }
     }
 
+    private fun readStringAllowEmpty(key: String, defaultValue: String): String = runCatching {
+        prefs.getString(key, defaultValue) ?: defaultValue
+    }.getOrDefault(defaultValue)
+
+    private fun readInt(key: String, defaultValue: Int): Int = runCatching {
+        prefs.getInt(key, defaultValue)
+    }.getOrDefault(defaultValue)
+
+    private fun writeInt(key: String, value: Int) {
+        runCatching { prefs.edit().putInt(key, value).apply() }
+    }
+
     private fun readBoolean(key: String, defaultValue: Boolean): Boolean = runCatching {
         prefs.getBoolean(key, defaultValue)
     }.getOrDefault(defaultValue)
@@ -186,6 +289,13 @@ class SecurePrefs(
         const val DEFAULT_AI_MODEL_NAME = "deepseek-chat"
         const val DEFAULT_AI_PERSONA = "rational"
         const val DEFAULT_AI_DESENSITIZED = true
+        const val DEFAULT_THEME_MODE = "system"
+        const val DEFAULT_BUDGET_WARNING_PERCENT = 80
+        const val DEFAULT_OCR_MODE = "auto"
+        const val DEFAULT_EXPENSE_CATEGORY = "餐饮"
+
+        private val VALID_THEME_MODES = setOf("system", "light", "dark")
+        private val VALID_OCR_MODES = setOf("auto", "receipt", "takeout")
 
         private const val HARDCODED_FALLBACK_BASE_URL = "http://10.0.2.2:8000/"
 
@@ -198,5 +308,10 @@ class SecurePrefs(
         private const val KEY_AI_MODEL_NAME = "ai_model_name"
         private const val KEY_AI_PERSONA = "ai_persona"
         private const val KEY_AI_DESENSITIZED = "ai_desensitized"
+        private const val KEY_THEME_MODE = "app_theme_mode"
+        private const val KEY_HIDE_AMOUNTS = "app_hide_amounts"
+        private const val KEY_BUDGET_WARNING_PERCENT = "app_budget_warning_percent"
+        private const val KEY_DEFAULT_OCR_MODE = "app_default_ocr_mode"
+        private const val KEY_DEFAULT_EXPENSE_CATEGORY = "app_default_expense_category"
     }
 }
