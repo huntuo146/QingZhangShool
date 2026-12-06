@@ -52,6 +52,10 @@ import androidx.navigation.compose.rememberNavController
 import com.campusledger.app.AppContainer
 import com.campusledger.app.ui.auth.AuthScreen
 import com.campusledger.app.ui.auth.AuthViewModel
+import com.campusledger.app.ui.bills.BillsScreen
+import com.campusledger.app.ui.bills.BillsViewModel
+import com.campusledger.app.ui.dashboard.DashboardScreen
+import com.campusledger.app.ui.dashboard.DashboardViewModel
 import kotlinx.coroutines.launch
 
 private const val DEST_DASHBOARD = "dashboard"
@@ -191,29 +195,27 @@ fun AppNavHost(
             modifier = Modifier.padding(innerPadding)
         ) {
             composable(DEST_DASHBOARD) {
-                PlaceholderTabScreen(
-                    title = "洞察",
-                    subtitle = "月度消费趋势、分类占比与预算进度，将在这里以图表呈现。",
-                    username = username,
-                    serverUrl = serverUrl,
-                    upcoming = listOf(
-                        "月度收支总览与环比分析",
-                        "分类占比环形图与排行",
-                        "预算执行进度与超支预警"
-                    )
+                DashboardScreen(
+                    viewModel = viewModel<DashboardViewModel>(
+                        factory = DashboardViewModel.Factory(
+                            container.billRepository,
+                            container.authRepository
+                        )
+                    ),
+                    onNavigateToBills = { navigateToTab(navController, DEST_BILLS) },
+                    onShowSnackbar = { message ->
+                        scope.launch { snackbarHostState.showSnackbar(message) }
+                    }
                 )
             }
             composable(DEST_BILLS) {
-                PlaceholderTabScreen(
-                    title = "账单",
-                    subtitle = "记录每一笔校园开销，支持拍照识别小票与手动记账。",
-                    username = username,
-                    serverUrl = serverUrl,
-                    upcoming = listOf(
-                        "快速记一笔（金额 / 分类 / 备注）",
-                        "账单列表、编辑与删除",
-                        "小票拍照识别自动填单"
-                    )
+                BillsScreen(
+                    viewModel = viewModel<BillsViewModel>(
+                        factory = BillsViewModel.Factory(container.billRepository)
+                    ),
+                    onShowSnackbar = { message ->
+                        scope.launch { snackbarHostState.showSnackbar(message) }
+                    }
                 )
             }
             composable(DEST_SPLITS) {

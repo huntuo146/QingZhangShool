@@ -175,7 +175,7 @@ git commit -m "feat(android): scaffold Compose app, dynamic networking, secure p
 - `AuthScreen` 支持用户名 + 密码切换“登录 / 注册”、表单校验（用户名 3-32 位、密码 ≥6 位），底部提供折叠面板“配置服务器地址”，内含输入框、保存与“测试连接（调用 `/health`）”按钮及清晰状态提示。
 - `AppNavHost` 为 4 个 Tab 预留清晰路由入口并挂载到 `MainActivity`。
 
-- [ ] **Step 3: 审查并在 GitHub Actions 验证 `testDebugUnitTest` + `assembleDebug` 通过**
+- [x] **Step 3: 审查并在 GitHub Actions 验证 `testDebugUnitTest` + `assembleDebug` 通过**
 
 Expected: GitHub Actions 绿灯，真机安装后可测试连通后端、完成注册登录与切换 Tab。
 
@@ -204,13 +204,13 @@ git commit -m "feat(android): implement login/register, server health check, and
   - `AddEditBillSheet`（通用手写自定义收支弹窗，首页与账单页均可唤起）：顶部 `支出 / 收入` 分段切换、自定义物品/消费名称输入框、金额输入框（`MoneyFormat.parseYuanToCents` 精确校验）、日期时间选择、可选商家与备注栏、分类 Chip 网格（合并预设分类 + 用户自定义分类 + **“+ 自定义分类”内联新建/长按删除**入口），支持新增与全字段编辑已有账单。
   - `BillsScreen`：系统文件选择器（`ActivityResultContracts.OpenDocument` 支持 `.csv`/`.xlsx`）上传导入并弹窗展示“新增/重复/跳过”统计、右下角“+ 记一笔” FAB、支出/收入与分类筛选条、点击账单可完整编辑或改分类（含“记住该商户分类”与“同步修正历史同商户账单”复选框）及删除、快捷预算设置弹窗。
 
-- [ ] **Step 1: 实现 DTO、Repository 与两页 ViewModel 状态管理**
+- [x] **Step 1: 实现 DTO、Repository 与两页 ViewModel 状态管理**
 
 关键要求：
 - 导入文件前先校验扩展名（`.csv` / `.xlsx`）与文件大小 ≤ 10MB，非支持格式直接提示不发无效请求（覆盖 Review Focus #3）。
 - 账单导入、手动新增、删除或修改分类成功后，触发共享刷新信号或重拉当前月统计，确保切回“洞察 Tab”数据实时同步。
 
-- [ ] **Step 2: 实现 `AnalyticsCharts.kt`、`DashboardScreen.kt` 与 `BillsScreen.kt` 并接入 `AppNavHost`**
+- [x] **Step 2: 实现 `AnalyticsCharts.kt`、`DashboardScreen.kt` 与 `BillsScreen.kt` 并接入 `AppNavHost`**
 
 关键要求：
 - `AnalyticsCharts.kt` 使用原生 Jetpack Compose `Canvas` 绘制分类甜甜圈环图（含图例与百分比）与每日支出柱状/折线趋势图，空数据时优雅显示占位提示不崩溃。
@@ -219,7 +219,7 @@ git commit -m "feat(android): implement login/register, server health check, and
 
 Expected: GitHub Actions 绿灯，真机一键载入演示数据后首页图表、预算预警、预测卡片及账单改分类规则全流程可用。
 
-- [ ] **Step 4: 提交代码**
+- [x] **Step 4: 提交代码**
 
 ```bash
 git add android/

@@ -6,6 +6,7 @@ import com.campusledger.app.core.AppPreferences
 import com.campusledger.app.core.SecurePrefs
 import com.campusledger.app.data.remote.NetworkClient
 import com.campusledger.app.data.repository.AuthRepository
+import com.campusledger.app.data.repository.BillRepository
 
 /**
  * 轻量手动依赖容器。
@@ -23,6 +24,9 @@ class AppContainer(context: Context) {
 
     /** 认证与服务器配置仓库 */
     val authRepository: AuthRepository = AuthRepository(networkClient.apiService, prefs)
+
+    /** 账单 / 分类 / 预算 / 洞察仓库（含跨页面数据版本信号） */
+    val billRepository: BillRepository = BillRepository(networkClient.apiService)
 }
 
 /**
