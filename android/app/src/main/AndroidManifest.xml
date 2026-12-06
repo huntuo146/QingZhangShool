@@ -33,8 +33,10 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:icon="@mipmap/ic_launcher"
             android:label="@string/app_name"
             android:launchMode="singleTop"
+            android:roundIcon="@mipmap/ic_launcher_round"
             android:theme="@style/Theme.CampusLedger"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>

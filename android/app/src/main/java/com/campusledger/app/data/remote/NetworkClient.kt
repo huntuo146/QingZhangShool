@@ -1,5 +1,6 @@
 package com.campusledger.app.data.remote
 
+import com.campusledger.app.BuildConfig
 import com.campusledger.app.core.AppPreferences
 import com.campusledger.app.core.UrlNormalizer
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -128,13 +129,8 @@ class NetworkClient(
     private val _unauthorizedEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val unauthorizedEvents: SharedFlow<Unit> = _unauthorizedEvents.asSharedFlow()
 
-    private val loggingInterceptor: HttpLoggingInterceptor =
-        HttpLoggingInterceptor().apply {
-            // BASIC 只记录方法 / URL / 状态码，绝不打印请求体中的 api_key
-            level = HttpLoggingInterceptor.Level.BASIC
-            redactHeader("Authorization")
-            redactHeader("X-Api-Key")
-        }
+    private val shouldLogNetwork: Boolean =
+        BuildConfig.DEBUG && !BuildConfig.HAS_PRESET_SERVER_URL
 
     val okHttpClient: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
@@ -143,7 +139,18 @@ class NetworkClient(
         .retryOnConnectionFailure(true)
         .addInterceptor(AuthInterceptor(prefs) { _unauthorizedEvents.tryEmit(Unit) })
         .addInterceptor(DynamicBaseUrlInterceptor(prefs))
-        .addInterceptor(loggingInterceptor)
+        .apply {
+            if (shouldLogNetwork) {
+                // 仅本地开发联调启用 BASIC 日志；正式预置域名与 Release 包彻底静音，避免 logcat 暴露后端地址
+                addInterceptor(
+                    HttpLoggingInterceptor().apply {
+                        level = HttpLoggingInterceptor.Level.BASIC
+                        redactHeader("Authorization")
+                        redactHeader("X-Api-Key")
+                    }
+                )
+            }
+        }
         .build()
 
     val apiService: ApiService = Retrofit.Builder()

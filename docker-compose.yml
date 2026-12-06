@@ -9,6 +9,7 @@ services:
     environment:
       DB_PATH: /app/data/campus_ledger.db
       ALLOW_PRIVATE_AI_ENDPOINTS: "false"
+      ENABLE_DOCS: "false"
       JWT_EXPIRE_DAYS: "7"
       OMP_NUM_THREADS: "1"
       OPENBLAS_NUM_THREADS: "1"

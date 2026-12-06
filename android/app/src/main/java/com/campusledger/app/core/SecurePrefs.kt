@@ -105,7 +105,7 @@ private val DEFAULT_PREFERENCES_VERSION: StateFlow<Long> = MutableStateFlow(0L)
  */
 class SecurePrefs(
     context: Context,
-    private val defaultBaseUrl: String = BuildConfig.DEFAULT_API_BASE_URL
+    private val defaultBaseUrl: String = EndpointVault.defaultBaseUrl
 ) : AppPreferences {
 
     private val appContext: Context = context.applicationContext ?: context

@@ -5,12 +5,12 @@ plugins {
 }
 
 /**
- * 动态后端地址注入：
+ * 动态后端地址注入与基础混淆隐藏：
  * 1) 优先 Gradle 属性 -PdefaultApiBaseUrl=... 或 android/gradle.properties 中的 defaultApiBaseUrl
- * 2) 其次环境变量 DEFAULT_API_BASE_URL
+ * 2) 其次环境变量 DEFAULT_API_BASE_URL（推荐配合 GitHub Repository Secrets 注入）
  * 3) 最后回退模拟器回环地址 http://10.0.2.2:8000/
- * 统一 trim()、补齐尾部 "/"（Retrofit 强制要求），再转义为 Java 字符串字面量，
- * 最终写入 BuildConfig.DEFAULT_API_BASE_URL 与 BuildConfig.HAS_PRESET_SERVER_URL。
+ * 编译期通过滚动 XOR 掩码编码为十六进制密文写入 BuildConfig（API_EP_PAYLOAD / API_EP_MASK），
+ * 避免 classes.dex 中出现明文域名或地址。
  */
 val resolvedApiBaseUrl: String = run {
     val fromProperty = (project.findProperty("defaultApiBaseUrl") as? String)?.trim()
@@ -32,11 +32,36 @@ val hasPresetServerUrl: Boolean = run {
         !lower.contains("://127.0.0.1")
 }
 
-val defaultApiBaseUrl: String = resolvedApiBaseUrl
-    .replace("\\", "\\\\")
-    .replace("\"", "\\\"")
+val epPlainBytes: ByteArray = resolvedApiBaseUrl.toByteArray(Charsets.UTF_8)
+val epMaskBytes: ByteArray = java.security.MessageDigest.getInstance("SHA-256")
+    .digest(("campusledger-ep-v1|$resolvedApiBaseUrl").toByteArray(Charsets.UTF_8))
+val epMaskHex: String = epMaskBytes.joinToString("") { "%02x".format(it) }
+val epPayloadHex: String = ByteArray(epPlainBytes.size) { index ->
+    val keyByte = epMaskBytes[index % epMaskBytes.size].toInt() and 0xFF
+    val rolling = (index * 31 + 0x5A) and 0xFF
+    ((epPlainBytes[index].toInt() and 0xFF) xor keyByte xor rolling).toByte()
+}.joinToString("") { "%02x".format(it) }
 
-logger.lifecycle("[CampusLedger] DEFAULT_API_BASE_URL=$resolvedApiBaseUrl (preset=$hasPresetServerUrl)")
+val releaseKeystorePath: String? = (project.findProperty("releaseKeystorePath") as? String)?.trim()
+    ?.takeIf { it.isNotEmpty() }
+    ?: System.getenv("RELEASE_KEYSTORE_PATH")?.trim()?.takeIf { it.isNotEmpty() }
+val releaseKeystorePassword: String? = (project.findProperty("releaseKeystorePassword") as? String)
+    ?.takeIf { it.isNotEmpty() }
+    ?: System.getenv("RELEASE_KEYSTORE_PASSWORD")?.takeIf { it.isNotEmpty() }
+val releaseKeyAlias: String? = (project.findProperty("releaseKeyAlias") as? String)
+    ?.takeIf { it.isNotEmpty() }
+    ?: System.getenv("RELEASE_KEY_ALIAS")?.takeIf { it.isNotEmpty() }
+val releaseKeyPassword: String? = (project.findProperty("releaseKeyPassword") as? String)
+    ?.takeIf { it.isNotEmpty() }
+    ?: System.getenv("RELEASE_KEY_PASSWORD")?.takeIf { it.isNotEmpty() }
+
+val hasCustomReleaseKeystore: Boolean = releaseKeystorePath != null &&
+    releaseKeystorePassword != null &&
+    releaseKeyAlias != null &&
+    releaseKeyPassword != null &&
+    file(releaseKeystorePath).exists()
+
+logger.lifecycle("[CampusLedger] Endpoint obfuscated (preset=$hasPresetServerUrl, customReleaseSigning=$hasCustomReleaseKeystore)")
 
 android {
     namespace = "com.campusledger.app"
@@ -46,14 +71,26 @@ android {
         applicationId = "com.campusledger.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "2.1.0"
+        versionCode = 6
+        versionName = "2.1.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        // 服务端地址在这里注入，运行时可被 SecurePrefs 覆盖（免重启切换）
-        buildConfigField("String", "DEFAULT_API_BASE_URL", "\"$defaultApiBaseUrl\"")
+        // 服务端地址经编译期滚动掩码混淆后注入，运行时由 EndpointVault 还原
+        buildConfigField("String", "API_EP_PAYLOAD", "\"$epPayloadHex\"")
+        buildConfigField("String", "API_EP_MASK", "\"$epMaskHex\"")
         buildConfigField("boolean", "HAS_PRESET_SERVER_URL", hasPresetServerUrl.toString())
+    }
+
+    if (hasCustomReleaseKeystore) {
+        signingConfigs {
+            create("release") {
+                storeFile = file(releaseKeystorePath!!)
+                storePassword = releaseKeystorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
     }
 
     buildTypes {
@@ -62,8 +99,18 @@ android {
             isDebuggable = true
         }
         release {
-            isMinifyEnabled = false
-            isShrinkResources = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            isDebuggable = false
+            signingConfig = if (hasCustomReleaseKeystore) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
         }
     }
 

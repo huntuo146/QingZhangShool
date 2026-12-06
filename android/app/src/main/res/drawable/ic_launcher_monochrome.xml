@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Android 13+ 主题单色图标（与主图标双卡造型呼应，处于 66dp 安全区内） -->
+    <path
+        android:fillColor="#FF000000"
+        android:fillAlpha="0.38"
+        android:pathData="M36,34 L58,28 C61.5,27 65,29.1 66,32.6 L74,64 C75,67.5 72.9,71 69.4,72 L47.4,78 C43.9,79 40.4,76.9 39.4,73.4 L31.4,42 C30.4,38.5 32.5,35 36,34 Z" />
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M43,32 L68,32 C72.4,32 76,35.6 76,40 L76,70 C76,74.4 72.4,78 68,78 L43,78 C38.6,78 35,74.4 35,70 L35,40 C35,35.6 38.6,32 43,32 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M67.5,39.5 m-2.6,0 a2.6,2.6 0,1 1,5.2 0 a2.6,2.6 0,1 1,-5.2 0 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M44,51 L65,51 C66.4,51 67.5,52.1 67.5,53.5 C67.5,54.9 66.4,56 65,56 L44,56 C42.6,56 41.5,54.9 41.5,53.5 C41.5,52.1 42.6,51 44,51 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M44,60 L59,60 C60.4,60 61.5,61.1 61.5,62.5 C61.5,63.9 60.4,65 59,65 L44,65 C42.6,65 41.5,63.9 41.5,62.5 C41.5,61.1 42.6,60 44,60 Z" />
+</vector>

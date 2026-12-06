@@ -3,10 +3,12 @@ package com.campusledger.app.data.remote
 import com.google.gson.JsonParser
 import kotlinx.coroutines.CancellationException
 import retrofit2.HttpException
+import java.io.IOException
 import java.net.ConnectException
 import java.net.SocketException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
+import javax.net.ssl.SSLException
 
 /**
  * 后端错误 -> 用户可读文案。
@@ -21,8 +23,14 @@ object ApiErrorParser {
 
     private const val DEFAULT_FALLBACK = "请求失败，请稍后重试"
 
-    const val MESSAGE_TIMEOUT = "请求超时，请检查网络或后端状态"
-    const val MESSAGE_NO_CONNECTION = "无法连接到服务器，请检查后端地址与网络"
+    const val MESSAGE_TIMEOUT = "请求超时，请检查网络连接后重试"
+    const val MESSAGE_NO_CONNECTION = "无法连接到服务器，请检查网络连接后重试"
+    const val MESSAGE_SSL_ERROR = "安全连接校验失败，请检查系统时间或网络环境"
+
+    private val SENSITIVE_ENDPOINT_REGEX = Regex(
+        pattern = """(https?://|\b\d{1,3}(?:\.\d{1,3}){3}\b|unable to resolve host|failed to connect|hostname\s+\S+|cleartext)""",
+        option = RegexOption.IGNORE_CASE
+    )
 
     fun extractMessage(throwable: Throwable, fallback: String = DEFAULT_FALLBACK): String {
         if (throwable is CancellationException) {
@@ -31,13 +39,23 @@ object ApiErrorParser {
 
         return when (throwable) {
             is HttpException -> httpMessage(throwable, fallback)
+            is SSLException -> MESSAGE_SSL_ERROR
             is SocketTimeoutException -> MESSAGE_TIMEOUT
             // ConnectException 是 SocketException 的子类，必须排在前面
             is ConnectException -> MESSAGE_NO_CONNECTION
             is UnknownHostException -> MESSAGE_NO_CONNECTION
             is SocketException -> MESSAGE_NO_CONNECTION
-            else -> throwable.message?.takeIf { it.isNotBlank() } ?: fallback
+            is IOException -> MESSAGE_NO_CONNECTION
+            else -> sanitizeFallback(throwable.message, fallback)
         }
+    }
+
+    private fun sanitizeFallback(raw: String?, fallback: String): String {
+        val msg = raw?.trim().orEmpty()
+        if (msg.isEmpty() || SENSITIVE_ENDPOINT_REGEX.containsMatchIn(msg)) {
+            return fallback
+        }
+        return msg
     }
 
     private fun httpMessage(exception: HttpException, fallback: String): String {

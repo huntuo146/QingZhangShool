@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -20,10 +21,15 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     yield
 
 
+_ENABLE_DOCS = os.getenv("ENABLE_DOCS", "true").strip().lower() in {"1", "true", "yes", "on"}
+
 app = FastAPI(
     title="轻账校园 CampusLedger API",
     version=APP_VERSION,
     lifespan=lifespan,
+    docs_url="/docs" if _ENABLE_DOCS else None,
+    redoc_url="/redoc" if _ENABLE_DOCS else None,
+    openapi_url="/openapi.json" if _ENABLE_DOCS else None,
 )
 
 app.include_router(auth.router)
