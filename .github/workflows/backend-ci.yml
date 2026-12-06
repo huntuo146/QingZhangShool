@@ -1,0 +1,55 @@
+name: Backend CI
+
+"on":
+  push:
+    branches:
+      - main
+    paths:
+      - "backend/**"
+      - ".github/workflows/backend-ci.yml"
+      - "docker-compose.yml"
+  pull_request:
+    paths:
+      - "backend/**"
+      - ".github/workflows/backend-ci.yml"
+      - "docker-compose.yml"
+  workflow_dispatch:
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: "backend/requirements.txt"
+
+      - name: Install Linux libraries for OpenCV and RapidOCR
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgl1 libglib2.0-0 libgomp1 || \
+            sudo apt-get install -y --no-install-recommends libgl1 libglib2.0-0t64 libgomp1
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements.txt httpx2
+
+      - name: Run backend test suite
+        run: PYTHONPATH=backend pytest backend/tests/ -vv -W default
+
+      - name: Validate deployment YAML files
+        run: |
+          python - <<'PY'
+          import yaml
+
+          for path in ("docker-compose.yml", ".github/workflows/backend-ci.yml"):
+              with open(path, encoding="utf-8") as handle:
+                  yaml.safe_load(handle)
+              print(f"YAML OK: {path}")
+          PY

@@ -504,24 +504,24 @@ git commit -m "feat(backend): add customizable AI advisor with bill-file PII red
   - `.github/workflows/backend-ci.yml`（Python 3.12 自动安装依赖并运行 `pytest`）
   - 宝塔面板一键反向代理 HTTPS、配置 `client_max_body_size 10m` 与开启 2GB Swap 的操作文档
 
-- [ ] **Step 1: 编写 `backend/Dockerfile`、`docker-compose.yml`、`.github/workflows/backend-ci.yml` 与 `docs/deploy-baota.md`**
+- [x] **Step 1: 编写 `backend/Dockerfile`、`docker-compose.yml`、`.github/workflows/backend-ci.yml` 与 `docs/deploy-baota.md`**
 
 关键要求：
 - `backend/Dockerfile`：基于 `python:3.12-slim`，安装 `libglib2.0-0`、`libgl1`（或 `libgl1-mesa-glx`/`libgomp1` 兼容 Debian Bookworm/Trixie），`pip install -i https://pypi.tuna.tsinghua.edu.cn/simple -r requirements.txt`，在 `RUN` 阶段执行一行 `python -c "from rapidocr_onnxruntime import RapidOCR; RapidOCR()"` 预置模型至镜像层，启动命令 `uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1`。
 - `docker-compose.yml`：端口映射 `"127.0.0.1:8000:8000"`，挂载 `./data:/app/data`，环境变量 `DB_PATH=/app/data/campus_ledger.db`、`ALLOW_PRIVATE_AI_ENDPOINTS=false`，设置 `mem_limit: 800m`、`restart: unless-stopped` 与 `/health` 健康检查。
 - `.github/workflows/backend-ci.yml`：在 `push` / `pull_request`（`backend/**`）及 `workflow_dispatch` 触发，运行全套 `pytest`。
 
-- [ ] **Step 2: 本地全量运行后端测试与冒烟检查**
+- [x] **Step 2: 本地全量运行后端测试与冒烟检查**
 
 Run: `pytest backend/tests -v`
 Expected: 全部测试 100% PASS，无 warning 级别的致命弃用报错或未关闭文件句柄泄漏。
 
-- [ ] **Step 3: 校验 `docker-compose.yml` 与 GitHub Actions YAML 语法合法**
+- [x] **Step 3: 校验 `docker-compose.yml` 与 GitHub Actions YAML 语法合法**
 
 Run: `python -c "import yaml; [yaml.safe_load(open(p, encoding='utf-8')) for p in ['docker-compose.yml', '.github/workflows/backend-ci.yml']]; print('YAML_OK')"`
 Expected: 输出 `YAML_OK`
 
-- [ ] **Step 4: 提交代码**
+- [x] **Step 4: 提交代码**
 
 ```bash
 git add backend/Dockerfile docker-compose.yml .github/workflows/backend-ci.yml docs/deploy-baota.md
