@@ -3,6 +3,7 @@ package com.campusledger.app.ui.splits
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.Manifest
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -72,6 +73,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.campusledger.app.core.AmountFormatter
+import com.campusledger.app.core.AppPermissions
 import com.campusledger.app.data.remote.dto.GroupSettlementOut
 import com.campusledger.app.data.remote.dto.SplitBillOut
 import com.campusledger.app.data.remote.dto.SplitGroupOut
@@ -146,6 +148,30 @@ fun SplitsScreen(
             )
         } else if (file != null) {
             runCatching { if (file.exists()) file.delete() }
+        }
+    }
+
+    val launchCameraOcr: () -> Unit = {
+        val file = File(context.cacheDir, "split_cam_${System.currentTimeMillis()}.jpg")
+        val uri = runCatching {
+            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        }.getOrNull()
+        if (uri == null) {
+            onShowSnackbar("无法创建相机临时文件，请改用相册选图")
+        } else {
+            pendingCameraFile = file
+            pendingCameraUri = uri
+            takePictureLauncher.launch(uri)
+        }
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted: Boolean ->
+        if (granted) {
+            launchCameraOcr()
+        } else {
+            onShowSnackbar("相机权限已被拒绝，拍小票功能可能异常，可在「设置 → 一键获取权限」开启")
         }
     }
 
@@ -291,16 +317,10 @@ fun SplitsScreen(
                         label = "拍小票",
                         enabled = !uiState.isRunningOcr,
                         onClick = {
-                            val file = File(context.cacheDir, "split_cam_${System.currentTimeMillis()}.jpg")
-                            val uri = runCatching {
-                                FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-                            }.getOrNull()
-                            if (uri == null) {
-                                onShowSnackbar("无法创建相机临时文件，请改用相册选图")
+                            if (AppPermissions.hasCameraPermission(context)) {
+                                launchCameraOcr()
                             } else {
-                                pendingCameraFile = file
-                                pendingCameraUri = uri
-                                takePictureLauncher.launch(uri)
+                                cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
                             }
                         },
                         modifier = Modifier.weight(1f)

@@ -1,9 +1,13 @@
 package com.campusledger.app.ui.navigation
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -39,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -49,6 +54,9 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.campusledger.app.AppContainer
+import com.campusledger.app.core.AppPermissionSpec
+import com.campusledger.app.core.AppPermissions
+import com.campusledger.app.core.AppPermissions.findActivity
 import com.campusledger.app.ui.ai.AiAdvisorScreen
 import com.campusledger.app.ui.ai.AiViewModel
 import com.campusledger.app.ui.auth.AuthScreen
@@ -58,6 +66,8 @@ import com.campusledger.app.ui.bills.BillsViewModel
 import com.campusledger.app.ui.components.LedgerHairlineDivider
 import com.campusledger.app.ui.dashboard.DashboardScreen
 import com.campusledger.app.ui.dashboard.DashboardViewModel
+import com.campusledger.app.ui.legal.PermissionDeniedNoticeDialog
+import com.campusledger.app.ui.legal.UserAgreementGateDialog
 import com.campusledger.app.ui.settings.SettingsScreen
 import com.campusledger.app.ui.settings.SettingsViewModel
 import com.campusledger.app.ui.splits.SplitsScreen
@@ -101,8 +111,57 @@ fun AppNavHost(
     modifier: Modifier = Modifier
 ) {
     val colors = LedgerTheme.colors
+    val context = LocalContext.current
+    val activity = remember(context) { context.findActivity() }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+
+    var agreementAccepted by remember { mutableStateOf(container.prefs.userAgreementAccepted) }
+    var deniedPermissionSpecs by remember { mutableStateOf<List<AppPermissionSpec>>(emptyList()) }
+    var deniedPermanently by remember { mutableStateOf(false) }
+
+    val initialPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { grantResults ->
+        container.prefs.initialPermissionsRequested = true
+        val denied = AppPermissions.resolveDeniedSpecs(context, grantResults)
+        if (denied.isNotEmpty()) {
+            deniedPermissionSpecs = denied
+            deniedPermanently = AppPermissions.isPermanentlyDenied(
+                activity = activity,
+                deniedPermissions = denied.map { it.manifestPermission },
+                hasRequestedBefore = true
+            )
+        } else {
+            deniedPermissionSpecs = emptyList()
+            scope.launch { snackbarHostState.showSnackbar("已获得全部所需权限") }
+        }
+    }
+
+    // 未同意用户协议前，先展示 2.0 风格协议与隐私声明弹窗，拒绝则退出应用
+    if (!agreementAccepted) {
+        Box(
+            modifier = modifier
+                .fillMaxSize()
+                .background(colors.canvas)
+        ) {
+            UserAgreementGateDialog(
+                onAgree = {
+                    container.prefs.userAgreementAccepted = true
+                    agreementAccepted = true
+                    val missing = AppPermissions.missingPermissions(context)
+                    if (missing.isNotEmpty() && !container.prefs.initialPermissionsRequested) {
+                        container.prefs.initialPermissionsRequested = true
+                        initialPermissionLauncher.launch(missing)
+                    }
+                },
+                onDeclineExit = {
+                    activity?.finish()
+                }
+            )
+        }
+        return
+    }
 
     var isLoggedIn by remember { mutableStateOf(container.authRepository.isLoggedIn()) }
 
@@ -132,6 +191,28 @@ fun AppNavHost(
                 actionColor = colors.brand
             )
         }
+    }
+
+    // 首次授权被拒后的功能受限提醒弹窗（无论当前在登录页还是主页均可正确展示）
+    if (deniedPermissionSpecs.isNotEmpty()) {
+        PermissionDeniedNoticeDialog(
+            deniedSpecs = deniedPermissionSpecs,
+            permanentlyDenied = deniedPermanently,
+            onRetryRequest = {
+                val missing = AppPermissions.missingPermissions(context)
+                deniedPermissionSpecs = emptyList()
+                if (missing.isNotEmpty()) {
+                    initialPermissionLauncher.launch(missing)
+                }
+            },
+            onOpenSystemSettings = {
+                deniedPermissionSpecs = emptyList()
+                AppPermissions.openAppSettings(context)
+            },
+            onDismiss = {
+                deniedPermissionSpecs = emptyList()
+            }
+        )
     }
 
     if (!isLoggedIn) {

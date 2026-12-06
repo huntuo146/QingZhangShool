@@ -1,5 +1,7 @@
 package com.campusledger.app.ui.settings
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -47,6 +49,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,9 +62,15 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.campusledger.app.BuildConfig
 import com.campusledger.app.core.AmountFormatter
+import com.campusledger.app.core.AppPermissionSpec
+import com.campusledger.app.core.AppPermissions
+import com.campusledger.app.core.AppPermissions.findActivity
 import com.campusledger.app.ui.ai.AiPresets
 import com.campusledger.app.ui.components.BannerTone
 import com.campusledger.app.ui.components.BudgetSettingSheet
@@ -80,6 +89,10 @@ import com.campusledger.app.ui.components.LedgerTextField
 import com.campusledger.app.ui.components.MemberAvatar
 import com.campusledger.app.ui.components.SegmentedControl
 import com.campusledger.app.ui.components.SettingsRow
+import com.campusledger.app.ui.legal.LegalDocumentSheet
+import com.campusledger.app.ui.legal.LegalDocumentTab
+import com.campusledger.app.ui.legal.PermissionDeniedNoticeDialog
+import com.campusledger.app.ui.legal.PermissionStatusSheet
 import com.campusledger.app.ui.theme.LedgerShapes
 import com.campusledger.app.ui.theme.LedgerSpacing
 import com.campusledger.app.ui.theme.LedgerTheme
@@ -104,6 +117,8 @@ fun SettingsScreen(
     val isPrivate = LedgerTheme.isPrivacyMode
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val activity = remember(context) { context.findActivity() }
+    val lifecycleOwner = LocalLifecycleOwner.current
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
     var aiConfigExpanded by remember { mutableStateOf(false) }
@@ -113,6 +128,41 @@ fun SettingsScreen(
     var showClearCacheConfirm by remember { mutableStateOf(false) }
     var showClearDemoConfirm by remember { mutableStateOf(false) }
     var showLogoutConfirm by remember { mutableStateOf(false) }
+    var showPermissionSheet by remember { mutableStateOf(false) }
+    var showLegalSheet by remember { mutableStateOf(false) }
+    var permissionStatuses by remember { mutableStateOf(AppPermissions.getStatuses(context)) }
+    var deniedPermissionSpecs by remember { mutableStateOf<List<AppPermissionSpec>>(emptyList()) }
+    var deniedPermanently by remember { mutableStateOf(false) }
+
+    val settingsPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { grantResults ->
+        permissionStatuses = AppPermissions.getStatuses(context)
+        val denied = AppPermissions.resolveDeniedSpecs(context, grantResults)
+        if (denied.isEmpty()) {
+            showPermissionSheet = false
+            deniedPermissionSpecs = emptyList()
+            onShowSnackbar("已成功获取全部应用权限")
+        } else {
+            deniedPermissionSpecs = denied
+            deniedPermanently = AppPermissions.isPermanentlyDenied(
+                activity = activity,
+                deniedPermissions = denied.map { it.manifestPermission },
+                hasRequestedBefore = true
+            )
+        }
+    }
+
+    // 从系统设置页返回时自动刷新实时权限状态
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                permissionStatuses = AppPermissions.getStatuses(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     LaunchedEffect(Unit) {
         viewModel.refreshCacheSize(context.cacheDir)
@@ -427,7 +477,60 @@ fun SettingsScreen(
 
             Spacer(modifier = Modifier.height(LedgerSpacing.s16))
 
-            // ==================== 4. 演示数据 ====================
+            // ==================== 4. 权限与合规 ====================
+            val grantedCount = permissionStatuses.count { it.isGranted }
+            val totalPermCount = permissionStatuses.size
+            val missingSpecs = permissionStatuses.filter { !it.isGranted }.map { it.spec }
+            val allPermissionsGranted = missingSpecs.isEmpty()
+
+            GroupSectionHeader(text = "权限与合规")
+            LedgerCardList {
+                SettingsRow(
+                    title = "一键获取权限",
+                    subtitle = if (allPermissionsGranted) {
+                        "所需系统权限已全部就绪"
+                    } else {
+                        "未开启：${AppPermissions.formatDeniedNames(missingSpecs)}（拒绝可能导致部分功能异常）"
+                    },
+                    trailingValue = if (allPermissionsGranted) "已全部授权" else "立即授权",
+                    trailingValueColor = if (allPermissionsGranted) colors.income else colors.brand,
+                    showChevron = !allPermissionsGranted,
+                    onClick = {
+                        val missing = AppPermissions.missingPermissions(context)
+                        if (missing.isEmpty()) {
+                            permissionStatuses = AppPermissions.getStatuses(context)
+                            onShowSnackbar("应用所需权限已全部开启，无需重复授权")
+                        } else {
+                            settingsPermissionLauncher.launch(missing)
+                        }
+                    }
+                )
+
+                LedgerHairlineDivider(startIndent = 16.dp)
+
+                SettingsRow(
+                    title = "权限详情与状态",
+                    trailingValue = "$grantedCount/$totalPermCount 项已开启",
+                    showChevron = true,
+                    onClick = {
+                        permissionStatuses = AppPermissions.getStatuses(context)
+                        showPermissionSheet = true
+                    }
+                )
+
+                LedgerHairlineDivider(startIndent = 16.dp)
+
+                SettingsRow(
+                    title = "用户协议与隐私政策",
+                    showChevron = true,
+                    onClick = { showLegalSheet = true }
+                )
+            }
+            GroupSectionFooter(text = "仅收集记账与分账所需的最少信息，账单分析默认脱敏处理；可随时在此一键补齐或管理权限。")
+
+            Spacer(modifier = Modifier.height(LedgerSpacing.s16))
+
+            // ==================== 5. 演示数据 ====================
             GroupSectionHeader(text = "演示数据")
             LedgerCardList {
                 SettingsRow(
@@ -627,6 +730,59 @@ fun SettingsScreen(
                     Text("取消", style = LedgerTheme.typography.body, color = colors.textSecondary)
                 }
             }
+        )
+    }
+
+    if (showPermissionSheet) {
+        val missingNamesList = permissionStatuses.filter { !it.isGranted }.map { it.spec.manifestPermission }
+        val sheetPermanentlyDenied = AppPermissions.isPermanentlyDenied(
+            activity = activity,
+            deniedPermissions = missingNamesList,
+            hasRequestedBefore = true
+        )
+        PermissionStatusSheet(
+            statuses = permissionStatuses,
+            permanentlyDenied = sheetPermanentlyDenied,
+            onRequestMissing = {
+                val missing = AppPermissions.missingPermissions(context)
+                if (missing.isEmpty()) {
+                    showPermissionSheet = false
+                    onShowSnackbar("所有所需权限均已开启")
+                } else {
+                    settingsPermissionLauncher.launch(missing)
+                }
+            },
+            onOpenSystemSettings = {
+                showPermissionSheet = false
+                AppPermissions.openAppSettings(context)
+            },
+            onDismiss = { showPermissionSheet = false }
+        )
+    }
+
+    if (deniedPermissionSpecs.isNotEmpty()) {
+        PermissionDeniedNoticeDialog(
+            deniedSpecs = deniedPermissionSpecs,
+            permanentlyDenied = deniedPermanently,
+            onRetryRequest = {
+                val missing = AppPermissions.missingPermissions(context)
+                deniedPermissionSpecs = emptyList()
+                if (missing.isNotEmpty()) {
+                    settingsPermissionLauncher.launch(missing)
+                }
+            },
+            onOpenSystemSettings = {
+                deniedPermissionSpecs = emptyList()
+                AppPermissions.openAppSettings(context)
+            },
+            onDismiss = { deniedPermissionSpecs = emptyList() }
+        )
+    }
+
+    if (showLegalSheet) {
+        LegalDocumentSheet(
+            initialTab = LegalDocumentTab.PRIVACY_POLICY,
+            onDismiss = { showLegalSheet = false }
         )
     }
 }

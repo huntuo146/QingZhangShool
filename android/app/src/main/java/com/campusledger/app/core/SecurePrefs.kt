@@ -80,6 +80,16 @@ interface AppPreferences {
         get() = ""
         set(_) {}
 
+    /** 是否已同意《用户服务协议》与《隐私保护政策》 */
+    var userAgreementAccepted: Boolean
+        get() = false
+        set(_) {}
+
+    /** 是否已执行过首次启动的安卓运行时权限请求引导 */
+    var initialPermissionsRequested: Boolean
+        get() = false
+        set(_) {}
+
     /** 本地偏好变更版本号：供 Compose 页面实时响应主题与隐私等设置变更 */
     val preferencesVersion: StateFlow<Long>
         get() = DEFAULT_PREFERENCES_VERSION
@@ -223,6 +233,20 @@ class SecurePrefs(
             notifyPreferencesChanged()
         }
 
+    override var userAgreementAccepted: Boolean
+        get() = readBoolean(KEY_USER_AGREEMENT_ACCEPTED, false)
+        set(value) {
+            writeBoolean(KEY_USER_AGREEMENT_ACCEPTED, value)
+            notifyPreferencesChanged()
+        }
+
+    override var initialPermissionsRequested: Boolean
+        get() = readBoolean(KEY_INITIAL_PERMISSIONS_REQUESTED, false)
+        set(value) {
+            writeBoolean(KEY_INITIAL_PERMISSIONS_REQUESTED, value)
+            notifyPreferencesChanged()
+        }
+
     // ---------------- AI 配置 ----------------
 
     override var aiProviderPreset: String
@@ -328,5 +352,7 @@ class SecurePrefs(
         private const val KEY_DEFAULT_OCR_MODE = "app_default_ocr_mode"
         private const val KEY_DEFAULT_EXPENSE_CATEGORY = "app_default_expense_category"
         private const val KEY_AI_CUSTOM_PERSONA_PROMPT = "ai_custom_persona_prompt"
+        private const val KEY_USER_AGREEMENT_ACCEPTED = "legal_user_agreement_accepted_v1"
+        private const val KEY_INITIAL_PERMISSIONS_REQUESTED = "legal_initial_permissions_requested_v1"
     }
 }
