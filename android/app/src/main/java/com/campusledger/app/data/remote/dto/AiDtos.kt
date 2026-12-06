@@ -42,7 +42,11 @@ data class AiAnalyzeRequest(
     @SerializedName("use_offline_fallback") val useOfflineFallback: Boolean = false,
     @SerializedName("base_url") val baseUrl: String? = null,
     @SerializedName("api_key") val apiKey: String? = null,
-    @SerializedName("model_name") val modelName: String? = null
+    @SerializedName("model_name") val modelName: String? = null,
+    @SerializedName("enable_thinking") val enableThinking: Boolean = true,
+    @SerializedName("reasoning_effort") val reasoningEffort: String = "medium",
+    @SerializedName("max_tokens") val maxTokens: Int = 8192,
+    val temperature: Float = 0.7f
 )
 
 /** 账单导出文件脱敏统计，对应 `RedactionStatsOut` */

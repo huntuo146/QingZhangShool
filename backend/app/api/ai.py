@@ -298,7 +298,14 @@ async def analyze_month(
         )
         try:
             content, _ = await chat_completion(
-                chat_url, api_key, model_input, messages
+                chat_url,
+                api_key,
+                model_input,
+                messages,
+                max_tokens=payload.max_tokens,
+                temperature=payload.temperature,
+                enable_thinking=payload.enable_thinking,
+                reasoning_effort=payload.reasoning_effort,
             )
         except RuntimeError as exc:
             raise HTTPException(
@@ -370,6 +377,10 @@ async def analyze_exported_file(
     base_url: str | None = Form(default=None),
     api_key: str | None = Form(default=None),
     model_name: str | None = Form(default=None),
+    enable_thinking: bool = Form(default=True),
+    reasoning_effort: Literal["low", "medium", "high", "max"] = Form(default="medium"),
+    max_tokens: int = Form(default=8192, ge=512, le=65536),
+    temperature: float = Form(default=0.7, ge=0.0, le=2.0),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> AIReportOut:
@@ -440,7 +451,14 @@ async def analyze_exported_file(
         )
         try:
             content_text, _ = await chat_completion(
-                chat_url, key, model_input, messages
+                chat_url,
+                key,
+                model_input,
+                messages,
+                max_tokens=max_tokens,
+                temperature=temperature,
+                enable_thinking=enable_thinking,
+                reasoning_effort=reasoning_effort,
             )
         except RuntimeError as exc:
             raise HTTPException(

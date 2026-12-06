@@ -209,7 +209,11 @@ interface ApiService {
         @Part("use_offline_fallback") useOfflineFallback: RequestBody,
         @Part("base_url") baseUrl: RequestBody? = null,
         @Part("api_key") apiKey: RequestBody? = null,
-        @Part("model_name") modelName: RequestBody? = null
+        @Part("model_name") modelName: RequestBody? = null,
+        @Part("enable_thinking") enableThinking: RequestBody? = null,
+        @Part("reasoning_effort") reasoningEffort: RequestBody? = null,
+        @Part("max_tokens") maxTokens: RequestBody? = null,
+        @Part("temperature") temperature: RequestBody? = null
     ): AIReportOut
 
     @GET("api/v1/ai/reports")

@@ -80,6 +80,26 @@ interface AppPreferences {
         get() = ""
         set(_) {}
 
+    /** 是否默认允许 AI 模型开启思考模式 */
+    var aiEnableThinking: Boolean
+        get() = SecurePrefs.DEFAULT_AI_ENABLE_THINKING
+        set(_) {}
+
+    /** AI 思考强度：low / medium / high / max（低 / 中 / 高 / 极限） */
+    var aiReasoningEffort: String
+        get() = SecurePrefs.DEFAULT_AI_REASONING_EFFORT
+        set(_) {}
+
+    /** AI 最大输出长度 Max Tokens（512–65536，默认 8192） */
+    var aiMaxTokens: Int
+        get() = SecurePrefs.DEFAULT_AI_MAX_TOKENS
+        set(_) {}
+
+    /** AI 采样温度 Temperature（0.0–2.0，默认 0.7） */
+    var aiTemperature: Float
+        get() = SecurePrefs.DEFAULT_AI_TEMPERATURE
+        set(_) {}
+
     /** 是否已同意《用户服务协议》与《隐私保护政策》 */
     var userAgreementAccepted: Boolean
         get() = false
@@ -233,6 +253,38 @@ class SecurePrefs(
             notifyPreferencesChanged()
         }
 
+    override var aiEnableThinking: Boolean
+        get() = readBoolean(KEY_AI_ENABLE_THINKING, DEFAULT_AI_ENABLE_THINKING)
+        set(value) {
+            writeBoolean(KEY_AI_ENABLE_THINKING, value)
+            notifyPreferencesChanged()
+        }
+
+    override var aiReasoningEffort: String
+        get() = readString(KEY_AI_REASONING_EFFORT)?.takeIf { it in VALID_REASONING_EFFORTS }
+            ?: DEFAULT_AI_REASONING_EFFORT
+        set(value) {
+            if (value in VALID_REASONING_EFFORTS) {
+                writeString(KEY_AI_REASONING_EFFORT, value)
+                notifyPreferencesChanged()
+            }
+        }
+
+    override var aiMaxTokens: Int
+        get() = readInt(KEY_AI_MAX_TOKENS, DEFAULT_AI_MAX_TOKENS)
+            .coerceIn(MIN_AI_MAX_TOKENS, MAX_AI_MAX_TOKENS)
+        set(value) {
+            writeInt(KEY_AI_MAX_TOKENS, value.coerceIn(MIN_AI_MAX_TOKENS, MAX_AI_MAX_TOKENS))
+            notifyPreferencesChanged()
+        }
+
+    override var aiTemperature: Float
+        get() = readFloat(KEY_AI_TEMPERATURE, DEFAULT_AI_TEMPERATURE).coerceIn(0.0f, 2.0f)
+        set(value) {
+            writeFloat(KEY_AI_TEMPERATURE, value.coerceIn(0.0f, 2.0f))
+            notifyPreferencesChanged()
+        }
+
     override var userAgreementAccepted: Boolean
         get() = readBoolean(KEY_USER_AGREEMENT_ACCEPTED, false)
         set(value) {
@@ -318,6 +370,14 @@ class SecurePrefs(
         runCatching { prefs.edit().putBoolean(key, value).apply() }
     }
 
+    private fun readFloat(key: String, defaultValue: Float): Float = runCatching {
+        prefs.getFloat(key, defaultValue)
+    }.getOrDefault(defaultValue)
+
+    private fun writeFloat(key: String, value: Float) {
+        runCatching { prefs.edit().putFloat(key, value).apply() }
+    }
+
     companion object {
         const val ENCRYPTED_PREFS_FILE = "campus_ledger_secure_prefs"
         const val FALLBACK_PREFS_FILE = "campus_ledger_prefs"
@@ -327,6 +387,12 @@ class SecurePrefs(
         const val DEFAULT_AI_MODEL_NAME = "deepseek-chat"
         const val DEFAULT_AI_PERSONA = "rational"
         const val DEFAULT_AI_DESENSITIZED = true
+        const val DEFAULT_AI_ENABLE_THINKING = true
+        const val DEFAULT_AI_REASONING_EFFORT = "medium"
+        const val DEFAULT_AI_MAX_TOKENS = 8192
+        const val MIN_AI_MAX_TOKENS = 512
+        const val MAX_AI_MAX_TOKENS = 65536
+        const val DEFAULT_AI_TEMPERATURE = 0.7f
         const val DEFAULT_THEME_MODE = "system"
         const val DEFAULT_BUDGET_WARNING_PERCENT = 80
         const val DEFAULT_OCR_MODE = "auto"
@@ -334,6 +400,7 @@ class SecurePrefs(
 
         private val VALID_THEME_MODES = setOf("system", "light", "dark")
         private val VALID_OCR_MODES = setOf("auto", "receipt", "takeout")
+        private val VALID_REASONING_EFFORTS = setOf("low", "medium", "high", "max")
 
         private const val HARDCODED_FALLBACK_BASE_URL = "http://10.0.2.2:8000/"
 
@@ -346,6 +413,10 @@ class SecurePrefs(
         private const val KEY_AI_MODEL_NAME = "ai_model_name"
         private const val KEY_AI_PERSONA = "ai_persona"
         private const val KEY_AI_DESENSITIZED = "ai_desensitized"
+        private const val KEY_AI_ENABLE_THINKING = "ai_enable_thinking"
+        private const val KEY_AI_REASONING_EFFORT = "ai_reasoning_effort"
+        private const val KEY_AI_MAX_TOKENS = "ai_max_tokens"
+        private const val KEY_AI_TEMPERATURE = "ai_temperature"
         private const val KEY_THEME_MODE = "app_theme_mode"
         private const val KEY_HIDE_AMOUNTS = "app_hide_amounts"
         private const val KEY_BUDGET_WARNING_PERCENT = "app_budget_warning_percent"

@@ -74,7 +74,11 @@ class AiRepository(
         useOfflineFallback: Boolean,
         baseUrl: String? = null,
         apiKey: String? = null,
-        modelName: String? = null
+        modelName: String? = null,
+        enableThinking: Boolean = true,
+        reasoningEffort: String = "medium",
+        maxTokens: Int = 8192,
+        temperature: Float = 0.7f
     ): Result<AIReportOut> {
         val validation = BillFileValidator.validate(fileName, bytes.size.toLong())
         val validName = validation.getOrNull()
@@ -96,7 +100,11 @@ class AiRepository(
                 useOfflineFallback = useOfflineFallback.toString().toRequestBody(TEXT_PLAIN),
                 baseUrl = effectiveBaseUrl?.takeIf { it.isNotBlank() }?.toRequestBody(TEXT_PLAIN),
                 apiKey = effectiveApiKey?.takeIf { it.isNotBlank() }?.toRequestBody(TEXT_PLAIN),
-                modelName = effectiveModelName?.takeIf { it.isNotBlank() }?.toRequestBody(TEXT_PLAIN)
+                modelName = effectiveModelName?.takeIf { it.isNotBlank() }?.toRequestBody(TEXT_PLAIN),
+                enableThinking = enableThinking.toString().toRequestBody(TEXT_PLAIN),
+                reasoningEffort = reasoningEffort.toRequestBody(TEXT_PLAIN),
+                maxTokens = maxTokens.toString().toRequestBody(TEXT_PLAIN),
+                temperature = String.format(java.util.Locale.US, "%.2f", temperature).toRequestBody(TEXT_PLAIN)
             )
         }
     }

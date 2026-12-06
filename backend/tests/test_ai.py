@@ -717,3 +717,98 @@ def test_ai_empty_content_retry_and_think_strip(
     after_count = len(db_session.scalars(select(AIReport)).all())
     assert after_count == before_count
 
+
+def test_ai_thinking_effort_max_tokens_and_400_fallback(
+    client: TestClient,
+    auth_headers: dict[str, str],
+    monkeypatch,
+) -> None:
+    """校验思考开关、思考强度（含极限 max 自动降级）、自定义 max_tokens/temperature 与截断提醒。"""
+    _enable_private_ai(monkeypatch)
+    seen_payloads: list[dict[str, object]] = []
+
+    # 1) 上游拒绝 reasoning_effort="max" (400)，自动平滑降级为 "high"，并返回 length 截断标记
+    async def fake_post_downgrade(self, url, **kwargs):
+        payload = kwargs.get("json") or {}
+        seen_payloads.append(dict(payload))
+        if payload.get("reasoning_effort") == "max":
+            return httpx.Response(400, json={"error": {"message": "invalid reasoning_effort: max"}})
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "finish_reason": "length",
+                        "message": {"content": "## 消费画像一句话总结\n自定义长报告正文"},
+                    }
+                ]
+            },
+        )
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", fake_post_downgrade)
+    res = client.post(
+        "/api/v1/ai/analyze",
+        headers=auth_headers,
+        json={
+            "year_month": "2026-12",
+            "persona": "rational",
+            "desensitized": True,
+            "base_url": PRIVATE_BASE,
+            "api_key": SECRET_KEY,
+            "model_name": "custom-thinker",
+            "enable_thinking": True,
+            "reasoning_effort": "max",
+            "max_tokens": 16384,
+            "temperature": 0.4,
+        },
+    )
+    assert res.status_code == 200, res.text
+    assert len(seen_payloads) == 2
+    assert seen_payloads[0]["reasoning_effort"] == "max"
+    assert seen_payloads[0]["max_tokens"] == 16384
+    assert seen_payloads[0]["temperature"] == 0.4
+    assert seen_payloads[1]["reasoning_effort"] == "high"
+    md = res.json()["report_markdown"]
+    assert "自定义长报告正文" in md
+    assert "16384 tokens" in md
+
+    # 2) 文件分析接口同样透传自定义生成参数（关闭思考 + 自定义长度）
+    file_payloads: list[dict[str, object]] = []
+
+    async def fake_post_file(self, url, **kwargs):
+        file_payloads.append(dict(kwargs.get("json") or {}))
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "finish_reason": "stop",
+                        "message": {"content": "## 消费画像一句话总结\n文件分析完成"},
+                    }
+                ]
+            },
+        )
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", fake_post_file)
+    file_res = client.post(
+        "/api/v1/ai/analyze-file",
+        headers=auth_headers,
+        files={"file": ("simple.csv", _simple_csv_bytes(), "text/csv")},
+        data={
+            "persona": "rational",
+            "use_offline_fallback": "false",
+            "base_url": PRIVATE_BASE,
+            "api_key": SECRET_KEY,
+            "model_name": "qwen3-32b",
+            "enable_thinking": "false",
+            "reasoning_effort": "low",
+            "max_tokens": "12288",
+            "temperature": "0.3",
+        },
+    )
+    assert file_res.status_code == 200, file_res.text
+    assert file_payloads[0]["enable_thinking"] is False
+    assert file_payloads[0]["max_tokens"] == 12288
+    assert file_payloads[0]["temperature"] == 0.3
+
+

@@ -29,6 +29,7 @@ data class AiUiState(
     val hasApiKey: Boolean = false,
     val desensitized: Boolean = true,
     val currentModelLabel: String = "",
+    val generationSummary: String = "",
     val isAnalyzing: Boolean = false,
     val isDesensitizingFile: Boolean = false,
     val isLoadingReports: Boolean = false,
@@ -62,6 +63,11 @@ class AiViewModel(
     init {
         refreshConfigSnapshot()
         loadReports()
+        viewModelScope.launch {
+            prefs.preferencesVersion.collect {
+                refreshConfigSnapshot()
+            }
+        }
     }
 
     /** 从设置页返回 / 页面进入时刷新配置快照 */
@@ -75,6 +81,12 @@ class AiViewModel(
                     ?: state.persona,
                 customPersonaPrompt = prefs.aiCustomPersonaPrompt,
                 currentModelLabel = prefs.aiModelName.ifBlank { "未配置模型" },
+                generationSummary = AiPresets.generationSummary(
+                    enableThinking = prefs.aiEnableThinking,
+                    reasoningEffort = prefs.aiReasoningEffort,
+                    maxTokens = prefs.aiMaxTokens,
+                    temperature = prefs.aiTemperature
+                ),
                 missingKeyBannerMessage = if (keyConfigured) null else state.missingKeyBannerMessage
             )
         }
@@ -293,7 +305,11 @@ class AiViewModel(
                         useOfflineFallback = config.useOfflineFallback,
                         baseUrl = config.baseUrl,
                         apiKey = config.apiKey,
-                        modelName = config.modelName
+                        modelName = config.modelName,
+                        enableThinking = config.enableThinking,
+                        reasoningEffort = config.reasoningEffort,
+                        maxTokens = config.maxTokens,
+                        temperature = config.temperature
                     )
                         .onSuccess { report ->
                             if (report.reportMarkdown.isBlank()) {

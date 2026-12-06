@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.campusledger.app.core.AppPreferences
+import com.campusledger.app.core.SecurePrefs
 import com.campusledger.app.core.UrlNormalizer
 import com.campusledger.app.data.repository.AiRepository
 import com.campusledger.app.data.repository.AuthRepository
@@ -33,6 +34,12 @@ data class SettingsUiState(
     val aiApiKey: String = "",
     val apiKeyVisible: Boolean = false,
     val aiDesensitized: Boolean = true,
+    val aiEnableThinking: Boolean = SecurePrefs.DEFAULT_AI_ENABLE_THINKING,
+    val aiReasoningEffort: String = SecurePrefs.DEFAULT_AI_REASONING_EFFORT,
+    val aiMaxTokens: Int = SecurePrefs.DEFAULT_AI_MAX_TOKENS,
+    val aiMaxTokensInput: String = SecurePrefs.DEFAULT_AI_MAX_TOKENS.toString(),
+    val aiTemperature: Float = SecurePrefs.DEFAULT_AI_TEMPERATURE,
+    val aiTemperatureInput: String = "0.7",
     val isTestingAi: Boolean = false,
     val aiTestMessage: String? = null,
     val aiTestIsError: Boolean = false,
@@ -79,6 +86,12 @@ class SettingsViewModel(
             aiModelName = prefs.aiModelName,
             aiApiKey = prefs.aiApiKey,
             aiDesensitized = prefs.aiDesensitized,
+            aiEnableThinking = prefs.aiEnableThinking,
+            aiReasoningEffort = prefs.aiReasoningEffort,
+            aiMaxTokens = prefs.aiMaxTokens,
+            aiMaxTokensInput = prefs.aiMaxTokens.toString(),
+            aiTemperature = prefs.aiTemperature,
+            aiTemperatureInput = String.format(Locale.US, "%.1f", prefs.aiTemperature),
             budgetWarningPercent = prefs.budgetWarningPercent,
             defaultOcrMode = prefs.defaultOcrMode,
             defaultExpenseCategory = prefs.defaultExpenseCategory,
@@ -94,6 +107,10 @@ class SettingsViewModel(
             prefs.preferencesVersion.collect {
                 _uiState.update {
                     it.copy(
+                        aiEnableThinking = prefs.aiEnableThinking,
+                        aiReasoningEffort = prefs.aiReasoningEffort,
+                        aiMaxTokens = prefs.aiMaxTokens,
+                        aiTemperature = prefs.aiTemperature,
                         budgetWarningPercent = prefs.budgetWarningPercent,
                         defaultOcrMode = prefs.defaultOcrMode,
                         defaultExpenseCategory = prefs.defaultExpenseCategory,
@@ -150,6 +167,100 @@ class SettingsViewModel(
         val next = !_uiState.value.aiDesensitized
         prefs.aiDesensitized = next
         _uiState.update { it.copy(aiDesensitized = next) }
+    }
+
+    fun toggleAiEnableThinking() {
+        val next = !_uiState.value.aiEnableThinking
+        prefs.aiEnableThinking = next
+        _uiState.update { it.copy(aiEnableThinking = next) }
+    }
+
+    fun selectAiReasoningEffort(effort: String) {
+        prefs.aiReasoningEffort = effort
+        _uiState.update { it.copy(aiReasoningEffort = prefs.aiReasoningEffort) }
+    }
+
+    fun selectAiMaxTokensPreset(tokens: Int) {
+        prefs.aiMaxTokens = tokens
+        val saved = prefs.aiMaxTokens
+        _uiState.update {
+            it.copy(
+                aiMaxTokens = saved,
+                aiMaxTokensInput = saved.toString()
+            )
+        }
+    }
+
+    fun updateAiMaxTokensInput(raw: String) {
+        val digits = raw.filter { it.isDigit() }.take(5)
+        val parsed = digits.toIntOrNull()
+        if (parsed != null && parsed in SecurePrefs.MIN_AI_MAX_TOKENS..SecurePrefs.MAX_AI_MAX_TOKENS) {
+            prefs.aiMaxTokens = parsed
+            _uiState.update {
+                it.copy(
+                    aiMaxTokens = prefs.aiMaxTokens,
+                    aiMaxTokensInput = digits
+                )
+            }
+        } else {
+            _uiState.update { it.copy(aiMaxTokensInput = digits) }
+        }
+    }
+
+    fun selectAiTemperaturePreset(temp: Float) {
+        prefs.aiTemperature = temp
+        val saved = prefs.aiTemperature
+        _uiState.update {
+            it.copy(
+                aiTemperature = saved,
+                aiTemperatureInput = String.format(Locale.US, "%.1f", saved)
+            )
+        }
+    }
+
+    fun updateAiTemperatureInput(raw: String) {
+        val cleaned = buildString {
+            var dotSeen = false
+            for (c in raw) {
+                when {
+                    c.isDigit() -> append(c)
+                    c == '.' && !dotSeen -> {
+                        dotSeen = true
+                        append(c)
+                    }
+                }
+            }
+        }.take(4)
+        val parsed = cleaned.toFloatOrNull()
+        if (parsed != null && parsed in 0.0f..2.0f) {
+            prefs.aiTemperature = parsed
+            _uiState.update {
+                it.copy(
+                    aiTemperature = prefs.aiTemperature,
+                    aiTemperatureInput = cleaned
+                )
+            }
+        } else {
+            _uiState.update { it.copy(aiTemperatureInput = cleaned) }
+        }
+    }
+
+    fun resetAiGenerationDefaults() {
+        prefs.aiEnableThinking = SecurePrefs.DEFAULT_AI_ENABLE_THINKING
+        prefs.aiReasoningEffort = SecurePrefs.DEFAULT_AI_REASONING_EFFORT
+        prefs.aiMaxTokens = SecurePrefs.DEFAULT_AI_MAX_TOKENS
+        prefs.aiTemperature = SecurePrefs.DEFAULT_AI_TEMPERATURE
+        _uiState.update {
+            it.copy(
+                aiEnableThinking = prefs.aiEnableThinking,
+                aiReasoningEffort = prefs.aiReasoningEffort,
+                aiMaxTokens = prefs.aiMaxTokens,
+                aiMaxTokensInput = prefs.aiMaxTokens.toString(),
+                aiTemperature = prefs.aiTemperature,
+                aiTemperatureInput = String.format(Locale.US, "%.1f", prefs.aiTemperature),
+                snackbarMessage = "已恢复推荐 AI 参数（思考·中 · 8192 tokens · 温度 0.7）"
+            )
+        }
     }
 
     /** 自动向当前 Base URL 的 /models 接口拉取可用模型 ID 列表 */

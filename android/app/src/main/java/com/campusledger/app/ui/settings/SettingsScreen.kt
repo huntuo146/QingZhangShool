@@ -31,6 +31,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
@@ -61,7 +62,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -122,6 +125,7 @@ fun SettingsScreen(
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
     var aiConfigExpanded by remember { mutableStateOf(false) }
+    var aiParamsExpanded by remember { mutableStateOf(false) }
     var showBudgetSheet by remember { mutableStateOf(false) }
     var showOcrModeSheet by remember { mutableStateOf(false) }
     var showCategorySheet by remember { mutableStateOf(false) }
@@ -360,6 +364,164 @@ fun SettingsScreen(
                                 tone = if (uiState.aiTestIsError) BannerTone.Danger else BannerTone.Success
                             )
                         }
+                    }
+                }
+
+                LedgerHairlineDivider(startIndent = 16.dp)
+
+                // 折叠式 AI 生成参数与思考模式配置
+                SettingsRow(
+                    title = "生成参数与思考模式",
+                    subtitle = AiPresets.generationSummary(
+                        enableThinking = uiState.aiEnableThinking,
+                        reasoningEffort = uiState.aiReasoningEffort,
+                        maxTokens = uiState.aiMaxTokens,
+                        temperature = uiState.aiTemperature
+                    ),
+                    trailing = {
+                        Icon(
+                            imageVector = if (aiParamsExpanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = if (aiParamsExpanded) "收起" else "展开",
+                            tint = colors.textTertiary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    },
+                    onClick = { aiParamsExpanded = !aiParamsExpanded }
+                )
+
+                AnimatedVisibility(
+                    visible = aiParamsExpanded,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s16)
+                    ) {
+                        LedgerHairlineDivider()
+
+                        // 1) 思考模式总开关（默认开启）
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = "允许模型开启思考模式",
+                                    style = LedgerTheme.typography.body,
+                                    color = colors.textPrimary
+                                )
+                                Text(
+                                    text = "默认开启；支持思考的模型将深度分析账单，不支持的普通模型自动兼容降级",
+                                    style = LedgerTheme.typography.caption,
+                                    color = colors.textSecondary
+                                )
+                            }
+                            LedgerSwitch(
+                                checked = uiState.aiEnableThinking,
+                                onCheckedChange = { viewModel.toggleAiEnableThinking() }
+                            )
+                        }
+
+                        // 2) 思考强度（低 / 中 / 高 / 极限）
+                        AnimatedVisibility(
+                            visible = uiState.aiEnableThinking,
+                            enter = expandVertically() + fadeIn(),
+                            exit = shrinkVertically() + fadeOut()
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    text = "思考强度",
+                                    style = LedgerTheme.typography.groupHeader,
+                                    color = colors.textSecondary
+                                )
+                                SegmentedControl(
+                                    options = AiPresets.reasoningEfforts,
+                                    selected = uiState.aiReasoningEffort,
+                                    onSelect = viewModel::selectAiReasoningEffort,
+                                    height = 38.dp,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Text(
+                                    text = AiPresets.reasoningEffortDescription(uiState.aiReasoningEffort),
+                                    style = LedgerTheme.typography.caption,
+                                    color = colors.textTertiary
+                                )
+                            }
+                        }
+
+                        // 3) 最大输出长度 Max Tokens（快捷档位 + 自定义任意长度）
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = "最大输出长度（Max Tokens）",
+                                style = LedgerTheme.typography.groupHeader,
+                                color = colors.textSecondary
+                            )
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(AiPresets.maxTokensPresets, key = { it }) { presetTokens ->
+                                    FilterPill(
+                                        label = presetTokens.toString(),
+                                        selected = uiState.aiMaxTokens == presetTokens,
+                                        onClick = { viewModel.selectAiMaxTokensPreset(presetTokens) }
+                                    )
+                                }
+                            }
+                            val tokensParsed = uiState.aiMaxTokensInput.toIntOrNull()
+                            val tokensInvalid = uiState.aiMaxTokensInput.isNotEmpty() &&
+                                (tokensParsed == null || tokensParsed !in 512..65536)
+                            LedgerTextField(
+                                value = uiState.aiMaxTokensInput,
+                                onValueChange = viewModel::updateAiMaxTokensInput,
+                                label = "自定义长度（512–65536）",
+                                placeholder = "8192",
+                                errorText = if (tokensInvalid) "请输入 512 到 65536 之间的整数" else null,
+                                helperText = "思考过程与正文共用上限；开启高/极限思考建议设为 16384 以上避免截断",
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                            )
+                        }
+
+                        // 4) 采样温度 Temperature
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = "采样温度（Temperature）",
+                                style = LedgerTheme.typography.groupHeader,
+                                color = colors.textSecondary
+                            )
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(AiPresets.temperaturePresets, key = { it.first }) { (tempVal, label) ->
+                                    FilterPill(
+                                        label = label,
+                                        selected = abs(uiState.aiTemperature - tempVal) < 0.05f,
+                                        onClick = { viewModel.selectAiTemperaturePreset(tempVal) }
+                                    )
+                                }
+                            }
+                            val tempParsed = uiState.aiTemperatureInput.toFloatOrNull()
+                            val tempInvalid = uiState.aiTemperatureInput.isNotEmpty() &&
+                                (tempParsed == null || tempParsed !in 0.0f..2.0f)
+                            LedgerTextField(
+                                value = uiState.aiTemperatureInput,
+                                onValueChange = viewModel::updateAiTemperatureInput,
+                                label = "自定义温度（0.0–2.0）",
+                                placeholder = "0.7",
+                                errorText = if (tempInvalid) "请输入 0.0 到 2.0 之间的数值" else null,
+                                helperText = "数值越低结论越稳定严谨，越高表达越灵活多样",
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                            )
+                        }
+
+                        LedgerOutlineButton(
+                            text = "恢复推荐默认值（思考·中 · 8192）",
+                            height = 40.dp,
+                            onClick = viewModel::resetAiGenerationDefaults,
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
                 }
 

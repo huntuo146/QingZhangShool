@@ -37,6 +37,26 @@ object AiPresets {
     const val PERSONA_ROAST = "roast"
     const val PERSONA_CUSTOM = "custom"
 
+    const val EFFORT_LOW = "low"
+    const val EFFORT_MEDIUM = "medium"
+    const val EFFORT_HIGH = "high"
+    const val EFFORT_MAX = "max"
+
+    val reasoningEfforts: List<Pair<String, String>> = listOf(
+        EFFORT_LOW to "低",
+        EFFORT_MEDIUM to "中",
+        EFFORT_HIGH to "高",
+        EFFORT_MAX to "极限"
+    )
+
+    val maxTokensPresets: List<Int> = listOf(4096, 8192, 16384, 32768)
+
+    val temperaturePresets: List<Pair<Float, String>> = listOf(
+        0.2f to "0.2 严谨",
+        0.7f to "0.7 均衡",
+        1.0f to "1.0 灵动"
+    )
+
     private val YEAR_MONTH_PATTERN = Regex("^\\d{4}-(0[1-9]|1[0-2])$")
 
     /** 7 个预设，按界面展示顺序排列 */
@@ -99,6 +119,27 @@ object AiPresets {
 
     fun personaLabel(id: String): String =
         personas.firstOrNull { it.id == id }?.label ?: "客观理性"
+
+    fun reasoningEffortLabel(effort: String): String =
+        reasoningEfforts.firstOrNull { it.first == effort }?.second ?: "中"
+
+    fun reasoningEffortDescription(effort: String): String = when (effort) {
+        EFFORT_LOW -> "低：轻度快速推理，响应最快，适合日常月度速览"
+        EFFORT_HIGH -> "高：深入剖析消费结构与隐形支出，耗时略长"
+        EFFORT_MAX -> "极限：最大思考深度，建议将 Max Tokens 设为 16384 或更高"
+        else -> "中：思考深度与生成速度兼顾（推荐）"
+    }
+
+    fun generationSummary(
+        enableThinking: Boolean,
+        reasoningEffort: String,
+        maxTokens: Int,
+        temperature: Float
+    ): String {
+        val thinkPart = if (enableThinking) "思考·${reasoningEffortLabel(reasoningEffort)}" else "关闭思考"
+        val tempText = String.format(java.util.Locale.US, "%.1f", temperature)
+        return "$thinkPart · $maxTokens tokens · 温度 $tempText"
+    }
 
     /**
      * 切换预设：写入 `aiProviderPreset`；非 `custom` 预设自动回填
@@ -168,7 +209,11 @@ object AiPresets {
                 useOfflineFallback = false,
                 baseUrl = baseUrl,
                 apiKey = prefs.aiApiKey.trim(),
-                modelName = prefs.aiModelName.trim()
+                modelName = prefs.aiModelName.trim(),
+                enableThinking = prefs.aiEnableThinking,
+                reasoningEffort = prefs.aiReasoningEffort,
+                maxTokens = prefs.aiMaxTokens,
+                temperature = prefs.aiTemperature
             )
         )
     }
@@ -185,7 +230,11 @@ object AiPresets {
                 baseUrl = null,
                 apiKey = null,
                 modelName = null,
-                useOfflineFallback = true
+                useOfflineFallback = true,
+                enableThinking = prefs.aiEnableThinking,
+                reasoningEffort = prefs.aiReasoningEffort,
+                maxTokens = prefs.aiMaxTokens,
+                temperature = prefs.aiTemperature
             )
         }
 
@@ -202,7 +251,11 @@ object AiPresets {
             baseUrl = baseUrl,
             apiKey = prefs.aiApiKey.trim(),
             modelName = prefs.aiModelName.trim(),
-            useOfflineFallback = false
+            useOfflineFallback = false,
+            enableThinking = prefs.aiEnableThinking,
+            reasoningEffort = prefs.aiReasoningEffort,
+            maxTokens = prefs.aiMaxTokens,
+            temperature = prefs.aiTemperature
         )
     }
 
@@ -242,7 +295,11 @@ sealed class AiFileAnalyzeConfig {
         val baseUrl: String?,
         val apiKey: String?,
         val modelName: String?,
-        val useOfflineFallback: Boolean
+        val useOfflineFallback: Boolean,
+        val enableThinking: Boolean = true,
+        val reasoningEffort: String = AiPresets.EFFORT_MEDIUM,
+        val maxTokens: Int = 8192,
+        val temperature: Float = 0.7f
     ) : AiFileAnalyzeConfig()
 
     data class MissingApiKey(val message: String) : AiFileAnalyzeConfig()

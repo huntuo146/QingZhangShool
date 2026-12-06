@@ -14,7 +14,9 @@ import httpx
 
 from app.schemas.analytics import MonthlyAnalyticsOut
 
-_REQUEST_TIMEOUT_SECONDS = 65.0
+_REQUEST_TIMEOUT_SECONDS = 120.0
+_DEFAULT_MAX_TOKENS = 8192
+_VALID_REASONING_EFFORTS = {"low", "medium", "high", "max"}
 _THINK_BLOCK_RE = re.compile(r"<think>.*?</think>", re.IGNORECASE | re.DOTALL)
 
 _PERSONA_INSTRUCTIONS = {
@@ -279,6 +281,96 @@ def _extract_choice_payload(data: Any) -> tuple[str, str, str]:
     return cleaned_content, raw_reasoning.strip(), finish_reason
 
 
+def _uses_enable_thinking_flag(chat_url: str, model_name: str) -> bool:
+    """判断上游是否为优先采用 enable_thinking 布尔字段的国内常见网关/模型家族。"""
+    u = (chat_url or "").lower()
+    m = (model_name or "").lower()
+    return (
+        "dashscope" in u
+        or "siliconflow" in u
+        or "bigmodel" in u
+        or "volces" in u
+        or "qwen" in m
+    )
+
+
+def _build_payload_candidates(
+    *,
+    chat_url: str,
+    model_name: str,
+    messages: list[dict[str, Any]],
+    max_tokens: int,
+    temperature: float,
+    enable_thinking: bool,
+    reasoning_effort: str,
+    include_reasoning_controls: bool,
+) -> list[dict[str, Any]]:
+    """构造按优先级排列的请求体候选列表，遇到上游 HTTP 400/422 自动逐级兼容降级。"""
+    safe_tokens = max(16, min(int(max_tokens), 65536))
+    safe_temp = round(max(0.0, min(float(temperature), 2.0)), 2)
+    effort = reasoning_effort if reasoning_effort in _VALID_REASONING_EFFORTS else "medium"
+    use_flag = _uses_enable_thinking_flag(chat_url, model_name)
+
+    base: dict[str, Any] = {
+        "model": model_name,
+        "messages": messages,
+        "max_tokens": safe_tokens,
+        "temperature": safe_temp,
+    }
+
+    candidates: list[dict[str, Any]] = []
+    if include_reasoning_controls:
+        primary = dict(base)
+        if use_flag:
+            primary["enable_thinking"] = bool(enable_thinking)
+            if enable_thinking:
+                primary["reasoning_effort"] = effort
+        else:
+            primary["reasoning_effort"] = effort if enable_thinking else "none"
+        candidates.append(primary)
+
+        # 若上游只认标准 OpenAI low/medium/high（不认 max），先降级为 high
+        if enable_thinking and effort == "max":
+            downgraded = dict(base)
+            if use_flag:
+                downgraded["enable_thinking"] = True
+                downgraded["reasoning_effort"] = "high"
+            else:
+                downgraded["reasoning_effort"] = "high"
+            candidates.append(downgraded)
+
+        # 若国内网关认 enable_thinking 但不认 reasoning_effort，仅保留 enable_thinking
+        if use_flag and enable_thinking:
+            flag_only = dict(base)
+            flag_only["enable_thinking"] = True
+            candidates.append(flag_only)
+
+    # 通用标准 OpenAI 兜底（剥离思考扩展字段）
+    candidates.append(dict(base))
+
+    # 极端推理模型兜底（如 o1/o3 等禁止传 temperature，或老模型限制 max_tokens）
+    minimal: dict[str, Any] = {
+        "model": model_name,
+        "messages": messages,
+        "max_tokens": min(safe_tokens, 8192) if safe_tokens > 8192 else safe_tokens,
+    }
+    candidates.append(minimal)
+
+    # 去重保序
+    deduped: list[dict[str, Any]] = []
+    seen_keys: set[str] = set()
+    for item in candidates:
+        sig = json.dumps(
+            {k: v for k, v in item.items() if k != "messages"},
+            sort_keys=True,
+            ensure_ascii=False,
+        )
+        if sig not in seen_keys:
+            seen_keys.add(sig)
+            deduped.append(item)
+    return deduped
+
+
 async def _post_chat_once(
     chat_url: str,
     api_key: str,
@@ -286,31 +378,44 @@ async def _post_chat_once(
     messages: list[dict[str, Any]],
     max_tokens: int,
     temperature: float,
+    enable_thinking: bool = True,
+    reasoning_effort: str = "medium",
+    include_reasoning_controls: bool = True,
 ) -> tuple[str, str, str, int]:
-    """执行单次 OpenAI 兼容 chat/completions 请求。"""
-    payload = {
-        "model": model_name,
-        "messages": messages,
-        "max_tokens": max_tokens,
-        "temperature": temperature,
-    }
+    """执行单次 OpenAI 兼容请求，对上游不识别的新参数（HTTP 400/422）自动平滑降级。"""
     headers = {
         "Authorization": f"Bearer {api_key}",
         "Content-Type": "application/json",
     }
+    candidates = _build_payload_candidates(
+        chat_url=chat_url,
+        model_name=model_name,
+        messages=messages,
+        max_tokens=max_tokens,
+        temperature=temperature,
+        enable_thinking=enable_thinking,
+        reasoning_effort=reasoning_effort,
+        include_reasoning_controls=include_reasoning_controls,
+    )
 
     start = time.perf_counter()
+    response: httpx.Response | None = None
     try:
         async with httpx.AsyncClient(
             timeout=_REQUEST_TIMEOUT_SECONDS,
             follow_redirects=False,
         ) as client:
-            response = await client.post(
-                chat_url, headers=headers, json=payload
-            )
+            for idx, payload in enumerate(candidates):
+                response = await client.post(
+                    chat_url, headers=headers, json=payload
+                )
+                # 若命中参数不兼容 400/422 且还有更保守的降级候选，自动尝试下一个候选
+                if response.status_code in (400, 422) and idx < len(candidates) - 1:
+                    continue
+                break
     except httpx.TimeoutException:
         raise RuntimeError(
-            "AI 接口请求超时，请检查网络或稍后重试"
+            "AI 接口请求超时，可适当调低思考强度或稍后重试"
         ) from None
     except httpx.HTTPError as exc:
         raise RuntimeError(
@@ -321,6 +426,7 @@ async def _post_chat_once(
             _sanitize_secret(f"AI 接口调用异常：{exc}", api_key)
         ) from None
 
+    assert response is not None
     latency_ms = int(round((time.perf_counter() - start) * 1000))
     if response.status_code in (401, 403):
         raise RuntimeError("API Key 无效或无权限")
@@ -350,59 +456,82 @@ async def chat_completion(
     api_key: str,
     model_name: str,
     messages: list[dict[str, Any]],
-    max_tokens: int = 3072,
+    max_tokens: int = _DEFAULT_MAX_TOKENS,
+    temperature: float = 0.7,
+    enable_thinking: bool = True,
+    reasoning_effort: str = "medium",
     allow_reasoning_only: bool = False,
     retry_on_empty: bool = True,
 ) -> tuple[str, int]:
     """向 OpenAI 兼容接口发起异步请求，返回 (非空内容, 延迟毫秒)。
 
-    对思考/推理模型及上游偶发空返回做双重兜底：
-    1) 放宽默认 max_tokens 至 3072，剥离 <think> 标签，兼容多段 content；
-    2) 若首次正文为空（如推理耗尽输出长度或上游空包），自动提额重试 1 次；
-    3) 仍为空时抛出清晰异常，绝不把空白报告当作成功写入历史。
+    支持自定义思考开关、思考强度（low/medium/high/max）、最大输出长度与采样温度：
+    1) 默认允许思考且默认 max_tokens=8192，避免思考与正文共用预算导致截断；
+    2) 不支持 reasoning_effort/enable_thinking/temperature 的上游在 400/422 时自动降级；
+    3) 首次返回空正文时自动扩容重试 1 次；若仍触及 length 上限则追加温和提醒。
     """
+    safe_tokens = max(16, min(int(max_tokens), 65536))
     content, reasoning, finish_reason, latency_ms = await _post_chat_once(
         chat_url=chat_url,
         api_key=api_key,
         model_name=model_name,
         messages=messages,
-        max_tokens=max_tokens,
-        temperature=0.7,
+        max_tokens=safe_tokens,
+        temperature=temperature,
+        enable_thinking=enable_thinking,
+        reasoning_effort=reasoning_effort,
+        include_reasoning_controls=not allow_reasoning_only,
     )
     if content:
+        if finish_reason == "length" and not allow_reasoning_only:
+            content = (
+                f"{content}\n\n"
+                f"> 提示：本次输出已触及当前最大长度上限（{safe_tokens} tokens），"
+                "可在「设置 → AI 消费顾问 → 生成参数与思考模式」中调高 Max Tokens 或适当调低思考强度后重新生成。"
+            )
         return _sanitize_secret(content, api_key), latency_ms
     if allow_reasoning_only and reasoning:
         return "OK", latency_ms
 
     if retry_on_empty and not allow_reasoning_only:
+        retry_tokens = min(max(safe_tokens * 2, 8192), 32768)
         retry_messages = list(messages)
         if finish_reason == "length" or reasoning:
             retry_messages.append(
                 {
                     "role": "user",
-                    "content": "请直接输出简洁完整的三段式 Markdown 消费分析正文，不要输出冗长思考过程。",
+                    "content": "请直接输出简洁完整的三段式 Markdown 消费分析正文，避免在思考过程耗尽长度。",
                 }
             )
-        retry_content, retry_reasoning, _, retry_latency = await _post_chat_once(
+        retry_content, retry_reasoning, retry_finish, retry_latency = await _post_chat_once(
             chat_url=chat_url,
             api_key=api_key,
             model_name=model_name,
             messages=retry_messages,
-            max_tokens=max(max_tokens, 4096),
-            temperature=0.5,
+            max_tokens=retry_tokens,
+            temperature=min(float(temperature), 0.6),
+            enable_thinking=enable_thinking,
+            reasoning_effort="low" if (enable_thinking and reasoning_effort in {"high", "max"}) else reasoning_effort,
+            include_reasoning_controls=True,
         )
         total_latency = latency_ms + retry_latency
         if retry_content:
+            if retry_finish == "length":
+                retry_content = (
+                    f"{retry_content}\n\n"
+                    f"> 提示：本次输出已触及最大长度上限（{retry_tokens} tokens），"
+                    "可在「设置 → 生成参数与思考模式」中继续调高 Max Tokens 后重新生成。"
+                )
             return _sanitize_secret(retry_content, api_key), total_latency
         if retry_reasoning or reasoning:
             raise RuntimeError(
-                "上游推理模型思考过程过长导致未输出正文，请重试或切换标准对话模型（如 deepseek-chat）"
+                "上游推理模型思考过程过长导致未输出正文，请在「设置 → 生成参数与思考模式」中调高 Max Tokens、调低思考强度或关闭思考模式后重试"
             )
         raise RuntimeError("上游模型本次返回空内容，请稍后重试或切换模型")
 
     if reasoning:
         raise RuntimeError(
-            "上游推理模型思考过程过长导致未输出正文，请重试或切换标准对话模型"
+            "上游推理模型思考过程过长导致未输出正文，请调高 Max Tokens 或调低思考强度后重试"
         )
     raise RuntimeError("上游模型本次返回空内容，请稍后重试")
 

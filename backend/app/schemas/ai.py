@@ -50,6 +50,10 @@ class AiAnalyzeRequest(BaseModel):
     base_url: str | None = Field(default=None, max_length=512)
     api_key: str | None = Field(default=None, max_length=512)
     model_name: str | None = Field(default=None, max_length=128)
+    enable_thinking: bool = True
+    reasoning_effort: Literal["low", "medium", "high", "max"] = "medium"
+    max_tokens: int = Field(default=8192, ge=512, le=65536)
+    temperature: float = Field(default=0.7, ge=0.0, le=2.0)
 
 
 class RedactionStatsOut(BaseModel):

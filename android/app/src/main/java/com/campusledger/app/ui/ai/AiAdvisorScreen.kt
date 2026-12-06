@@ -237,13 +237,17 @@ fun AiAdvisorScreen(
                     )
                     Text(
                         text = if (uiState.hasApiKey) {
-                            "当前模型 ${uiState.currentModelLabel}"
+                            "${uiState.currentModelLabel} · ${uiState.generationSummary}"
                         } else {
                             "未配置 API Key（使用免费离线规则简报，可在设置页配置大模型）"
                         },
                         style = LedgerTheme.typography.caption,
                         color = colors.textTertiary,
-                        textAlign = TextAlign.Center
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable(onClick = onNavigateToSettings)
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
                     )
                 }
             }

@@ -73,8 +73,43 @@ class AiConfigFallbackTest {
         // 发送给后端的 Base URL 去掉尾部斜杠
         assertEquals("https://api.deepseek.com/v1", request.baseUrl)
         assertTrue(!request.useOfflineFallback)
-        // 默认开启隐私脱敏
+        // 默认开启隐私脱敏与思考模式、Max Tokens 默认 8192
         assertTrue(request.desensitized)
+        assertTrue(request.enableThinking)
+        assertEquals(AiPresets.EFFORT_MEDIUM, request.reasoningEffort)
+        assertEquals(8192, request.maxTokens)
+        assertEquals(0.7f, request.temperature, 0.001f)
+    }
+
+    @Test
+    fun customThinkingEffortAndMaxTokensPropagateToRequests() {
+        val prefs = InMemoryAppPreferences(
+            aiApiKey = "sk-test-key",
+            aiBaseUrl = "https://api.deepseek.com/v1",
+            aiModelName = "deepseek-reasoner",
+            aiEnableThinking = true,
+            aiReasoningEffort = AiPresets.EFFORT_MAX,
+            aiMaxTokens = 16384,
+            aiTemperature = 0.4f
+        )
+
+        val plan = AiPresets.buildMonthlyAnalyzePlan(
+            prefs = prefs,
+            yearMonth = "2026-12",
+            persona = AiPresets.PERSONA_RATIONAL,
+            forceOfflineFallback = false
+        ) as AiAnalyzePlan.Ready
+
+        assertTrue(plan.request.enableThinking)
+        assertEquals(AiPresets.EFFORT_MAX, plan.request.reasoningEffort)
+        assertEquals(16384, plan.request.maxTokens)
+        assertEquals(0.4f, plan.request.temperature, 0.001f)
+
+        val fileCfg = AiPresets.buildFileAnalyzeConfig(prefs, forceOfflineFallback = false) as AiFileAnalyzeConfig.Ready
+        assertTrue(fileCfg.enableThinking)
+        assertEquals(AiPresets.EFFORT_MAX, fileCfg.reasoningEffort)
+        assertEquals(16384, fileCfg.maxTokens)
+        assertEquals(0.4f, fileCfg.temperature, 0.001f)
     }
 
     @Test
@@ -158,7 +193,11 @@ class AiConfigFallbackTest {
         override var aiApiKey: String = "",
         override var aiModelName: String = "deepseek-chat",
         override var aiPersona: String = AiPresets.PERSONA_RATIONAL,
-        override var aiDesensitized: Boolean = true
+        override var aiDesensitized: Boolean = true,
+        override var aiEnableThinking: Boolean = true,
+        override var aiReasoningEffort: String = AiPresets.EFFORT_MEDIUM,
+        override var aiMaxTokens: Int = 8192,
+        override var aiTemperature: Float = 0.7f
     ) : AppPreferences {
         override fun clearSession() {
             token = null
