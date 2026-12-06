@@ -190,7 +190,7 @@ fun OcrReviewScreen(
                             )
                         }
 
-                        if (valid != null && valid.perPersonCents.isNotEmpty()) {
+                        if (valid != null && valid.previewPerPersonCents.isNotEmpty()) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -199,7 +199,7 @@ fun OcrReviewScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 groupMembers.forEach { member ->
-                                    val cents = valid.perPersonCents[member] ?: 0
+                                    val cents = valid.previewPerPersonCents[member] ?: 0
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(6.dp)
