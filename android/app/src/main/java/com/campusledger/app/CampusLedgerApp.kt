@@ -5,11 +5,12 @@ import android.content.Context
 import com.campusledger.app.core.AppPreferences
 import com.campusledger.app.core.SecurePrefs
 import com.campusledger.app.data.remote.NetworkClient
+import com.campusledger.app.data.repository.AuthRepository
 
 /**
  * 轻量手动依赖容器。
  *
- * 不引入 Hilt / Koin，保持构建与心智负担最小；Task 2 起新增的 Repository、
+ * 不引入 Hilt / Koin，保持构建与心智负担最小；Task 3 起新增的 Repository、
  * ViewModel 工厂都从这里取依赖。
  */
 class AppContainer(context: Context) {
@@ -19,6 +20,9 @@ class AppContainer(context: Context) {
 
     /** 共享 OkHttp / Retrofit 客户端（动态 Base URL + 401 事件） */
     val networkClient: NetworkClient = NetworkClient(prefs)
+
+    /** 认证与服务器配置仓库 */
+    val authRepository: AuthRepository = AuthRepository(networkClient.apiService, prefs)
 }
 
 /**

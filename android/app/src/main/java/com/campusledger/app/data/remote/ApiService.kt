@@ -1,6 +1,14 @@
 package com.campusledger.app.data.remote
 
+import com.campusledger.app.data.remote.dto.CredentialsRequest
+import com.campusledger.app.data.remote.dto.DemoClearResponse
+import com.campusledger.app.data.remote.dto.DemoLoadResponse
+import com.campusledger.app.data.remote.dto.TokenResponse
+import com.campusledger.app.data.remote.dto.UserOut
+import retrofit2.http.Body
+import retrofit2.http.DELETE
 import retrofit2.http.GET
+import retrofit2.http.POST
 
 /** `GET /health` 的响应体 */
 data class HealthResponse(
@@ -18,4 +26,23 @@ interface ApiService {
 
     @GET("health")
     suspend fun health(): HealthResponse
+
+    // ---------------- 认证 ----------------
+
+    @POST("api/v1/auth/register")
+    suspend fun register(@Body body: CredentialsRequest): TokenResponse
+
+    @POST("api/v1/auth/login")
+    suspend fun login(@Body body: CredentialsRequest): TokenResponse
+
+    @GET("api/v1/auth/me")
+    suspend fun me(): UserOut
+
+    // ---------------- 演示数据 ----------------
+
+    @POST("api/v1/demo/load")
+    suspend fun loadDemoData(): DemoLoadResponse
+
+    @DELETE("api/v1/demo/clear")
+    suspend fun clearDemoData(): DemoClearResponse
 }

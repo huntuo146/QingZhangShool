@@ -134,7 +134,7 @@ D:\python\
 - `DynamicBaseUrlInterceptor` 在每次请求时读取 `SecurePrefs.getServerBaseUrl()`，用 `HttpUrl.toHttpUrlOrNull()` 重写请求目标的 `scheme`、`host`、`port`，确保改完服务器地址立刻生效无需重启 App。
 - `.github/workflows/android-apk.yml` 在 `push`（`android/**`）和 `workflow_dispatch` 触发，使用 `actions/setup-java@v4`（Temurin 17）+ `gradle/actions/setup-gradle@v4`（`gradle-version: '8.9'`），执行 `gradle -p android testDebugUnitTest assembleDebug` 并上传 APK。
 
-- [ ] **Step 3: 校验 YAML 语法并在推送 GitHub 后确认 Actions 首次绿灯产出 APK**
+- [x] **Step 3: 校验 YAML 语法并在推送 GitHub 后确认 Actions 首次绿灯产出 APK**
 
 Run (local check): `python -c "import yaml; yaml.safe_load(open('.github/workflows/android-apk.yml', encoding='utf-8')); print('YAML_OK')"`
 Expected: 本地输出 `YAML_OK`；推送到 GitHub 后 Actions `android-apk` 流程通过并生成可下载的 `campus-ledger-debug.apk`。
@@ -164,12 +164,12 @@ git commit -m "feat(android): scaffold Compose app, dynamic networking, secure p
   - `AuthRepository`（`login`, `register`, `checkHealth`, `loadDemoData`, `clearDemoData`, `logout`）
   - `AppNavHost` 根导航：未登录显示 `AuthScreen`，已登录显示带底部 4 Tab（`洞察` / `账单` / `分账` / `AI 顾问`）及右上角设置入口的主脚手架，监听 `unauthorizedEvents` 自动清 Token 回登录页
 
-- [ ] **Step 1: 编写 401 自动登出与认证头注入单测 `NetworkAuthInterceptorTest.kt`**
+- [x] **Step 1: 编写 401 自动登出与认证头注入单测 `NetworkAuthInterceptorTest.kt`**
 
 测试须覆盖（含 Review Focus #2）：
 - 使用 `MockWebServer` 模拟后端返回 200 时自动附加 `Authorization: Bearer <token>` 头；模拟返回 401 时触发 `unauthorizedEvents` 并清空存储中的 Token，避免死循环。
 
-- [ ] **Step 2: 实现 `AuthDtos.kt`、`AuthRepository.kt`、`AuthViewModel.kt`、`AuthScreen.kt` 与 `AppNavHost.kt`**
+- [x] **Step 2: 实现 `AuthDtos.kt`、`AuthRepository.kt`、`AuthViewModel.kt`、`AuthScreen.kt` 与 `AppNavHost.kt`**
 
 关键要求：
 - `AuthScreen` 支持用户名 + 密码切换“登录 / 注册”、表单校验（用户名 3-32 位、密码 ≥6 位），底部提供折叠面板“配置服务器地址”，内含输入框、保存与“测试连接（调用 `/health`）”按钮及清晰状态提示。
@@ -179,7 +179,7 @@ git commit -m "feat(android): scaffold Compose app, dynamic networking, secure p
 
 Expected: GitHub Actions 绿灯，真机安装后可测试连通后端、完成注册登录与切换 Tab。
 
-- [ ] **Step 4: 提交代码**
+- [x] **Step 4: 提交代码**
 
 ```bash
 git add android/
