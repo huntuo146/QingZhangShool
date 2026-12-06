@@ -8,9 +8,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -167,6 +170,67 @@ class NetworkAuthInterceptorTest {
 
         val billsRequest = server.takeRequest()
         assertEquals("/ledger/api/v1/bills?month=2024-05&page=2", billsRequest.path)
+    }
+
+    @Test
+    fun retriesLoginAutomaticallyOnTransientSocketDisconnect() = runBlocking {
+        // 模拟前两次冷连接被边缘节点瞬断，第 3 次成功返回登录 Token
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "application/json")
+                .setBody(
+                    """{"access_token":"tok_ok","token_type":"bearer","user":{"id":1,"username":"tester","created_at":"2024-01-01T00:00:00Z"}}"""
+                )
+        )
+
+        val tokenResp = networkClient.apiService.login(CredentialsRequest("tester", "secret1"))
+        assertEquals("tok_ok", tokenResp.accessToken)
+        assertEquals(3, server.requestCount)
+    }
+
+    @Test
+    fun doesNotRetryNonIdempotentBillWriteOnSocketError() = runBlocking {
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
+
+        val failure = runCatching {
+            networkClient.okHttpClient.newCall(
+                Request.Builder()
+                    .url("http://localhost/api/v1/bills")
+                    .post("{}".toRequestBody("application/json".toMediaType()))
+                    .build()
+            ).execute().use { }
+        }.exceptionOrNull()
+
+        assertNotNull("非幂等写接口断连应抛出异常而不盲目重试", failure)
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun preservesEsaSessionCookiesAcrossRequests() = runBlocking {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "application/json")
+                .addHeader("Set-Cookie", "acw_tc=esa_sticky_123; Path=/; HttpOnly; Max-Age=3600")
+                .setBody("""{"status":"ok","version":"1.0.0"}""")
+        )
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Type", "application/json")
+                .setBody("""{"id":1,"username":"tester","created_at":"2024-01-01T00:00:00Z"}""")
+        )
+
+        networkClient.apiService.health()
+        networkClient.apiService.me()
+
+        server.takeRequest()
+        val second = server.takeRequest()
+        val cookieHeader = second.getHeader("Cookie").orEmpty()
+        assertTrue("后续请求应自动携带 ESA 会话 Cookie", cookieHeader.contains("acw_tc=esa_sticky_123"))
     }
 
     /** 内存版 [AppPreferences]，记录 clearSession 调用次数便于断言 */

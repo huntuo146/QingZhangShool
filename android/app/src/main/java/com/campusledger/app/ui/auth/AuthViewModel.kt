@@ -55,6 +55,13 @@ class AuthViewModel(
 
     val uiState: StateFlow<AuthUiState> = _uiState.asStateFlow()
 
+    init {
+        // 登录页曝光后在后台静默预热 TCP/TLS 连接与 ESA 会话 Cookie，用户输完密码点登录直接复用长连接
+        viewModelScope.launch {
+            runCatching { authRepository.checkHealth() }
+        }
+    }
+
     // ---------------- 表单输入 ----------------
 
     fun updateUsername(value: String) {
