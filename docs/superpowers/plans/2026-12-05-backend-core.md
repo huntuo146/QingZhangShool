@@ -454,7 +454,7 @@ git commit -m "feat(backend): add exact-cent AA split calculator and min-transfe
     - `POST /api/v1/ai/analyze-file`（Multipart `file` + Form `persona`, `use_offline_fallback`, 可选 `base_url`, `api_key`, `model_name`，强脱敏后调用自定义 AI 或离线简报，持久化 `source_type="exported_file"` 并返回 `AIReportOut`）
     - `GET /api/v1/ai/reports?limit=20`（返回当前用户历史报告列表，按时间倒序，含 `source_type` 与 `redaction_stats`）
 
-- [ ] **Step 1: 编写 SSRF 防护、导出文件强脱敏、密钥零泄漏与离线兜底测试 `backend/tests/test_ai.py`**
+- [x] **Step 1: 编写 SSRF 防护、导出文件强脱敏、密钥零泄漏与离线兜底测试 `backend/tests/test_ai.py`**
 
 测试须覆盖（含 Review Focus #5）：
 - **SSRF 拦截测试**：默认 `ALLOW_PRIVATE_AI_ENDPOINTS=False` 时，向 `/api/v1/ai/test` 传入 `http://127.0.0.1:8888/v1`、`http://169.254.169.254/latest/meta-data/`、`http://192.168.1.10:11434/v1` 均返回 HTTP 400；显式开启 `ALLOW_PRIVATE_AI_ENDPOINTS=True` 时允许通过 URL 校验。
@@ -463,24 +463,24 @@ git commit -m "feat(backend): add exact-cent AA split calculator and min-transfe
 - **导出账单文件强脱敏与 AI 读取测试**：构造含顶部微信昵称 `"张三真名"`、交易单号 `"420000219820261201998877"`、手机号 `"13812345678"`、身份证号 `"440106200401011234"`、宿舍门牌 `"南区3栋308室"` 及 `"微信转账-李四"` 的微信导出 CSV，先后调用 `POST /api/v1/ai/desensitize-file` 与 `POST /api/v1/ai/analyze-file`（mock 上游 LLM 捕获 payload），验证 `redaction_stats.total_redacted >= 4`、`preview_rows` 与发往 LLM 的完整 payload 中**上述全部敏感原文出现次数严格为 0**，同时保留了准确的汇总金额与分类统计，且报告持久化 `source_type == "exported_file"`。
 - **离线规则版兜底测试**：不传 `api_key` 且传 `use_offline_fallback=True`，验证 `/analyze` 与 `/analyze-file` 均返回 200 并写入 `ai_reports`，随后 `GET /api/v1/ai/reports` 可查回。
 
-- [ ] **Step 2: 运行测试确认失败**
+- [x] **Step 2: 运行测试确认失败**
 
 Run: `pytest backend/tests/test_ai.py -v`
 Expected: FAIL
 
-- [ ] **Step 3: 实现 `bill_desensitizer.py`、`ai_service.py`、`schemas/ai.py` 与 `api/ai.py`**
+- [x] **Step 3: 实现 `bill_desensitizer.py`、`ai_service.py`、`schemas/ai.py` 与 `api/ai.py`**
 
 关键要求：
 - `bill_desensitizer.py`：剥离全部原始表头元数据行；仅保留日期（日级 `YYYY-MM-DD`）、方向、智能分类、脱敏摘要与整数分金额；对文本按顺序做身份证号 → 银行卡/长订单号（≥12 位连续数字）→ 手机号 → 邮箱 → 宿舍楼栋门牌 → 个人转账对手名脱敏，返回精确计数 `redaction_stats`；明细抽样严格上限 80 条（优先保留大额异常与按日期均匀采样）防超大账单撑爆 LLM 上下文。
 - `ai_service.py`：规范化 `base_url`（去末尾斜杠，自动拼接 `/chat/completions` 若用户未写全路径），使用 `httpx.AsyncClient(timeout=45.0, follow_redirects=False)`（禁止重定向防止通过 302 绕过 SSRF 校验！）。
 - 系统 Prompt 明确要求输出三段固定 Markdown 标题：`## 消费画像一句话总结`、`## 本月亮点与消费隐患`、`## 下周可执行省钱行动清单`，并严禁编造输入 JSON 中不存在的金额数字。
 
-- [ ] **Step 4: 运行测试验证通过**
+- [x] **Step 4: 运行测试验证通过**
 
 Run: `pytest backend/tests/test_ai.py -v`
 Expected: PASS
 
-- [ ] **Step 5: 提交代码**
+- [x] **Step 5: 提交代码**
 
 ```bash
 git add backend/app/schemas/ai.py backend/app/services/bill_desensitizer.py backend/app/services/ai_service.py backend/app/api/ai.py backend/app/main.py backend/tests/test_ai.py

@@ -1,0 +1,426 @@
+"""AI 消费顾问路由：连接测试、月度分析、文件脱敏/分析、报告历史。"""
+
+from __future__ import annotations
+
+import json
+import time
+from datetime import datetime, timezone
+from typing import Any, Literal
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.core.config import get_settings
+from app.core.security import get_current_user
+from app.db.database import get_db
+from app.db.models import AIReport, Transaction, User
+from app.schemas.ai import (
+    AIReportOut,
+    AiAnalyzeRequest,
+    AiTestRequest,
+    AiTestResponse,
+    DesensitizedBillRowOut,
+    FileDesensitizePreviewOut,
+    RedactionStatsOut,
+)
+from app.services.ai_service import (
+    _sanitize_secret,
+    build_ai_context,
+    build_ai_messages,
+    build_offline_fallback_report,
+    chat_completion,
+    validate_ai_base_url,
+)
+from app.services.analytics_service import compute_monthly_analytics
+from app.services.bill_desensitizer import desensitize_bill_file
+
+MAX_FILE_BYTES = 10 * 1024 * 1024
+
+router = APIRouter(prefix="/api/v1/ai", tags=["ai"])
+
+
+def _month_bounds(year_month: str) -> tuple[datetime, datetime]:
+    year, month = (int(part) for part in year_month.split("-"))
+    start = datetime(year, month, 1, tzinfo=timezone.utc)
+    if month == 12:
+        end = datetime(year + 1, 1, 1, tzinfo=timezone.utc)
+    else:
+        end = datetime(year, month + 1, 1, tzinfo=timezone.utc)
+    return start, end
+
+
+def _top_merchants(
+    db: Session, user_id: int, year_month: str
+) -> list[dict[str, Any]]:
+    start, end = _month_bounds(year_month)
+    rows = db.execute(
+        select(
+            Transaction.merchant,
+            func.sum(Transaction.amount_cents).label("amount_cents"),
+            func.count(Transaction.id).label("tx_count"),
+        )
+        .where(
+            Transaction.user_id == user_id,
+            Transaction.direction == "expense",
+            Transaction.occurred_at >= start,
+            Transaction.occurred_at < end,
+        )
+        .group_by(Transaction.merchant)
+        .order_by(func.sum(Transaction.amount_cents).desc())
+        .limit(10)
+    ).all()
+    return [
+        {
+            "merchant": str(row.merchant),
+            "amount_cents": int(row.amount_cents),
+            "count": int(row.tx_count),
+        }
+        for row in rows
+    ]
+
+
+def _redaction_from_json(raw: str | None) -> RedactionStatsOut | None:
+    if not raw:
+        return None
+    try:
+        payload = json.loads(raw)
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(payload, dict):
+        return None
+    try:
+        return RedactionStatsOut.model_validate(payload)
+    except Exception:
+        return None
+
+
+def _report_out(report: AIReport) -> AIReportOut:
+    try:
+        summary = json.loads(report.summary_json or "{}")
+    except (TypeError, ValueError):
+        summary = {}
+    if not isinstance(summary, dict):
+        summary = {}
+    return AIReportOut(
+        id=report.id,
+        year_month=report.year_month,
+        source_type=report.source_type,
+        model_name=report.model_name,
+        persona=report.persona,
+        desensitized=report.desensitized,
+        redaction_stats=_redaction_from_json(report.redaction_stats_json),
+        summary=summary,
+        report_markdown=report.report_markdown,
+        created_at=report.created_at,
+    )
+
+
+def _store_report(
+    db: Session,
+    *,
+    user_id: int,
+    year_month: str,
+    source_type: str,
+    model_name: str,
+    persona: str,
+    desensitized: bool,
+    summary: dict[str, Any],
+    report_markdown: str,
+    redaction_stats: RedactionStatsOut | None = None,
+) -> AIReport:
+    report = AIReport(
+        user_id=user_id,
+        year_month=str(year_month)[:32],
+        source_type=source_type,
+        model_name=str(model_name)[:128],
+        persona=str(persona)[:32],
+        desensitized=desensitized,
+        redaction_stats_json=(
+            json.dumps(redaction_stats.model_dump(), ensure_ascii=False)
+            if redaction_stats is not None
+            else None
+        ),
+        summary_json=json.dumps(summary, ensure_ascii=False, default=str),
+        report_markdown=report_markdown,
+    )
+    db.add(report)
+    db.commit()
+    db.refresh(report)
+    return report
+
+
+@router.post("/test", response_model=AiTestResponse)
+async def test_ai_connection(
+    payload: AiTestRequest,
+    current_user: User = Depends(get_current_user),
+) -> AiTestResponse:
+    """校验自定义 AI 地址并发起一次最小测试请求。"""
+    del current_user
+    api_key = payload.api_key.strip()
+    model_name = payload.model_name.strip()
+    if not api_key or not model_name:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="api_key 与 model_name 不能为空",
+        )
+
+    allow_private = get_settings().allow_private_ai_endpoints
+    try:
+        chat_url = validate_ai_base_url(payload.base_url, allow_private)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
+
+    started_at = time.perf_counter()
+    try:
+        _, latency_ms = await chat_completion(
+            chat_url,
+            api_key,
+            model_name,
+            [{"role": "user", "content": "请回复 OK"}],
+            max_tokens=16,
+        )
+    except RuntimeError as exc:
+        latency_ms = int(round((time.perf_counter() - started_at) * 1000))
+        return AiTestResponse(
+            ok=False,
+            latency_ms=latency_ms,
+            message=_sanitize_secret(str(exc), api_key),
+        )
+
+    return AiTestResponse(
+        ok=True,
+        latency_ms=latency_ms,
+        message="连接成功",
+    )
+
+
+@router.post("/analyze", response_model=AIReportOut)
+async def analyze_month(
+    payload: AiAnalyzeRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> AIReportOut:
+    """按月生成 AI 消费洞察并落库。"""
+    year_month = payload.year_month or datetime.now(timezone.utc).strftime("%Y-%m")
+    analytics = compute_monthly_analytics(db, current_user.id, year_month)
+    top_merchants = (
+        []
+        if payload.desensitized
+        else _top_merchants(db, current_user.id, year_month)
+    )
+    context = build_ai_context(
+        analytics, top_merchants, payload.desensitized
+    )
+
+    api_key = (payload.api_key or "").strip()
+    if payload.use_offline_fallback:
+        model_name = "offline-rule-engine"
+        report_markdown = build_offline_fallback_report(
+            context, payload.persona, "monthly_db"
+        )
+        report_markdown = _sanitize_secret(report_markdown, api_key)
+    else:
+        base_url = (payload.base_url or "").strip()
+        model_input = (payload.model_name or "").strip()
+        chat_url = ""
+        if base_url:
+            try:
+                chat_url = validate_ai_base_url(
+                    base_url,
+                    get_settings().allow_private_ai_endpoints,
+                )
+            except ValueError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=str(exc),
+                ) from exc
+        if not chat_url or not api_key or not model_input:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="在线 AI 分析需要提供 base_url、api_key 与 model_name",
+            )
+
+        messages = build_ai_messages(
+            context, payload.persona, "monthly_db"
+        )
+        try:
+            content, _ = await chat_completion(
+                chat_url, api_key, model_input, messages
+            )
+        except RuntimeError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail=_sanitize_secret(str(exc), api_key),
+            ) from exc
+        report_markdown = _sanitize_secret(content, api_key)
+        model_name = _sanitize_secret(model_input, api_key)
+
+    stored = _store_report(
+        db,
+        user_id=current_user.id,
+        year_month=year_month,
+        source_type="monthly_db",
+        model_name=model_name,
+        persona=payload.persona,
+        desensitized=payload.desensitized,
+        summary=context,
+        report_markdown=report_markdown,
+        redaction_stats=None,
+    )
+    return _report_out(stored)
+
+
+@router.post("/desensitize-file", response_model=FileDesensitizePreviewOut)
+async def preview_desensitized_file(
+    file: UploadFile = File(...),
+    current_user: User = Depends(get_current_user),
+) -> FileDesensitizePreviewOut:
+    """上传账单导出文件并返回强脱敏预览。"""
+    del current_user
+    content = await file.read(MAX_FILE_BYTES + 1)
+    if len(content) > MAX_FILE_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="账单文件超过 10MB 上限",
+        )
+
+    try:
+        bundle = desensitize_bill_file(file.filename or "", content)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
+
+    return FileDesensitizePreviewOut(
+        detected_source=bundle.detected_source,
+        date_range=bundle.date_range,
+        total_rows=bundle.total_rows,
+        skipped_count=bundle.skipped_count,
+        summary_stats=bundle.summary_stats,
+        redaction_stats=bundle.redaction_stats,
+        preview_rows=bundle.preview_rows,
+    )
+
+
+@router.post("/analyze-file", response_model=AIReportOut)
+async def analyze_exported_file(
+    file: UploadFile = File(...),
+    persona: Literal["gentle", "rational", "roast"] = Form(default="rational"),
+    use_offline_fallback: bool = Form(default=False),
+    base_url: str | None = Form(default=None),
+    api_key: str | None = Form(default=None),
+    model_name: str | None = Form(default=None),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> AIReportOut:
+    """对导出的账单文件做强脱敏后调用 AI 分析并落库。"""
+    content = await file.read(MAX_FILE_BYTES + 1)
+    if len(content) > MAX_FILE_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="账单文件超过 10MB 上限",
+        )
+
+    try:
+        bundle = desensitize_bill_file(file.filename or "", content)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
+
+    context: dict[str, Any] = {
+        "source_type": "exported_file",
+        "detected_source": bundle.detected_source,
+        "date_range": bundle.date_range,
+        "total_rows": bundle.total_rows,
+        "skipped_count": bundle.skipped_count,
+        "summary_stats": bundle.summary_stats,
+        "sample_rows": [
+            row.model_dump() for row in bundle.sample_rows
+        ],
+    }
+
+    key = (api_key or "").strip()
+    if use_offline_fallback:
+        model_name_value = "offline-rule-engine"
+        report_summary = dict(bundle.summary_stats)
+        report_summary["date_range"] = bundle.date_range
+        report_summary["total_rows"] = bundle.total_rows
+        report_markdown = build_offline_fallback_report(
+            report_summary, persona, "exported_file"
+        )
+        report_markdown = _sanitize_secret(report_markdown, key)
+    else:
+        base = (base_url or "").strip()
+        model_input = (model_name or "").strip()
+        chat_url = ""
+        if base:
+            try:
+                chat_url = validate_ai_base_url(
+                    base,
+                    get_settings().allow_private_ai_endpoints,
+                )
+            except ValueError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=str(exc),
+                ) from exc
+        if not chat_url or not key or not model_input:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="在线 AI 分析需要提供 base_url、api_key 与 model_name",
+            )
+
+        messages = build_ai_messages(
+            context, persona, "exported_file"
+        )
+        try:
+            content_text, _ = await chat_completion(
+                chat_url, key, model_input, messages
+            )
+        except RuntimeError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail=_sanitize_secret(str(exc), key),
+            ) from exc
+        report_markdown = _sanitize_secret(content_text, key)
+        model_name_value = _sanitize_secret(model_input, key)
+
+    stored = _store_report(
+        db,
+        user_id=current_user.id,
+        year_month=bundle.date_range[:32],
+        source_type="exported_file",
+        model_name=model_name_value,
+        persona=persona,
+        desensitized=True,
+        summary=context,
+        report_markdown=report_markdown,
+        redaction_stats=bundle.redaction_stats,
+    )
+    return _report_out(stored)
+
+
+@router.get("/reports", response_model=list[AIReportOut])
+def list_ai_reports(
+    limit: int = Query(default=20, ge=1, le=100),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[AIReportOut]:
+    """按时间倒序返回当前用户的 AI 报告。"""
+    reports = db.scalars(
+        select(AIReport)
+        .where(AIReport.user_id == current_user.id)
+        .order_by(
+            AIReport.created_at.desc(),
+            AIReport.id.desc(),
+        )
+        .limit(limit)
+    ).all()
+    return [_report_out(report) for report in reports]

@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from app.api import analytics, auth, bills, demo, splits
+from app.api import ai, analytics, auth, bills, demo, splits
 from app.db.database import init_db
 
 APP_VERSION = "1.0.0"
@@ -31,6 +31,7 @@ app.include_router(demo.router)
 app.include_router(bills.router)
 app.include_router(analytics.router)
 app.include_router(splits.router)
+app.include_router(ai.router)
 
 
 @app.get("/health")

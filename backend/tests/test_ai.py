@@ -1,0 +1,498 @@
+"""Task 7 验收测试：AI 顾问、SSRF、密钥零泄漏、强脱敏与离线兜底。"""
+
+from __future__ import annotations
+
+import csv
+import io
+import json
+from datetime import datetime, timezone
+
+import httpx
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.db.models import AIReport, User
+from app.services.ai_service import validate_ai_base_url
+
+SECRET_KEY = "sk-secret-test-key-999"
+PRIVATE_BASE = "http://127.0.0.1:11434/v1"
+REPORT_MARKDOWN = "## 消费画像一句话总结\n测试\n## 本月亮点与消费隐患\n测试\n## 下周可执行省钱行动清单\n1. 测试"
+REQUIRED_HEADINGS = (
+    "## 消费画像一句话总结",
+    "## 本月亮点与消费隐患",
+    "## 下周可执行省钱行动清单",
+)
+SENSITIVE_VALUES = (
+    "张三真名",
+    "420000219820261201998877",
+    "13812345678",
+    "440106200401011234",
+    "stu@campus.edu.cn",
+    "南区3栋308室",
+    "李四",
+    "王小明",
+)
+
+
+def _enable_private_ai(monkeypatch) -> None:
+    monkeypatch.setenv("ALLOW_PRIVATE_AI_ENDPOINTS", "true")
+
+
+def _mock_ai_success(monkeypatch, captured: dict[str, object]) -> None:
+    async def fake_post(self, url, **kwargs):
+        captured["url"] = url
+        captured["payload"] = kwargs.get("json")
+        return httpx.Response(
+            200,
+            json={"choices": [{"message": {"content": REPORT_MARKDOWN}}]},
+        )
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)
+
+
+def _mock_status(monkeypatch, status_code: int, text: str) -> None:
+    async def fake_post(self, url, **kwargs):
+        return httpx.Response(status_code, text=text)
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)
+
+
+def _mock_exception(monkeypatch, exception: Exception) -> None:
+    async def fake_post(self, url, **kwargs):
+        raise exception
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)
+
+
+def _wechat_csv_bytes() -> bytes:
+    rows = [
+        ["微信支付账单明细"],
+        ["微信昵称：张三真名"],
+        ["起始时间：[2026-12-01 00:00:00]"],
+        ["终止时间：[2026-12-31 23:59:59]"],
+        ["导出类型：[全部]"],
+        ["----------------------微信支付账单明细列表--------------------"],
+        [
+            "交易时间",
+            "交易类型",
+            "交易对方",
+            "商品",
+            "收/支",
+            "金额(元)",
+            "支付方式",
+            "当前状态",
+            "交易单号",
+            "商户单号",
+            "备注",
+        ],
+        [
+            "2026-12-01 12:00:00",
+            "转账",
+            "微信转账-李四",
+            "手机号13812345678 身份证440106200401011234 邮箱stu@campus.edu.cn 地址南区3栋308室",
+            "支出",
+            "¥88.88",
+            "零钱",
+            "支付成功",
+            "420000219820261201998877",
+            "",
+            "转账给李四 单号420000219820261201998877",
+        ],
+        [
+            "2026-12-01 18:00:00",
+            "转账",
+            "王小明",
+            "/",
+            "支出",
+            "¥50.00",
+            "零钱",
+            "支付成功",
+            "420000219820261201998888",
+            "",
+            "",
+        ],
+        [
+            "2026-12-02 09:00:00",
+            "商户消费",
+            "学校食堂",
+            "午餐",
+            "支出",
+            "¥15.00",
+            "零钱",
+            "支付成功",
+            "TXN-2",
+            "",
+            "",
+        ],
+    ]
+    buffer = io.StringIO()
+    csv.writer(buffer).writerows(rows)
+    return buffer.getvalue().encode("utf-8-sig")
+
+
+def _simple_csv_bytes() -> bytes:
+    rows = [
+        ["时间", "收/支", "金额", "交易对方", "商品", "交易单号"],
+        ["2026-12-01 12:00:00", "支出", "25.00", "学校食堂", "午餐", "T-1"],
+    ]
+    buffer = io.StringIO()
+    csv.writer(buffer).writerows(rows)
+    return buffer.getvalue().encode("utf-8-sig")
+
+
+def test_ai_endpoints_require_authentication(client: TestClient) -> None:
+    files = {"file": ("bill.csv", b"not-a-bill", "text/csv")}
+    assert (
+        client.post(
+            "/api/v1/ai/test",
+            json={
+                "base_url": PRIVATE_BASE,
+                "api_key": SECRET_KEY,
+                "model_name": "test-model",
+            },
+        ).status_code
+        == 401
+    )
+    assert client.post("/api/v1/ai/analyze", json={}).status_code == 401
+    assert (
+        client.post("/api/v1/ai/desensitize-file", files=files).status_code
+        == 401
+    )
+    assert (
+        client.post(
+            "/api/v1/ai/analyze-file",
+            files=files,
+            data={"persona": "rational"},
+        ).status_code
+        == 401
+    )
+    assert client.get("/api/v1/ai/reports").status_code == 401
+
+
+def test_ssrf_blocks_private_and_metadata_endpoints(
+    client: TestClient, auth_headers: dict[str, str], monkeypatch
+) -> None:
+    private_urls = [
+        PRIVATE_BASE,
+        "http://169.254.169.254/latest/meta-data/",
+        "http://192.168.1.10:11434/v1",
+    ]
+    for url in private_urls:
+        test_response = client.post(
+            "/api/v1/ai/test",
+            headers=auth_headers,
+            json={
+                "base_url": url,
+                "api_key": SECRET_KEY,
+                "model_name": "test-model",
+            },
+        )
+        assert test_response.status_code == 400
+        assert "安全策略" in test_response.json()["detail"]
+
+        analyze_response = client.post(
+            "/api/v1/ai/analyze",
+            headers=auth_headers,
+            json={
+                "year_month": "2026-12",
+                "persona": "rational",
+                "desensitized": True,
+                "base_url": url,
+                "api_key": SECRET_KEY,
+                "model_name": "test-model",
+            },
+        )
+        assert analyze_response.status_code == 400
+
+    monkeypatch.setenv("ALLOW_PRIVATE_AI_ENDPOINTS", "true")
+    allowed = validate_ai_base_url(PRIVATE_BASE, True)
+    assert allowed == PRIVATE_BASE + "/chat/completions"
+
+
+def test_key_not_leaked_in_errors_or_logs(
+    client: TestClient, auth_headers: dict[str, str], monkeypatch, caplog
+) -> None:
+    _enable_private_ai(monkeypatch)
+    _mock_status(monkeypatch, 401, f"invalid key {SECRET_KEY}")
+
+    test_response = client.post(
+        "/api/v1/ai/test",
+        headers=auth_headers,
+        json={
+            "base_url": PRIVATE_BASE,
+            "api_key": SECRET_KEY,
+            "model_name": "test-model",
+        },
+    )
+    assert test_response.status_code == 200
+    assert test_response.json()["ok"] is False
+    assert SECRET_KEY not in test_response.text
+
+    analyze_response = client.post(
+        "/api/v1/ai/analyze",
+        headers=auth_headers,
+        json={
+            "persona": "rational",
+            "desensitized": True,
+            "base_url": PRIVATE_BASE,
+            "api_key": SECRET_KEY,
+            "model_name": "test-model",
+        },
+    )
+    assert analyze_response.status_code == 502
+    assert SECRET_KEY not in analyze_response.text
+
+    file_response = client.post(
+        "/api/v1/ai/analyze-file",
+        headers=auth_headers,
+        files={"file": ("wechat.csv", _wechat_csv_bytes(), "text/csv")},
+        data={
+            "persona": "rational",
+            "use_offline_fallback": "false",
+            "base_url": PRIVATE_BASE,
+            "api_key": SECRET_KEY,
+            "model_name": "test-model",
+        },
+    )
+    assert file_response.status_code == 502
+    assert SECRET_KEY not in file_response.text
+
+    _mock_exception(
+        monkeypatch,
+        httpx.ConnectError(f"connection failed {SECRET_KEY}"),
+    )
+    error_response = client.post(
+        "/api/v1/ai/test",
+        headers=auth_headers,
+        json={
+            "base_url": PRIVATE_BASE,
+            "api_key": SECRET_KEY,
+            "model_name": "test-model",
+        },
+    )
+    assert error_response.status_code == 200
+    assert SECRET_KEY not in error_response.text
+    assert SECRET_KEY not in caplog.text
+
+
+def test_key_scrubbed_from_successful_report_and_database(
+    client: TestClient,
+    db_session: Session,
+    auth_headers: dict[str, str],
+    monkeypatch,
+) -> None:
+    _enable_private_ai(monkeypatch)
+
+    async def fake_post(self, url, **kwargs):
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {"message": {"content": f"报告内容包含 {SECRET_KEY}"}}
+                ]
+            },
+        )
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)
+    response = client.post(
+        "/api/v1/ai/analyze",
+        headers=auth_headers,
+        json={
+            "persona": "rational",
+            "desensitized": True,
+            "base_url": PRIVATE_BASE,
+            "api_key": SECRET_KEY,
+            "model_name": "test-model",
+        },
+    )
+    assert response.status_code == 200
+    assert SECRET_KEY not in response.text
+
+    user = db_session.scalar(select(User).where(User.username == "alice"))
+    assert user is not None
+    report = db_session.scalar(
+        select(AIReport)
+        .where(AIReport.user_id == user.id)
+        .order_by(AIReport.id.desc())
+    )
+    assert report is not None
+    fields = [
+        str(getattr(report, column.name))
+        for column in AIReport.__table__.columns
+    ]
+    assert SECRET_KEY not in " ".join(fields)
+
+
+def test_monthly_desensitized_switch(
+    client: TestClient, auth_headers: dict[str, str], monkeypatch
+) -> None:
+    _enable_private_ai(monkeypatch)
+    merchant = "张亮麻辣烫(大学城店)"
+    bill = client.post(
+        "/api/v1/bills",
+        headers=auth_headers,
+        json={
+            "direction": "expense",
+            "amount_cents": 50000,
+            "merchant": merchant,
+            "item_desc": "麻辣烫套餐",
+            "category": "外卖聚餐",
+            "note": "",
+        },
+    )
+    assert bill.status_code == 201, bill.text
+
+    current_month = datetime.now(timezone.utc).strftime("%Y-%m")
+    captured: dict[str, object] = {}
+    _mock_ai_success(monkeypatch, captured)
+
+    desensitized_response = client.post(
+        "/api/v1/ai/analyze",
+        headers=auth_headers,
+        json={
+            "year_month": current_month,
+            "persona": "rational",
+            "desensitized": True,
+            "base_url": PRIVATE_BASE,
+            "api_key": SECRET_KEY,
+            "model_name": "test-model",
+        },
+    )
+    assert desensitized_response.status_code == 200, desensitized_response.text
+    desensitized_payload = json.dumps(captured["payload"], ensure_ascii=False)
+    assert merchant not in desensitized_payload
+
+    plain_response = client.post(
+        "/api/v1/ai/analyze",
+        headers=auth_headers,
+        json={
+            "year_month": current_month,
+            "persona": "rational",
+            "desensitized": False,
+            "base_url": PRIVATE_BASE,
+            "api_key": SECRET_KEY,
+            "model_name": "test-model",
+        },
+    )
+    assert plain_response.status_code == 200, plain_response.text
+    plain_payload = json.dumps(captured["payload"], ensure_ascii=False)
+    assert merchant in plain_payload
+
+
+def test_file_desensitization_preview_and_llm_payload(
+    client: TestClient,
+    db_session: Session,
+    auth_headers: dict[str, str],
+    monkeypatch,
+) -> None:
+    _enable_private_ai(monkeypatch)
+    content = _wechat_csv_bytes()
+
+    preview = client.post(
+        "/api/v1/ai/desensitize-file",
+        headers=auth_headers,
+        files={"file": ("wechat.csv", content, "text/csv")},
+    )
+    assert preview.status_code == 200, preview.text
+    preview_body = preview.json()
+    assert preview_body["redaction_stats"]["header_stripped"] is True
+    assert preview_body["redaction_stats"]["total_redacted"] >= 6
+    preview_text = json.dumps(preview_body, ensure_ascii=False)
+    for secret in SENSITIVE_VALUES:
+        assert secret not in preview_text
+
+    captured: dict[str, object] = {}
+    _mock_ai_success(monkeypatch, captured)
+    response = client.post(
+        "/api/v1/ai/analyze-file",
+        headers=auth_headers,
+        files={"file": ("wechat.csv", content, "text/csv")},
+        data={
+            "persona": "rational",
+            "use_offline_fallback": "false",
+            "base_url": PRIVATE_BASE,
+            "api_key": SECRET_KEY,
+            "model_name": "test-model",
+        },
+    )
+    assert response.status_code == 200, response.text
+    payload_text = json.dumps(captured["payload"], ensure_ascii=False)
+    for secret in SENSITIVE_VALUES:
+        assert secret not in payload_text
+    assert "summary_stats" in payload_text
+    assert "total_expense_cents" in payload_text
+
+    report_body = response.json()
+    assert report_body["source_type"] == "exported_file"
+    assert report_body["redaction_stats"] is not None
+
+    user = db_session.scalar(select(User).where(User.username == "alice"))
+    assert user is not None
+    report = db_session.scalar(
+        select(AIReport)
+        .where(
+            AIReport.user_id == user.id,
+            AIReport.source_type == "exported_file",
+        )
+        .order_by(AIReport.id.desc())
+    )
+    assert report is not None
+    fields = [
+        str(getattr(report, column.name))
+        for column in AIReport.__table__.columns
+    ]
+    stored_text = " ".join(fields)
+    for secret in SENSITIVE_VALUES:
+        assert secret not in stored_text
+    assert SECRET_KEY not in stored_text
+
+
+def test_offline_fallback_and_report_history(
+    client: TestClient,
+    auth_headers: dict[str, str],
+    second_user_headers: dict[str, str],
+) -> None:
+    monthly = client.post(
+        "/api/v1/ai/analyze",
+        headers=auth_headers,
+        json={"use_offline_fallback": True, "persona": "gentle"},
+    )
+    assert monthly.status_code == 200, monthly.text
+    monthly_body = monthly.json()
+    for heading in REQUIRED_HEADINGS:
+        assert heading in monthly_body["report_markdown"]
+    assert monthly_body["source_type"] == "monthly_db"
+    assert monthly_body["model_name"] == "offline-rule-engine"
+    assert monthly_body["redaction_stats"] is None
+
+    file_response = client.post(
+        "/api/v1/ai/analyze-file",
+        headers=auth_headers,
+        files={"file": ("simple.csv", _simple_csv_bytes(), "text/csv")},
+        data={"persona": "roast", "use_offline_fallback": "true"},
+    )
+    assert file_response.status_code == 200, file_response.text
+    file_body = file_response.json()
+    for heading in REQUIRED_HEADINGS:
+        assert heading in file_body["report_markdown"]
+    assert file_body["source_type"] == "exported_file"
+    assert file_body["model_name"] == "offline-rule-engine"
+    assert file_body["redaction_stats"] is not None
+
+    reports = client.get("/api/v1/ai/reports", headers=auth_headers)
+    assert reports.status_code == 200
+    items = reports.json()
+    assert len(items) == 2
+    assert {item["source_type"] for item in items} == {
+        "monthly_db",
+        "exported_file",
+    }
+    ids = [item["id"] for item in items]
+    assert ids == sorted(ids, reverse=True)
+
+    bob_reports = client.get(
+        "/api/v1/ai/reports", headers=second_user_headers
+    )
+    assert bob_reports.status_code == 200
+    assert bob_reports.json() == []

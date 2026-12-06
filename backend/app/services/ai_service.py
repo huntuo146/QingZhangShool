@@ -1,0 +1,440 @@
+"""AI 消费顾问编排：SSRF 校验、OpenAI 兼容调用、上下文与离线简报。"""
+
+from __future__ import annotations
+
+import ipaddress
+import json
+import socket
+import time
+from typing import Any
+from urllib.parse import urlsplit, urlunsplit
+
+import httpx
+
+from app.schemas.analytics import MonthlyAnalyticsOut
+
+_REQUEST_TIMEOUT_SECONDS = 45.0
+
+_PERSONA_INSTRUCTIONS = {
+    "gentle": "语气温和、鼓励，先肯定用户，再提出小步改进建议。",
+    "rational": "语气客观、理性，用数据说话，避免情绪化表达。",
+    "roast": "语气毒舌、幽默但真诚，指出浪费但不做人身攻击。",
+}
+
+_REQUIRED_HEADINGS = (
+    "## 消费画像一句话总结",
+    "## 本月亮点与消费隐患",
+    "## 下周可执行省钱行动清单",
+)
+
+
+def _format_yuan(cents: int) -> str:
+    """纯整数分格式化，避免浮点金额误差。"""
+    sign = "-" if cents < 0 else ""
+    value = abs(int(cents))
+    return f"{sign}{value // 100}.{value % 100:02d}"
+
+
+def _sanitize_secret(text: str, api_key: str | None) -> str:
+    """把所有对外文本中的 API Key 原文替换为 ***。"""
+    message = str(text or "")
+    key = (api_key or "").strip()
+    if key:
+        message = message.replace(key, "***")
+    return message
+
+
+def _is_blocked_ip(address: str) -> bool:
+    try:
+        ip = ipaddress.ip_address(address.split("%")[0])
+    except ValueError:
+        return True
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    return (
+        ip.is_loopback
+        or ip.is_private
+        or ip.is_link_local
+        or ip.is_reserved
+        or ip.is_multicast
+        or ip.is_unspecified
+    )
+
+
+def validate_ai_base_url(base_url: str, allow_private: bool) -> str:
+    """校验 AI 接口地址的协议、凭据、端口与解析后的全部 IP，返回补全路径的地址。"""
+    candidate = (base_url or "").strip()
+    if not candidate:
+        raise ValueError("AI 接口地址不能为空")
+    try:
+        parts = urlsplit(candidate)
+    except ValueError as exc:
+        raise ValueError("AI 接口地址格式非法") from exc
+
+    if parts.scheme not in {"http", "https"}:
+        raise ValueError("AI 接口地址仅支持 http 或 https 协议")
+    if not parts.hostname:
+        raise ValueError("AI 接口地址缺少有效主机名")
+    if parts.username is not None or parts.password is not None:
+        raise ValueError("AI 接口地址不允许包含账号密码凭据")
+    try:
+        port = parts.port
+    except ValueError as exc:
+        raise ValueError("AI 接口地址端口非法") from exc
+    if port is None:
+        port = 443 if parts.scheme == "https" else 80
+    if not 1 <= port <= 65535:
+        raise ValueError("AI 接口地址端口非法")
+
+    hostname = parts.hostname
+    addresses: set[str] = set()
+    try:
+        literal = ipaddress.ip_address(hostname.split("%")[0])
+    except ValueError:
+        literal = None
+    if literal is not None:
+        addresses.add(str(literal))
+    else:
+        try:
+            infos = socket.getaddrinfo(
+                hostname, port, type=socket.SOCK_STREAM
+            )
+        except OSError as exc:
+            raise ValueError("AI 接口域名解析失败") from exc
+        for info in infos:
+            if info[4]:
+                addresses.add(str(info[4][0]))
+        if not addresses:
+            raise ValueError("AI 接口域名解析失败")
+
+    if not allow_private:
+        for address in addresses:
+            if _is_blocked_ip(address):
+                raise ValueError(
+                    "安全策略禁止访问本机、内网或云元数据地址"
+                )
+
+    path = (parts.path or "").rstrip("/")
+    if not path.endswith("/chat/completions"):
+        path = f"{path}/chat/completions"
+    return urlunsplit(
+        (parts.scheme, parts.netloc, path, parts.query, "")
+    )
+
+
+async def chat_completion(
+    chat_url: str,
+    api_key: str,
+    model_name: str,
+    messages: list[dict[str, Any]],
+    max_tokens: int = 1024,
+) -> tuple[str, int]:
+    """向 OpenAI 兼容接口发起一次异步请求，返回 (内容, 延迟毫秒)。"""
+    payload = {
+        "model": model_name,
+        "messages": messages,
+        "max_tokens": max_tokens,
+        "temperature": 0.7,
+    }
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json",
+    }
+
+    start = time.perf_counter()
+    try:
+        async with httpx.AsyncClient(
+            timeout=_REQUEST_TIMEOUT_SECONDS,
+            follow_redirects=False,
+        ) as client:
+            response = await client.post(
+                chat_url, headers=headers, json=payload
+            )
+    except httpx.TimeoutException:
+        raise RuntimeError(
+            "AI 接口请求超时，请检查网络或稍后重试"
+        ) from None
+    except httpx.HTTPError as exc:
+        raise RuntimeError(
+            _sanitize_secret(f"AI 接口连接失败：{exc}", api_key)
+        ) from None
+    except Exception as exc:
+        raise RuntimeError(
+            _sanitize_secret(f"AI 接口调用异常：{exc}", api_key)
+        ) from None
+
+    latency_ms = int(round((time.perf_counter() - start) * 1000))
+    if response.status_code in (401, 403):
+        raise RuntimeError("API Key 无效或无权限")
+    if response.status_code == 404:
+        raise RuntimeError("模型名称或接口路径不存在")
+    if response.status_code == 429:
+        raise RuntimeError("请求过于频繁或余额不足")
+    if response.status_code >= 400:
+        raise RuntimeError(
+            _sanitize_secret(
+                f"上游模型返回错误（HTTP {response.status_code}）",
+                api_key,
+            )
+        )
+
+    try:
+        data = response.json()
+    except Exception:
+        raise RuntimeError("上游模型响应格式异常") from None
+    try:
+        content = data["choices"][0]["message"]["content"]
+    except (KeyError, IndexError, TypeError):
+        raise RuntimeError("上游模型响应缺少内容") from None
+
+    return _sanitize_secret(str(content or ""), api_key), latency_ms
+
+
+def build_ai_context(
+    analytics: MonthlyAnalyticsOut,
+    top_merchants: list[dict[str, Any]],
+    desensitized: bool,
+) -> dict[str, Any]:
+    """构建月度 AI 上下文；脱敏时彻底剔除商户与商品描述。"""
+    context: dict[str, Any] = {
+        "year_month": analytics.year_month,
+        "total_expense_cents": analytics.total_expense_cents,
+        "total_income_cents": analytics.total_income_cents,
+        "net_balance_cents": analytics.net_balance_cents,
+        "budget_limit_cents": analytics.budget_limit_cents,
+        "budget_used_ratio": analytics.budget_used_ratio,
+        "budget_status": analytics.budget_status,
+        "mom_expense_delta_ratio": analytics.mom_expense_delta_ratio,
+        "category_breakdown": [
+            item.model_dump() for item in analytics.category_breakdown
+        ],
+        "daily_trend": [
+            point.model_dump() for point in analytics.daily_trend
+        ],
+        "latte_factor": analytics.latte_factor.model_dump(),
+    }
+
+    if desensitized:
+        context["anomalies"] = [
+            {
+                "date": item.occurred_at.date().isoformat(),
+                "category": item.category,
+                "amount_yuan": round(item.amount_cents / 100, 2),
+                "reason": item.reason,
+            }
+            for item in analytics.anomalies
+        ]
+    else:
+        context["top_merchants"] = top_merchants
+        context["anomalies"] = [
+            {
+                "date": item.occurred_at.date().isoformat(),
+                "occurred_at": item.occurred_at.isoformat(),
+                "merchant": item.merchant,
+                "item_desc": item.item_desc,
+                "category": item.category,
+                "amount_cents": item.amount_cents,
+                "amount_yuan": round(item.amount_cents / 100, 2),
+                "reason": item.reason,
+            }
+            for item in analytics.anomalies
+        ]
+    return context
+
+
+def build_ai_messages(
+    context: dict[str, Any],
+    persona: str,
+    source_type: str,
+) -> list[dict[str, str]]:
+    """构造带固定三段式标题与严格数字约束的 Prompt。"""
+    persona_instruction = _PERSONA_INSTRUCTIONS.get(
+        persona, _PERSONA_INSTRUCTIONS["rational"]
+    )
+    headings = "\n".join(_REQUIRED_HEADINGS)
+    system = (
+        "你是「轻账校园」的 AI 消费顾问，面向大学生提供账单洞察。\n"
+        f"人设要求：{persona_instruction}\n"
+        "只能引用用户消息 JSON 中的真实金额和统计数字，严禁自行编造数字。\n"
+        "输出必须严格包含以下三个 Markdown 二级标题，顺序固定：\n"
+        f"{headings}\n"
+        f"数据来源：{source_type}。所有金额单位为分，展示时换算为元。"
+    )
+    user = (
+        "以下是精确统计与脱敏后的账单数据（JSON）：\n"
+        + json.dumps(context, ensure_ascii=False, indent=2)
+    )
+    return [
+        {"role": "system", "content": system},
+        {"role": "user", "content": user},
+    ]
+
+
+def _as_dict(value: Any) -> dict[str, Any]:
+    if isinstance(value, dict):
+        return value
+    if hasattr(value, "model_dump"):
+        return value.model_dump()
+    return {}
+
+
+def build_offline_fallback_report(
+    summary: dict[str, Any],
+    persona: str,
+    source_type: str = "monthly_db",
+) -> str:
+    """基于精确统计生成三段式离线简报，无需任何 API Key。"""
+    stats = _as_dict(summary.get("summary_stats")) or summary
+    total_expense_cents = int(stats.get("total_expense_cents") or 0)
+    total_income_cents = int(stats.get("total_income_cents") or 0)
+    net_balance = stats.get("net_balance_cents")
+    if net_balance is None:
+        net_balance = total_income_cents - total_expense_cents
+    net_balance = int(net_balance)
+
+    category_breakdown = [
+        _as_dict(item)
+        for item in (stats.get("category_breakdown") or [])
+    ]
+    latte_factor = _as_dict(stats.get("latte_factor"))
+    anomalies = [
+        _as_dict(item) for item in (stats.get("anomalies") or [])
+    ]
+    budget_limit = stats.get("budget_limit_cents")
+    budget_status = str(stats.get("budget_status") or "")
+    mom_ratio = stats.get("mom_expense_delta_ratio")
+    total_rows = stats.get("total_rows")
+    date_range = summary.get("date_range") or stats.get("date_range")
+
+    persona_intro = {
+        "gentle": "别着急，账单只是提醒，不是批评。",
+        "rational": "以下判断只基于账单中的精确统计。",
+        "roast": "钱包已经把答案写脸上了，咱们逐条看。",
+    }.get(persona, "以下判断只基于账单中的精确统计。")
+
+    top_category = ""
+    top_amount = 0
+    if category_breakdown:
+        top_item = max(
+            category_breakdown,
+            key=lambda item: int(item.get("amount_cents") or 0),
+        )
+        top_category = str(top_item.get("category") or "")
+        top_amount = int(top_item.get("amount_cents") or 0)
+
+    if total_expense_cents > 0:
+        summary_line = (
+            f"本期总支出 ¥{_format_yuan(total_expense_cents)}，"
+            f"总收入 ¥{_format_yuan(total_income_cents)}，"
+            f"净结余 ¥{_format_yuan(net_balance)}；"
+            f"支出最高的分类是{top_category or '其他'}"
+            f"（¥{_format_yuan(top_amount)}）。"
+        )
+    else:
+        summary_line = "本期账单支出为 0，消费节奏非常克制。"
+
+    highlights: list[str] = []
+    if source_type == "exported_file":
+        file_notes: list[str] = []
+        if date_range:
+            file_notes.append(f"区间 {date_range}")
+        if total_rows is not None:
+            file_notes.append(f"共 {int(total_rows)} 条有效记录")
+        if file_notes:
+            highlights.append("本次导出账单" + "，".join(file_notes) + "。")
+
+    if budget_limit is not None and int(budget_limit) > 0:
+        limit = int(budget_limit)
+        ratio = stats.get("budget_used_ratio")
+        ratio_text = (
+            f"{float(ratio) * 100:.1f}%"
+            if ratio is not None
+            else "未知"
+        )
+        if budget_status == "exceeded":
+            over = total_expense_cents - limit
+            highlights.append(
+                f"预算 ¥{_format_yuan(limit)} 已超支，当前支出 "
+                f"¥{_format_yuan(total_expense_cents)}，超出 "
+                f"¥{_format_yuan(over)}。"
+            )
+        elif budget_status == "warning":
+            highlights.append(
+                f"预算 ¥{_format_yuan(limit)}，当前使用率 "
+                f"{ratio_text}，已接近上限。"
+            )
+        elif budget_status == "ok":
+            highlights.append(
+                f"预算 ¥{_format_yuan(limit)}，当前使用率 "
+                f"{ratio_text}，仍在安全区间。"
+            )
+
+    latte_combined = int(latte_factor.get("combined_cents") or 0)
+    if total_expense_cents > 0 and latte_combined > 0:
+        latte_ratio = float(latte_factor.get("combined_ratio") or 0.0)
+        highlights.append(
+            "外卖聚餐与奶茶零食合计 "
+            f"¥{_format_yuan(latte_combined)}，"
+            f"占总支出的 {latte_ratio * 100:.1f}%（外卖 "
+            f"{int(latte_factor.get('takeout_count') or 0)} 笔、"
+            f"奶茶零食 {int(latte_factor.get('drink_snack_count') or 0)} 笔）。"
+        )
+
+    if mom_ratio is not None:
+        highlights.append(
+            f"环比上月支出变化 {float(mom_ratio) * 100:+.1f}%。"
+        )
+
+    if anomalies:
+        for anomaly in anomalies[:3]:
+            date_text = str(anomaly.get("date") or "")
+            category_text = str(anomaly.get("category") or "")
+            amount_text = str(
+                anomaly.get("amount_yuan")
+                or _format_yuan(int(anomaly.get("amount_cents") or 0))
+            )
+            reason_text = str(anomaly.get("reason") or "")
+            desc_text = str(
+                anomaly.get("redacted_desc") or anomaly.get("desc") or ""
+            )
+            line = (
+                f"- {date_text} {category_text} ¥{amount_text}："
+                f"{reason_text}"
+            )
+            if desc_text:
+                line = f"{line}（{desc_text}）"
+            highlights.append(line)
+    else:
+        highlights.append("- 未发现明显大额异常消费。")
+
+    actions: list[str] = []
+    if total_expense_cents == 0:
+        actions.append("本期账单较少，先保持每天记账，积累一周数据后再判断。")
+    if latte_combined > 0:
+        actions.append("外卖与奶茶零食属于可控弹性支出，可先尝试每周减少 1 次。")
+    if budget_status == "exceeded":
+        actions.append("预算已超支，优先暂停非必需消费，并给高额分类设周上限。")
+    elif budget_status == "warning":
+        actions.append("预算接近上限，接下来优先压缩大额可选消费。")
+    elif budget_status == "ok" and budget_limit:
+        actions.append("预算仍在安全区间，保持当前节奏并继续记账。")
+    if anomalies:
+        actions.append("逐笔复盘大额异常，确认是否为一次性必要支出。")
+    if len(actions) < 3:
+        actions.append("继续每天记账，下周复盘时对比本周数据。")
+    if len(actions) < 3:
+        actions.append("给下月设置一个可执行的小额预算目标，并每天核对余额。")
+    if len(actions) < 3:
+        actions.append("把本周支出按分类复盘一次，找出最容易削减的一类。")
+
+    lines = [
+        _REQUIRED_HEADINGS[0],
+        persona_intro + summary_line,
+        "",
+        _REQUIRED_HEADINGS[1],
+        *highlights,
+        "",
+        _REQUIRED_HEADINGS[2],
+        *[f"{index}. {action}" for index, action in enumerate(actions[:4], 1)],
+    ]
+    return "\n".join(lines)
