@@ -13,6 +13,11 @@ import com.campusledger.app.data.remote.dto.CustomCategoryCreate
 import com.campusledger.app.data.remote.dto.CustomCategoryOut
 import com.campusledger.app.data.remote.dto.DemoClearResponse
 import com.campusledger.app.data.remote.dto.DemoLoadResponse
+import com.campusledger.app.data.remote.dto.AIReportOut
+import com.campusledger.app.data.remote.dto.AiAnalyzeRequest
+import com.campusledger.app.data.remote.dto.AiTestRequest
+import com.campusledger.app.data.remote.dto.AiTestResponse
+import com.campusledger.app.data.remote.dto.FileDesensitizePreviewOut
 import com.campusledger.app.data.remote.dto.ImportResult
 import com.campusledger.app.data.remote.dto.MonthlyAnalyticsOut
 import com.campusledger.app.data.remote.dto.OcrResponse
@@ -27,6 +32,7 @@ import com.campusledger.app.data.remote.dto.GroupSettlementOut
 import com.campusledger.app.data.remote.dto.TokenResponse
 import com.campusledger.app.data.remote.dto.UserOut
 import okhttp3.MultipartBody
+import okhttp3.RequestBody
 import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.DELETE
@@ -171,4 +177,35 @@ interface ApiService {
 
     @POST("api/v1/splits/groups/{id}/settle-all")
     suspend fun settleAllGroup(@Path("id") groupId: Int): SettleAllResponse
+
+    // ---------------- AI 消费顾问 ----------------
+
+    @POST("api/v1/ai/test")
+    suspend fun testAiConnection(@Body body: AiTestRequest): AiTestResponse
+
+    @POST("api/v1/ai/analyze")
+    suspend fun analyzeMonthly(@Body body: AiAnalyzeRequest): AIReportOut
+
+    @Multipart
+    @POST("api/v1/ai/desensitize-file")
+    suspend fun desensitizeBillFile(@Part file: MultipartBody.Part): FileDesensitizePreviewOut
+
+    /**
+     * 文件分析：`persona` / `use_offline_fallback` / `base_url` / `api_key` / `model_name`
+     * 是 FastAPI `Form(...)` 参数，必须用 `RequestBody`（text/plain）提交，
+     * 传普通 String 会被 Gson 套上多余引号导致 422。
+     */
+    @Multipart
+    @POST("api/v1/ai/analyze-file")
+    suspend fun analyzeBillFile(
+        @Part file: MultipartBody.Part,
+        @Part("persona") persona: RequestBody,
+        @Part("use_offline_fallback") useOfflineFallback: RequestBody,
+        @Part("base_url") baseUrl: RequestBody? = null,
+        @Part("api_key") apiKey: RequestBody? = null,
+        @Part("model_name") modelName: RequestBody? = null
+    ): AIReportOut
+
+    @GET("api/v1/ai/reports")
+    suspend fun listAiReports(@Query("limit") limit: Int = 20): List<AIReportOut>
 }

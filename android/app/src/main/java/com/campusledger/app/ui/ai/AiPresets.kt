@@ -1,0 +1,241 @@
+package com.campusledger.app.ui.ai
+
+import com.campusledger.app.core.AppPreferences
+import com.campusledger.app.core.UrlNormalizer
+import com.campusledger.app.data.remote.dto.AiAnalyzeRequest
+
+/** AI 服务商预设 */
+data class AiProviderPreset(
+    val id: String,
+    val displayName: String,
+    val defaultBaseUrl: String,
+    val defaultModel: String,
+    val hint: String = ""
+)
+
+/** 点评风格人设选项 */
+data class AiPersonaOption(
+    val id: String,
+    val label: String
+)
+
+/**
+ * 内置多厂商 OpenAI 兼容预设 + 请求构建守卫（纯 Kotlin，可纯 JVM 单测）。
+ */
+object AiPresets {
+
+    const val ID_DEEPSEEK = "deepseek"
+    const val ID_QWEN = "qwen"
+    const val ID_KIMI = "kimi"
+    const val ID_GLM = "glm"
+    const val ID_SILICONFLOW = "siliconflow"
+    const val ID_OLLAMA = "ollama"
+    const val ID_CUSTOM = "custom"
+
+    const val PERSONA_GENTLE = "gentle"
+    const val PERSONA_RATIONAL = "rational"
+    const val PERSONA_ROAST = "roast"
+
+    private val YEAR_MONTH_PATTERN = Regex("^\\d{4}-(0[1-9]|1[0-2])$")
+
+    /** 7 个预设，按界面展示顺序排列 */
+    val all: List<AiProviderPreset> = listOf(
+        AiProviderPreset(
+            id = ID_DEEPSEEK,
+            displayName = "DeepSeek",
+            defaultBaseUrl = "https://api.deepseek.com/v1",
+            defaultModel = "deepseek-chat"
+        ),
+        AiProviderPreset(
+            id = ID_QWEN,
+            displayName = "通义千问 (DashScope)",
+            defaultBaseUrl = "https://dashscope.aliyuncs.com/compatible-mode/v1",
+            defaultModel = "qwen-plus"
+        ),
+        AiProviderPreset(
+            id = ID_KIMI,
+            displayName = "Kimi (Moonshot)",
+            defaultBaseUrl = "https://api.moonshot.cn/v1",
+            defaultModel = "moonshot-v1-8k"
+        ),
+        AiProviderPreset(
+            id = ID_GLM,
+            displayName = "智谱 GLM",
+            defaultBaseUrl = "https://open.bigmodel.cn/api/paas/v4",
+            defaultModel = "glm-4-flash"
+        ),
+        AiProviderPreset(
+            id = ID_SILICONFLOW,
+            displayName = "硅基流动 (SiliconFlow)",
+            defaultBaseUrl = "https://api.siliconflow.cn/v1",
+            defaultModel = "Qwen/Qwen2.5-7B-Instruct"
+        ),
+        AiProviderPreset(
+            id = ID_OLLAMA,
+            displayName = "本地 Ollama",
+            defaultBaseUrl = "http://127.0.0.1:11434/v1",
+            defaultModel = "qwen2.5:7b",
+            hint = "仅限本地开发或同机部署后端使用（生产云端默认拦截内网地址）"
+        ),
+        AiProviderPreset(
+            id = ID_CUSTOM,
+            displayName = "自定义 OpenAI 兼容",
+            defaultBaseUrl = "",
+            defaultModel = "",
+            hint = "支持任意 OpenAI /chat/completions 兼容接口"
+        )
+    )
+
+    val personas: List<AiPersonaOption> = listOf(
+        AiPersonaOption(PERSONA_GENTLE, "温和鼓励"),
+        AiPersonaOption(PERSONA_RATIONAL, "客观理性"),
+        AiPersonaOption(PERSONA_ROAST, "毒舌省钱教练")
+    )
+
+    fun findById(id: String): AiProviderPreset =
+        all.firstOrNull { it.id == id } ?: all.first()
+
+    fun personaLabel(id: String): String =
+        personas.firstOrNull { it.id == id }?.label ?: "客观理性"
+
+    /**
+     * 切换预设：写入 `aiProviderPreset`；非 `custom` 预设自动回填
+     * `aiBaseUrl` 与 `aiModelName`，**保留**用户已填的 `aiApiKey` 与 `aiDesensitized`。
+     */
+    fun applyPreset(prefs: AppPreferences, presetId: String): AiProviderPreset {
+        val preset = findById(presetId)
+        prefs.aiProviderPreset = preset.id
+        if (preset.id != ID_CUSTOM) {
+            prefs.aiBaseUrl = preset.defaultBaseUrl
+            prefs.aiModelName = preset.defaultModel
+        }
+        return preset
+    }
+
+    // ---------------- 请求构建与守卫（Review Focus #5） ----------------
+
+    /**
+     * 月度分析计划：在线 / 离线 / 缺 Key / 配置非法。
+     */
+    fun buildMonthlyAnalyzePlan(
+        prefs: AppPreferences,
+        yearMonth: String?,
+        persona: String,
+        forceOfflineFallback: Boolean
+    ): AiAnalyzePlan {
+        val safeYearMonth = yearMonth?.trim()?.takeIf { YEAR_MONTH_PATTERN.matches(it) }
+        val safePersona = persona.takeIf { id -> personas.any { it.id == id } } ?: PERSONA_RATIONAL
+
+        // 离线简报：绝不发送 Key / BaseUrl / Model
+        if (forceOfflineFallback) {
+            return AiAnalyzePlan.Ready(
+                AiAnalyzeRequest(
+                    yearMonth = safeYearMonth,
+                    persona = safePersona,
+                    desensitized = prefs.aiDesensitized,
+                    useOfflineFallback = true,
+                    baseUrl = null,
+                    apiKey = null,
+                    modelName = null
+                )
+            )
+        }
+
+        when (val credentials = resolveOnlineCredentials(prefs)) {
+            is AiAnalyzePlan.MissingApiKey -> return credentials
+            is AiAnalyzePlan.InvalidConfig -> return credentials
+            is AiAnalyzePlan.Ready -> Unit
+        }
+
+        val baseUrl = normalizedBaseUrl(prefs) ?: return AiAnalyzePlan.InvalidConfig(
+            "AI Base URL 无效，请填写合法的 http/https 地址"
+        )
+
+        return AiAnalyzePlan.Ready(
+            AiAnalyzeRequest(
+                yearMonth = safeYearMonth,
+                persona = safePersona,
+                desensitized = prefs.aiDesensitized,
+                useOfflineFallback = false,
+                baseUrl = baseUrl,
+                apiKey = prefs.aiApiKey.trim(),
+                modelName = prefs.aiModelName.trim()
+            )
+        )
+    }
+
+    /**
+     * 文件分析（multipart Form）配置：复用同一套未配 Key / 非法 URL 校验。
+     */
+    fun buildFileAnalyzeConfig(
+        prefs: AppPreferences,
+        forceOfflineFallback: Boolean
+    ): AiFileAnalyzeConfig {
+        if (forceOfflineFallback) {
+            return AiFileAnalyzeConfig.Ready(
+                baseUrl = null,
+                apiKey = null,
+                modelName = null,
+                useOfflineFallback = true
+            )
+        }
+
+        when (val credentials = resolveOnlineCredentials(prefs)) {
+            is AiAnalyzePlan.MissingApiKey -> return AiFileAnalyzeConfig.MissingApiKey(credentials.message)
+            is AiAnalyzePlan.InvalidConfig -> return AiFileAnalyzeConfig.InvalidConfig(credentials.message)
+            is AiAnalyzePlan.Ready -> Unit
+        }
+
+        val baseUrl = normalizedBaseUrl(prefs)
+            ?: return AiFileAnalyzeConfig.InvalidConfig("AI Base URL 无效，请填写合法的 http/https 地址")
+
+        return AiFileAnalyzeConfig.Ready(
+            baseUrl = baseUrl,
+            apiKey = prefs.aiApiKey.trim(),
+            modelName = prefs.aiModelName.trim(),
+            useOfflineFallback = false
+        )
+    }
+
+    // ---------------- 内部 ----------------
+
+    /** 校验 API Key 非空 + 模型名非空，返回统一错误 */
+    private fun resolveOnlineCredentials(prefs: AppPreferences): AiAnalyzePlan {
+        if (prefs.aiApiKey.trim().isEmpty()) {
+            return AiAnalyzePlan.MissingApiKey(
+                "尚未配置 AI API Key，可先去设置页填写，或直接生成离线规则简报"
+            )
+        }
+        if (prefs.aiModelName.trim().isEmpty()) {
+            return AiAnalyzePlan.InvalidConfig("请填写模型名称，例如 deepseek-chat")
+        }
+        return AiAnalyzePlan.Ready(AiAnalyzeRequest())
+    }
+
+    /** 规范化后的 Base URL（去掉尾部斜杠），非法返回 null */
+    private fun normalizedBaseUrl(prefs: AppPreferences): String? {
+        val normalized = UrlNormalizer.normalizeBaseUrl(prefs.aiBaseUrl).getOrNull() ?: return null
+        val trimmed = normalized.trimEnd('/')
+        return trimmed.takeIf { it.isNotEmpty() }
+    }
+}
+
+/** 月度分析请求计划 */
+sealed class AiAnalyzePlan {
+    data class Ready(val request: AiAnalyzeRequest) : AiAnalyzePlan()
+    data class MissingApiKey(val message: String) : AiAnalyzePlan()
+    data class InvalidConfig(val message: String) : AiAnalyzePlan()
+}
+
+/** 账单文件分析（multipart）所需的在线配置 */
+sealed class AiFileAnalyzeConfig {
+    data class Ready(
+        val baseUrl: String?,
+        val apiKey: String?,
+        val modelName: String?,
+        val useOfflineFallback: Boolean
+    ) : AiFileAnalyzeConfig()
+
+    data class MissingApiKey(val message: String) : AiFileAnalyzeConfig()
+    data class InvalidConfig(val message: String) : AiFileAnalyzeConfig()
+}

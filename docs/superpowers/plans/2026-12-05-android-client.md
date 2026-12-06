@@ -258,7 +258,7 @@ git commit -m "feat(android): build insights dashboard charts and bill import/ca
 - 拍照使用 `ActivityResultContracts.TakePicture` + `FileProvider`（避免旧版存储权限问题）；相册使用 `ActivityResultContracts.PickVisualMedia`（无需申请敏感相册全盘权限）。
 - 图片上传结束后无论成功失败均在 `finally` 删除缓存压缩文件。
 
-- [ ] **Step 3: 审查并通过 GitHub Actions 单测与 APK 编译验证**
+- [x] **Step 3: 审查并通过 GitHub Actions 单测与 APK 编译验证**
 
 Expected: GitHub Actions 绿灯，真机可拍纸质小票、选美团/饿了么外卖截图、微调商品与优惠、保存分账并完成单笔还款确认与微信文本复制。
 
@@ -288,12 +288,12 @@ git commit -m "feat(android): implement dual-mode receipt/takeout OCR review, AA
   - `AiAdvisorScreen`：提供两种分析入口 Tab/卡片——① **按月账单洞察**（月份选择 + 点评风格 `温和鼓励`/`客观理性`/`毒舌省钱教练` + 脱敏徽章）；② **读取账单导出文件分析（自动强脱敏）**（点击用 `OpenDocument` 选择微信/支付宝 CSV/XLSX → 先调 `/api/v1/ai/desensitize-file` 弹出 `FileDesensitizePreviewDialog` 展示脱敏计数如实名/单号/手机/转账名 + 前 15 行脱敏样本 → 用户点“确认脱敏无误，开始 AI 分析”调用 `/api/v1/ai/analyze-file`，无 Key 时同样可一键触发离线规则简报）；下方展示 Markdown 分段报告卡片与历史报告列表（区分“月度分析 / 文件分析”标签）。
   - `SettingsScreen`：自定义 AI 模型配置区（预设下拉自动回填 Base URL & Model、密码掩码 API Key 输入框、默认脱敏开关、“测试连接”按钮）、服务器地址配置与连通性测试、演示数据一键载入/清空、退出登录按钮。
 
-- [ ] **Step 1: 编写 AI 未配 Key 兜底与配置状态单测 `AiConfigFallbackTest.kt`**
+- [x] **Step 1: 编写 AI 未配 Key 兜底与配置状态单测 `AiConfigFallbackTest.kt`**
 
 测试须覆盖（含 Review Focus #5）：
 - 当 `apiKey` 为空时请求构建逻辑阻止直接发云端请求并标记需要引导配置或允许触发 `use_offline_fallback = true`；校验预设切换自动填充正确 `baseUrl` 与 `modelName` 且脱敏默认值为 `true`。
 
-- [ ] **Step 2: 实现 `AiDtos.kt`、`AiRepository.kt`、`AiPresets.kt`、`AiAdvisorScreen.kt`、`SettingsScreen.kt` 并接入导航**
+- [x] **Step 2: 实现 `AiDtos.kt`、`AiRepository.kt`、`AiPresets.kt`、`AiAdvisorScreen.kt`、`SettingsScreen.kt` 并接入导航**
 
 关键要求：
 - 仅在调用 `/api/v1/ai/test` 与 `/api/v1/ai/analyze`（非离线模式）时从 `SecurePrefs` 读取 `apiKey` 随 HTTPS 请求体发送；UI 中 API Key 默认密码遮罩，带眼睛切换显示。
@@ -302,7 +302,7 @@ git commit -m "feat(android): implement dual-mode receipt/takeout OCR review, AA
 
 Expected: GitHub Actions 绿灯，真机可配置 DeepSeek/通义千问等模型并一键测试连通、生成脱敏消费分析报告、查看历史报告，以及无 Key 时使用离线简报。
 
-- [ ] **Step 4: 提交代码**
+- [x] **Step 4: 提交代码**
 
 ```bash
 git add android/

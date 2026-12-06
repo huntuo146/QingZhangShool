@@ -5,6 +5,7 @@ import android.content.Context
 import com.campusledger.app.core.AppPreferences
 import com.campusledger.app.core.SecurePrefs
 import com.campusledger.app.data.remote.NetworkClient
+import com.campusledger.app.data.repository.AiRepository
 import com.campusledger.app.data.repository.AuthRepository
 import com.campusledger.app.data.repository.BillRepository
 import com.campusledger.app.data.repository.SplitRepository
@@ -31,6 +32,9 @@ class AppContainer(context: Context) {
 
     /** 分账 / OCR 仓库 */
     val splitRepository: SplitRepository = SplitRepository(networkClient.apiService)
+
+    /** AI 消费顾问仓库 */
+    val aiRepository: AiRepository = AiRepository(networkClient.apiService)
 }
 
 /**

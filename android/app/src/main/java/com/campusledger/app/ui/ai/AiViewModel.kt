@@ -1,0 +1,317 @@
+package com.campusledger.app.ui.ai
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.campusledger.app.core.AppPreferences
+import com.campusledger.app.data.remote.dto.AIReportOut
+import com.campusledger.app.data.remote.dto.FileDesensitizePreviewOut
+import com.campusledger.app.data.repository.AiRepository
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.time.YearMonth
+
+/** 已脱敏、等待用户确认后才上传分析的账单文件 */
+data class PendingBillFile(
+    val fileName: String,
+    val bytes: ByteArray,
+    val preview: FileDesensitizePreviewOut
+)
+
+/** AI 消费顾问页状态 */
+data class AiUiState(
+    val selectedMonth: YearMonth = YearMonth.now(),
+    val persona: String = AiPresets.PERSONA_RATIONAL,
+    val hasApiKey: Boolean = false,
+    val desensitized: Boolean = true,
+    val currentModelLabel: String = "",
+    val isAnalyzing: Boolean = false,
+    val isDesensitizingFile: Boolean = false,
+    val isLoadingReports: Boolean = false,
+    val reports: List<AIReportOut> = emptyList(),
+    val selectedReport: AIReportOut? = null,
+    val pendingFilePreview: PendingBillFile? = null,
+    val missingKeyBannerMessage: String? = null,
+    val errorMessage: String? = null,
+    val snackbarMessage: String? = null
+) {
+    val monthLabel: String
+        get() = "${selectedMonth.year}年${selectedMonth.monthValue}月"
+
+    val monthParam: String
+        get() = "${selectedMonth.year}-${selectedMonth.monthValue.toString().padStart(2, '0')}"
+}
+
+/**
+ * AI 消费顾问 ViewModel：月度分析、账单文件强脱敏预览 → 确认分析、历史报告。
+ *
+ * 未配置 API Key 时由 [AiPresets] 拦截并给出离线简报引导（Review Focus #5）。
+ */
+class AiViewModel(
+    private val aiRepository: AiRepository,
+    private val prefs: AppPreferences
+) : ViewModel() {
+
+    private val _uiState = MutableStateFlow(AiUiState())
+    val uiState: StateFlow<AiUiState> = _uiState.asStateFlow()
+
+    init {
+        refreshConfigSnapshot()
+        loadReports()
+    }
+
+    /** 从设置页返回 / 页面进入时刷新配置快照 */
+    fun refreshConfigSnapshot() {
+        _uiState.update { state ->
+            val keyConfigured = prefs.aiApiKey.trim().isNotEmpty()
+            state.copy(
+                hasApiKey = keyConfigured,
+                desensitized = prefs.aiDesensitized,
+                persona = prefs.aiPersona.takeIf { id -> AiPresets.personas.any { it.id == id } }
+                    ?: state.persona,
+                currentModelLabel = prefs.aiModelName.ifBlank { "未配置模型" },
+                missingKeyBannerMessage = if (keyConfigured) null else state.missingKeyBannerMessage
+            )
+        }
+    }
+
+    // ---------------- 月份 / 人设 ----------------
+
+    fun prevMonth() {
+        _uiState.update { it.copy(selectedMonth = it.selectedMonth.minusMonths(1)) }
+    }
+
+    fun nextMonth() {
+        _uiState.update { it.copy(selectedMonth = it.selectedMonth.plusMonths(1)) }
+    }
+
+    fun selectPersona(persona: String) {
+        val id = AiPresets.personas.firstOrNull { it.id == persona }?.id ?: AiPresets.PERSONA_RATIONAL
+        prefs.aiPersona = id
+        _uiState.update { it.copy(persona = id, missingKeyBannerMessage = null) }
+    }
+
+    // ---------------- 历史报告 ----------------
+
+    fun loadReports() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingReports = true) }
+            aiRepository.listReports()
+                .onSuccess { reports ->
+                    _uiState.update { state ->
+                        val selected = state.selectedReport
+                            ?.let { current -> reports.firstOrNull { it.id == current.id } }
+                            ?: reports.firstOrNull()
+                        state.copy(
+                            isLoadingReports = false,
+                            reports = reports,
+                            selectedReport = selected
+                        )
+                    }
+                }
+                .onFailure { error ->
+                    _uiState.update {
+                        it.copy(
+                            isLoadingReports = false,
+                            errorMessage = error.message ?: "加载历史报告失败"
+                        )
+                    }
+                }
+        }
+    }
+
+    fun selectReport(report: AIReportOut) {
+        _uiState.update { it.copy(selectedReport = report) }
+    }
+
+    // ---------------- 月度分析 ----------------
+
+    fun analyzeMonthly(forceOfflineFallback: Boolean = false) {
+        val state = _uiState.value
+        if (state.isAnalyzing) return
+
+        when (
+            val plan = AiPresets.buildMonthlyAnalyzePlan(
+                prefs = prefs,
+                yearMonth = state.monthParam,
+                persona = state.persona,
+                forceOfflineFallback = forceOfflineFallback
+            )
+        ) {
+            is AiAnalyzePlan.MissingApiKey -> {
+                _uiState.update {
+                    it.copy(
+                        missingKeyBannerMessage = plan.message,
+                        snackbarMessage = plan.message
+                    )
+                }
+            }
+
+            is AiAnalyzePlan.InvalidConfig -> {
+                _uiState.update {
+                    it.copy(snackbarMessage = plan.message, missingKeyBannerMessage = null)
+                }
+            }
+
+            is AiAnalyzePlan.Ready -> {
+                _uiState.update {
+                    it.copy(
+                        isAnalyzing = true,
+                        errorMessage = null,
+                        missingKeyBannerMessage = null
+                    )
+                }
+                viewModelScope.launch {
+                    aiRepository.analyzeMonthly(plan.request)
+                        .onSuccess { report ->
+                            _uiState.update { current ->
+                                current.copy(
+                                    isAnalyzing = false,
+                                    reports = listOf(report) +
+                                        current.reports.filterNot { it.id == report.id },
+                                    selectedReport = report,
+                                    snackbarMessage = "AI 消费分析已生成"
+                                )
+                            }
+                        }
+                        .onFailure { error ->
+                            val message = error.message ?: "AI 分析失败，请稍后重试"
+                            _uiState.update {
+                                it.copy(
+                                    isAnalyzing = false,
+                                    errorMessage = message,
+                                    snackbarMessage = message
+                                )
+                            }
+                        }
+                }
+            }
+        }
+    }
+
+    // ---------------- 账单文件：脱敏预览 → 确认分析 ----------------
+
+    fun previewBillFile(fileName: String?, bytes: ByteArray) {
+        if (_uiState.value.isDesensitizingFile) return
+
+        val safeName = fileName.orEmpty()
+        _uiState.update { it.copy(isDesensitizingFile = true, errorMessage = null) }
+
+        viewModelScope.launch {
+            aiRepository.desensitizeBillFile(safeName, bytes)
+                .onSuccess { preview ->
+                    _uiState.update {
+                        it.copy(
+                            isDesensitizingFile = false,
+                            pendingFilePreview = PendingBillFile(
+                                fileName = safeName,
+                                bytes = bytes,
+                                preview = preview
+                            )
+                        )
+                    }
+                }
+                .onFailure { error ->
+                    _uiState.update {
+                        it.copy(
+                            isDesensitizingFile = false,
+                            snackbarMessage = error.message ?: "账单文件脱敏预览失败"
+                        )
+                    }
+                }
+        }
+    }
+
+    fun confirmAnalyzePendingFile(forceOfflineFallback: Boolean = false) {
+        val state = _uiState.value
+        val pending = state.pendingFilePreview ?: return
+        if (state.isAnalyzing) return
+
+        when (val config = AiPresets.buildFileAnalyzeConfig(prefs, forceOfflineFallback)) {
+            is AiFileAnalyzeConfig.MissingApiKey -> {
+                _uiState.update {
+                    it.copy(
+                        pendingFilePreview = null,
+                        missingKeyBannerMessage = config.message,
+                        snackbarMessage = config.message
+                    )
+                }
+            }
+
+            is AiFileAnalyzeConfig.InvalidConfig -> {
+                _uiState.update {
+                    it.copy(pendingFilePreview = null, snackbarMessage = config.message)
+                }
+            }
+
+            is AiFileAnalyzeConfig.Ready -> {
+                _uiState.update {
+                    it.copy(
+                        isAnalyzing = true,
+                        errorMessage = null,
+                        missingKeyBannerMessage = null
+                    )
+                }
+                viewModelScope.launch {
+                    aiRepository.analyzeBillFile(
+                        fileName = pending.fileName,
+                        bytes = pending.bytes,
+                        persona = state.persona,
+                        useOfflineFallback = config.useOfflineFallback,
+                        baseUrl = config.baseUrl,
+                        apiKey = config.apiKey,
+                        modelName = config.modelName
+                    )
+                        .onSuccess { report ->
+                            _uiState.update { current ->
+                                current.copy(
+                                    isAnalyzing = false,
+                                    pendingFilePreview = null,
+                                    reports = listOf(report) +
+                                        current.reports.filterNot { it.id == report.id },
+                                    selectedReport = report,
+                                    snackbarMessage = "文件分析报告已生成"
+                                )
+                            }
+                        }
+                        .onFailure { error ->
+                            _uiState.update {
+                                it.copy(
+                                    isAnalyzing = false,
+                                    snackbarMessage = error.message ?: "文件分析失败"
+                                )
+                            }
+                        }
+                }
+            }
+        }
+    }
+
+    fun dismissFilePreview() {
+        _uiState.update { it.copy(pendingFilePreview = null) }
+    }
+
+    fun dismissMissingKeyBanner() {
+        _uiState.update { it.copy(missingKeyBannerMessage = null) }
+    }
+
+    fun consumeSnackbar() {
+        _uiState.update { it.copy(snackbarMessage = null) }
+    }
+
+    companion object {
+        fun Factory(aiRepository: AiRepository, prefs: AppPreferences): ViewModelProvider.Factory =
+            object : ViewModelProvider.Factory {
+                @Suppress("UNCHECKED_CAST")
+                override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                    if (modelClass.isAssignableFrom(AiViewModel::class.java)) {
+                        return AiViewModel(aiRepository, prefs) as T
+                    }
+                    throw IllegalArgumentException("未知的 ViewModel 类型: ${modelClass.name}")
+                }
+            }
+    }
+}

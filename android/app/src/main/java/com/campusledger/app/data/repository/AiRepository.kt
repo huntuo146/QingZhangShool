@@ -1,0 +1,122 @@
+package com.campusledger.app.data.repository
+
+import com.campusledger.app.core.BillFileValidator
+import com.campusledger.app.data.remote.ApiErrorParser
+import com.campusledger.app.data.remote.ApiService
+import com.campusledger.app.data.remote.dto.AIReportOut
+import com.campusledger.app.data.remote.dto.AiAnalyzeRequest
+import com.campusledger.app.data.remote.dto.AiTestRequest
+import com.campusledger.app.data.remote.dto.AiTestResponse
+import com.campusledger.app.data.remote.dto.FileDesensitizePreviewOut
+import kotlinx.coroutines.CancellationException
+import okhttp3.MediaType
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
+import okhttp3.MultipartBody
+import okhttp3.RequestBody.Companion.toRequestBody
+
+/**
+ * AI 消费顾问仓库：连接测试、月度分析、账单文件强脱敏预览与文件分析。
+ *
+ * `analyzeBillFile` 的表单字段全部使用 `text/plain; charset=utf-8` 的 [okhttp3.RequestBody]，
+ * 以匹配后端 `Form(...)` 参数（普通 String 会被 Gson 套引号）。
+ */
+class AiRepository(
+    private val api: ApiService
+) {
+
+    // ---------------- 连接测试 / 月度分析 ----------------
+
+    suspend fun testConnection(
+        baseUrl: String,
+        apiKey: String,
+        modelName: String
+    ): Result<AiTestResponse> = safeCall {
+        api.testAiConnection(
+            AiTestRequest(baseUrl = baseUrl, apiKey = apiKey, modelName = modelName)
+        )
+    }
+
+    suspend fun analyzeMonthly(request: AiAnalyzeRequest): Result<AIReportOut> =
+        safeCall { api.analyzeMonthly(request) }
+
+    // ---------------- 文件脱敏 / 文件分析 ----------------
+
+    suspend fun desensitizeBillFile(
+        fileName: String,
+        bytes: ByteArray
+    ): Result<FileDesensitizePreviewOut> {
+        val validation = BillFileValidator.validate(fileName, bytes.size.toLong())
+        val validName = validation.getOrNull()
+            ?: return Result.failure(
+                validation.exceptionOrNull() ?: IllegalArgumentException("文件校验失败")
+            )
+
+        return safeCall { api.desensitizeBillFile(buildFilePart(validName, bytes)) }
+    }
+
+    suspend fun analyzeBillFile(
+        fileName: String,
+        bytes: ByteArray,
+        persona: String,
+        useOfflineFallback: Boolean,
+        baseUrl: String? = null,
+        apiKey: String? = null,
+        modelName: String? = null
+    ): Result<AIReportOut> {
+        val validation = BillFileValidator.validate(fileName, bytes.size.toLong())
+        val validName = validation.getOrNull()
+            ?: return Result.failure(
+                validation.exceptionOrNull() ?: IllegalArgumentException("文件校验失败")
+            )
+
+        // 离线模式不发送任何在线凭据
+        val effectiveBaseUrl = if (useOfflineFallback) null else baseUrl
+        val effectiveApiKey = if (useOfflineFallback) null else apiKey
+        val effectiveModelName = if (useOfflineFallback) null else modelName
+
+        return safeCall {
+            api.analyzeBillFile(
+                file = buildFilePart(validName, bytes),
+                persona = persona.toRequestBody(TEXT_PLAIN),
+                useOfflineFallback = useOfflineFallback.toString().toRequestBody(TEXT_PLAIN),
+                baseUrl = effectiveBaseUrl?.takeIf { it.isNotBlank() }?.toRequestBody(TEXT_PLAIN),
+                apiKey = effectiveApiKey?.takeIf { it.isNotBlank() }?.toRequestBody(TEXT_PLAIN),
+                modelName = effectiveModelName?.takeIf { it.isNotBlank() }?.toRequestBody(TEXT_PLAIN)
+            )
+        }
+    }
+
+    // ---------------- 历史报告 ----------------
+
+    suspend fun listReports(limit: Int = 20): Result<List<AIReportOut>> =
+        safeCall { api.listAiReports(limit) }
+
+    // ---------------- 内部 ----------------
+
+    private fun buildFilePart(fileName: String, bytes: ByteArray): MultipartBody.Part {
+        val mediaType: MediaType? = when (fileName.substringAfterLast('.').lowercase()) {
+            "csv" -> "text/csv"
+            else -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        }.toMediaTypeOrNull()
+
+        return MultipartBody.Part.createFormData(
+            "file",
+            fileName,
+            bytes.toRequestBody(mediaType)
+        )
+    }
+
+    private suspend fun <T> safeCall(block: suspend () -> T): Result<T> =
+        try {
+            Result.success(block())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(IllegalStateException(ApiErrorParser.extractMessage(e), e))
+        }
+
+    companion object {
+        private val TEXT_PLAIN = "text/plain; charset=utf-8".toMediaType()
+    }
+}
