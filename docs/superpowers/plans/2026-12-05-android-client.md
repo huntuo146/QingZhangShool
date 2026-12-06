@@ -108,7 +108,7 @@ D:\python\
   - `NetworkClient`（含 `DynamicBaseUrlInterceptor`、`AuthInterceptor`、401 过期回调流 `unauthorizedEvents: SharedFlow<Unit>`、严格脱敏日志）
   - `.github/workflows/android-apk.yml`（支持从 Repository Variables `DEFAULT_API_BASE_URL` 注入 `BuildConfig.DEFAULT_API_BASE_URL`，运行 `testDebugUnitTest` + `assembleDebug`，上传 `campus-ledger-debug.apk` Artifact）
 
-- [ ] **Step 1: 编写 URL 规范化与金额整数分单测 `UrlNormalizerTest.kt`、`MoneyFormatTest.kt`**
+- [x] **Step 1: 编写 URL 规范化与金额整数分单测 `UrlNormalizerTest.kt`、`MoneyFormatTest.kt`**
 
 测试须覆盖（含 Review Focus #1 与 #3 金额核心）：
 ```kotlin
@@ -127,7 +127,7 @@ D:\python\
 }
 ```
 
-- [ ] **Step 2: 创建 Android Gradle 工程骨架、Manifest、网络层、安全存储与最小可启动 `MainActivity`**
+- [x] **Step 2: 创建 Android Gradle 工程骨架、Manifest、网络层、安全存储与最小可启动 `MainActivity`**
 
 关键要求：
 - `app/build.gradle.kts` 从 `-PdefaultApiBaseUrl` 或环境变量读取 `DEFAULT_API_BASE_URL`（默认 `"http://10.0.2.2:8000/"`）生成 `BuildConfig.DEFAULT_API_BASE_URL`。
@@ -139,7 +139,7 @@ D:\python\
 Run (local check): `python -c "import yaml; yaml.safe_load(open('.github/workflows/android-apk.yml', encoding='utf-8')); print('YAML_OK')"`
 Expected: 本地输出 `YAML_OK`；推送到 GitHub 后 Actions `android-apk` 流程通过并生成可下载的 `campus-ledger-debug.apk`。
 
-- [ ] **Step 4: 提交代码**
+- [x] **Step 4: 提交代码**
 
 ```bash
 git add android/ .github/workflows/android-apk.yml

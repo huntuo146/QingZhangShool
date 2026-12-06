@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">轻账校园</string>
+    <string name="app_name_en">CampusLedger</string>
+    <string name="default_server_url_label">当前服务器地址</string>
+    <string name="health_check">连通测试</string>
+    <string name="health_check_ok">连接正常</string>
+    <string name="health_check_failed">连接失败</string>
+    <string name="loading">加载中…</string>
+    <string name="retry">重试</string>
+</resources>

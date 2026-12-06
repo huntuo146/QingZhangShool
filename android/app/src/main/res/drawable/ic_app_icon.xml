@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 108dp 校园钱包图标：青绿底 + 白色钱包 + 金币 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- 背景圆角底 -->
+    <path
+        android:fillColor="#0F9D8C"
+        android:pathData="M54,4C81.61,4 104,26.39 104,54C104,81.61 81.61,104 54,104C26.39,104 4,81.61 4,54C4,26.39 26.39,4 54,4Z" />
+
+    <!-- 钱包主体 -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M32,34H72C76.42,34 80,37.58 80,42V70C80,74.42 76.42,78 72,78H32C27.58,78 24,74.42 24,70V42C24,37.58 27.58,34 32,34Z" />
+
+    <!-- 钱包翻盖 -->
+    <path
+        android:fillColor="#D7F2EC"
+        android:pathData="M32,34H72C75.31,34 78,36.69 78,40H26C26,36.69 28.69,34 32,34Z" />
+
+    <!-- 卡扣 -->
+    <path
+        android:fillColor="#0F9D8C"
+        android:pathData="M62,48H78C80.21,48 82,49.79 82,52V60C82,62.21 80.21,64 78,64H62C59.79,64 58,62.21 58,60V52C58,49.79 59.79,48 62,48Z" />
+
+    <!-- 卡扣高光点 -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M66,56m-3.2,0a3.2,3.2 0,1 1,6.4 0a3.2,3.2 0,1 1,-6.4 0Z" />
+
+    <!-- 金币堆 -->
+    <path
+        android:fillColor="#FFC94D"
+        android:pathData="M35,70m-4,0a4,4 0,1 1,8 0a4,4 0,1 1,-8 0Z" />
+    <path
+        android:fillColor="#F5A623"
+        android:pathData="M45,71m-3,0a3,3 0,1 1,6 0a3,3 0,1 1,-6 0Z" />
+
+</vector>
