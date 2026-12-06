@@ -1,49 +1,51 @@
 package com.campusledger.app.ui.settings
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.CloudDownload
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.QueryStats
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -52,24 +54,44 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.campusledger.app.BuildConfig
-import com.campusledger.app.core.MoneyFormat
+import com.campusledger.app.core.AmountFormatter
 import com.campusledger.app.ui.ai.AiPresets
+import com.campusledger.app.ui.components.BannerTone
+import com.campusledger.app.ui.components.BudgetSettingSheet
+import com.campusledger.app.ui.components.FilterPill
+import com.campusledger.app.ui.components.GroupSectionFooter
+import com.campusledger.app.ui.components.GroupSectionHeader
+import com.campusledger.app.ui.components.LedgerBanner
+import com.campusledger.app.ui.components.LedgerCardList
+import com.campusledger.app.ui.components.LedgerHairlineDivider
+import com.campusledger.app.ui.components.LedgerLargeTopBar
+import com.campusledger.app.ui.components.LedgerOutlineButton
+import com.campusledger.app.ui.components.LedgerPrimaryButton
+import com.campusledger.app.ui.components.LedgerSheetPickerHeader
+import com.campusledger.app.ui.components.LedgerSwitch
+import com.campusledger.app.ui.components.LedgerTextField
+import com.campusledger.app.ui.components.MemberAvatar
+import com.campusledger.app.ui.components.SegmentedControl
+import com.campusledger.app.ui.components.SettingsRow
+import com.campusledger.app.ui.theme.LedgerShapes
+import com.campusledger.app.ui.theme.LedgerSpacing
+import com.campusledger.app.ui.theme.LedgerTheme
+import java.time.YearMonth
 
 /**
- * 设置页（底部导航第四 Tab）：
- * 1. AI 消费顾问入口 + 自定义模型配置（支持一键自动拉取模型 ID 列表）
- * 2. 预算与记账偏好（本月总预算、预警阈值、OCR 默认模式、默认支出分类）
- * 3. 外观与隐私（浅色/深色/跟随系统主题、金额隐私遮挡、OCR 临时缓存清理）
- * 4. 演示数据与账号管理（已按上线运营要求隐去后端服务器地址设置）
+ * 2.0 设置页（Spec 4.6，类 iOS 分组列表）：
+ * - 已删除顶部与配置冲突的独立 AI 绿色卡片，将「开始消费分析」「模型与接口配置」「隐私脱敏」统一收进「AI 消费顾问」分组
+ * - 彻底隐去后端服务器地址配置项
+ * - 完整保留预算、预警线、OCR 默认模式、默认分类、主题实时切换、金额隐私、缓存清理、演示数据与账号管理
  */
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     viewModel: SettingsViewModel,
@@ -78,13 +100,19 @@ fun SettingsScreen(
     onShowSnackbar: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val colors = LedgerTheme.colors
+    val isPrivate = LedgerTheme.isPrivacyMode
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
+    var aiConfigExpanded by remember { mutableStateOf(false) }
+    var showBudgetSheet by remember { mutableStateOf(false) }
+    var showOcrModeSheet by remember { mutableStateOf(false) }
+    var showCategorySheet by remember { mutableStateOf(false) }
+    var showClearCacheConfirm by remember { mutableStateOf(false) }
     var showClearDemoConfirm by remember { mutableStateOf(false) }
-    var showBudgetDialog by remember { mutableStateOf(false) }
-    var budgetInput by remember { mutableStateOf("") }
-    var budgetError by remember { mutableStateOf<String?>(null) }
+    var showLogoutConfirm by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         viewModel.refreshCacheSize(context.cacheDir)
@@ -98,59 +126,359 @@ fun SettingsScreen(
         }
     }
 
-    Column(
+    val currentPreset = AiPresets.findById(uiState.presetId)
+
+    Scaffold(
         modifier = modifier
             .fillMaxSize()
-            .imePadding()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        AiAdvisorEntryCard(
-            uiState = uiState,
-            onOpenAiAdvisor = onOpenAiAdvisor
-        )
+            .nestedScroll(scrollBehavior.nestedScrollConnection),
+        containerColor = colors.canvas,
+        contentWindowInsets = WindowInsets(0),
+        topBar = {
+            LedgerLargeTopBar(
+                title = "设置",
+                scrollBehavior = scrollBehavior
+            )
+        }
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = LedgerSpacing.s20),
+            verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s8)
+        ) {
+            Spacer(modifier = Modifier.height(4.dp))
 
-        AiConfigCard(uiState = uiState, viewModel = viewModel)
+            // ==================== 1. AI 消费顾问（统一分组，无冲突大绿卡） ====================
+            GroupSectionHeader(text = "AI 消费顾问")
+            LedgerCardList {
+                // 直接进入分析页的清爽行
+                SettingsRow(
+                    title = "消费分析与复盘",
+                    subtitle = if (uiState.isOnlineAiConfigured) {
+                        "${currentPreset.displayName}  ${uiState.aiModelName}"
+                    } else {
+                        "未配置 Key，支持离线规则简报"
+                    },
+                    showChevron = true,
+                    leading = {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(colors.brandContainer),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.QueryStats,
+                                contentDescription = null,
+                                tint = colors.brand,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    },
+                    onClick = onOpenAiAdvisor
+                )
 
-        BudgetAndBookkeepingCard(
-            uiState = uiState,
-            viewModel = viewModel,
-            onEditBudget = {
-                budgetInput = uiState.currentMonthBudgetCents
-                    ?.takeIf { it > 0 }
-                    ?.let { MoneyFormat.formatCents(it, withSymbol = false) }
-                    .orEmpty()
-                budgetError = null
-                showBudgetDialog = true
+                LedgerHairlineDivider(startIndent = 16.dp)
+
+                // 折叠式模型与接口配置
+                SettingsRow(
+                    title = "模型与接口配置",
+                    trailingValue = currentPreset.displayName,
+                    trailing = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = currentPreset.displayName,
+                                style = LedgerTheme.typography.body,
+                                color = colors.textSecondary
+                            )
+                            Icon(
+                                imageVector = if (aiConfigExpanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                                contentDescription = if (aiConfigExpanded) "收起" else "展开",
+                                tint = colors.textTertiary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    },
+                    onClick = { aiConfigExpanded = !aiConfigExpanded }
+                )
+
+                AnimatedVisibility(
+                    visible = aiConfigExpanded,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s16)
+                    ) {
+                        LedgerHairlineDivider()
+
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = "服务商",
+                                style = LedgerTheme.typography.groupHeader,
+                                color = colors.textSecondary
+                            )
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(AiPresets.all, key = { it.id }) { preset ->
+                                    FilterPill(
+                                        label = preset.displayName,
+                                        selected = uiState.presetId == preset.id,
+                                        onClick = { viewModel.selectPreset(preset.id) }
+                                    )
+                                }
+                            }
+                            if (currentPreset.hint.isNotBlank()) {
+                                Text(
+                                    text = currentPreset.hint,
+                                    style = LedgerTheme.typography.caption,
+                                    color = colors.textTertiary
+                                )
+                            }
+                        }
+
+                        LedgerTextField(
+                            value = uiState.aiBaseUrl,
+                            onValueChange = viewModel::updateAiBaseUrl,
+                            label = "Base URL",
+                            placeholder = "https://api.deepseek.com/v1",
+                            enabled = !uiState.isTestingAi && !uiState.isFetchingModels
+                        )
+
+                        LedgerTextField(
+                            value = uiState.aiApiKey,
+                            onValueChange = viewModel::updateAiApiKey,
+                            label = "API Key",
+                            placeholder = "sk-...",
+                            isPassword = true,
+                            passwordVisible = uiState.apiKeyVisible,
+                            onTogglePasswordVisible = viewModel::toggleApiKeyVisible,
+                            enabled = !uiState.isTestingAi && !uiState.isFetchingModels
+                        )
+
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            LedgerTextField(
+                                value = uiState.aiModelName,
+                                onValueChange = viewModel::updateAiModelName,
+                                label = "模型 ID",
+                                placeholder = "deepseek-chat",
+                                enabled = !uiState.isTestingAi && !uiState.isFetchingModels
+                            )
+                            LedgerOutlineButton(
+                                text = if (uiState.isFetchingModels) "正在拉取可用模型…" else "自动拉取模型列表",
+                                leadingIcon = Icons.Rounded.CloudDownload,
+                                loading = uiState.isFetchingModels,
+                                enabled = !uiState.isTestingAi,
+                                onClick = viewModel::fetchAvailableModels,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(LedgerSpacing.s12)
+                        ) {
+                            LedgerOutlineButton(
+                                text = "测试连接",
+                                loading = uiState.isTestingAi,
+                                enabled = !uiState.isFetchingModels,
+                                onClick = viewModel::testAiConnection,
+                                modifier = Modifier.weight(1f)
+                            )
+                            LedgerPrimaryButton(
+                                text = "保存配置",
+                                enabled = !uiState.isTestingAi && !uiState.isFetchingModels,
+                                height = 44.dp,
+                                onClick = viewModel::saveAiConfig,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+
+                        uiState.aiTestMessage?.let { message ->
+                            LedgerBanner(
+                                title = message,
+                                tone = if (uiState.aiTestIsError) BannerTone.Danger else BannerTone.Success
+                            )
+                        }
+                    }
+                }
+
+                LedgerHairlineDivider(startIndent = 16.dp)
+
+                SettingsRow(
+                    title = "发送前隐私脱敏",
+                    trailing = {
+                        LedgerSwitch(
+                            checked = uiState.aiDesensitized,
+                            onCheckedChange = { viewModel.toggleDesensitized() }
+                        )
+                    }
+                )
             }
-        )
+            GroupSectionFooter(text = "发送给 AI 前自动隐藏商户与备注中的个人敏感信息；API Key 仅加密保存在本机。")
 
-        AppearanceAndPrivacyCard(
-            uiState = uiState,
-            viewModel = viewModel,
-            onClearCache = { viewModel.clearImageCache(context.cacheDir) }
-        )
+            Spacer(modifier = Modifier.height(LedgerSpacing.s16))
 
-        DemoDataCard(
-            uiState = uiState,
-            onLoadDemo = viewModel::loadDemoData,
-            onRequestClear = { showClearDemoConfirm = true }
-        )
+            // ==================== 2. 预算与记账 ====================
+            GroupSectionHeader(text = "预算与记账")
+            LedgerCardList {
+                val budgetDisplay = uiState.currentMonthBudgetCents?.let { cents ->
+                    if (isPrivate) "${AmountFormatter.CURRENCY}${AmountFormatter.MASK}"
+                    else AmountFormatter.formatAbsolute(cents, omitZeroDecimals = true)
+                } ?: "未设置"
+                SettingsRow(
+                    title = "本月消费总预算",
+                    trailingValue = budgetDisplay,
+                    showChevron = true,
+                    onClick = { showBudgetSheet = true }
+                )
 
-        AccountCard(
-            username = uiState.username,
-            onLogout = {
-                viewModel.logout()
-                onLoggedOut()
+                LedgerHairlineDivider(startIndent = 16.dp)
+
+                SettingsRow(
+                    title = "预警阈值",
+                    trailing = {
+                        SegmentedControl(
+                            options = listOf(70 to "70%", 80 to "80%", 90 to "90%"),
+                            selected = uiState.budgetWarningPercent,
+                            onSelect = viewModel::selectBudgetWarningPercent,
+                            height = 32.dp,
+                            modifier = Modifier.width(164.dp)
+                        )
+                    }
+                )
+
+                LedgerHairlineDivider(startIndent = 16.dp)
+
+                SettingsRow(
+                    title = "OCR 默认模式",
+                    trailingValue = ocrModeDisplay(uiState.defaultOcrMode),
+                    showChevron = true,
+                    onClick = { showOcrModeSheet = true }
+                )
+
+                LedgerHairlineDivider(startIndent = 16.dp)
+
+                SettingsRow(
+                    title = "记一笔默认分类",
+                    trailingValue = uiState.defaultExpenseCategory.ifBlank { "每次手选" },
+                    showChevron = true,
+                    onClick = { showCategorySheet = true }
+                )
             }
-        )
 
-        Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(LedgerSpacing.s16))
+
+            // ==================== 3. 外观与隐私 ====================
+            GroupSectionHeader(text = "外观与隐私")
+            LedgerCardList {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "主题模式",
+                        style = LedgerTheme.typography.body,
+                        color = colors.textPrimary
+                    )
+                    SegmentedControl(
+                        options = listOf("system" to "跟随系统", "light" to "浅色", "dark" to "深色"),
+                        selected = uiState.themeMode,
+                        onSelect = viewModel::selectThemeMode,
+                        height = 36.dp,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                LedgerHairlineDivider(startIndent = 16.dp)
+
+                SettingsRow(
+                    title = "金额隐私遮挡",
+                    subtitle = "开启后首页与账单金额显示为 ¥****，核对小票与编辑页除外",
+                    trailing = {
+                        LedgerSwitch(
+                            checked = uiState.hideAmounts,
+                            onCheckedChange = { viewModel.toggleHideAmounts() }
+                        )
+                    }
+                )
+
+                LedgerHairlineDivider(startIndent = 16.dp)
+
+                SettingsRow(
+                    title = "清理 OCR 图片缓存",
+                    trailingValue = if (uiState.isClearingCache) "清理中…" else uiState.cacheSizeText,
+                    showChevron = true,
+                    onClick = { if (!uiState.isClearingCache) showClearCacheConfirm = true }
+                )
+            }
+
+            Spacer(modifier = Modifier.height(LedgerSpacing.s16))
+
+            // ==================== 4. 演示数据 ====================
+            GroupSectionHeader(text = "演示数据")
+            LedgerCardList {
+                SettingsRow(
+                    title = if (uiState.isWorkingDemo) "正在处理演示数据…" else "载入模拟大学生数据",
+                    showChevron = true,
+                    onClick = { if (!uiState.isWorkingDemo) viewModel.loadDemoData() }
+                )
+                LedgerHairlineDivider(startIndent = 16.dp)
+                SettingsRow(
+                    title = "清除模拟数据",
+                    isDestructive = true,
+                    onClick = { if (!uiState.isWorkingDemo) showClearDemoConfirm = true }
+                )
+            }
+            GroupSectionFooter(text = "清除模拟数据仅移除示例账单与分账，不会影响你自己的真实记录。")
+
+            Spacer(modifier = Modifier.height(LedgerSpacing.s16))
+
+            // ==================== 5. 账号 ====================
+            GroupSectionHeader(text = "账号")
+            LedgerCardList {
+                SettingsRow(
+                    title = uiState.username.ifBlank { "未登录" },
+                    subtitle = "已登录",
+                    leading = {
+                        MemberAvatar(
+                            name = uiState.username.ifBlank { "U" },
+                            size = 40.dp
+                        )
+                    }
+                )
+                LedgerHairlineDivider(startIndent = 16.dp)
+                SettingsRow(
+                    title = "版本",
+                    trailingValue = BuildConfig.VERSION_NAME
+                )
+                LedgerHairlineDivider(startIndent = 16.dp)
+                SettingsRow(
+                    title = "退出登录",
+                    isDestructive = true,
+                    onClick = { showLogoutConfirm = true }
+                )
+            }
+
+            Spacer(modifier = Modifier.height(36.dp))
+        }
     }
 
+    // 模型搜索选择 Sheet（Spec 4.6.3）
     if (uiState.showModelPicker) {
-        ModelPickerDialog(
+        ModelPickerSheet(
             models = uiState.availableModels,
             currentModel = uiState.aiModelName,
             onSelect = viewModel::selectFetchedModel,
@@ -158,66 +486,82 @@ fun SettingsScreen(
         )
     }
 
-    if (showBudgetDialog) {
-        AlertDialog(
-            onDismissRequest = { showBudgetDialog = false },
-            title = { Text("设置本月消费总预算") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = "设置后将在洞察页实时展示预算进度，超出预算时立即提醒你注意消费。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("1000", "1500", "2000", "2500", "3000").forEach { preset ->
-                            AssistChip(
-                                onClick = {
-                                    budgetInput = preset
-                                    budgetError = null
-                                },
-                                label = { Text("¥$preset") }
-                            )
-                        }
-                    }
-                    OutlinedTextField(
-                        value = budgetInput,
-                        onValueChange = {
-                            budgetInput = it
-                            budgetError = null
-                        },
-                        label = { Text("总预算金额（元）") },
-                        placeholder = { Text("例如：1500") },
-                        singleLine = true,
-                        isError = budgetError != null
-                    )
-                    budgetError?.let { message ->
-                        Text(
-                            text = message,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                    }
+    // 本月总预算设置 Sheet
+    if (showBudgetSheet) {
+        val now = remember { YearMonth.now() }
+        BudgetSettingSheet(
+            monthLabel = "${now.year}年${now.monthValue}月",
+            initialBudgetCents = uiState.currentMonthBudgetCents ?: 0,
+            initialWarningPercent = uiState.budgetWarningPercent,
+            isSaving = uiState.isSavingBudget,
+            onDismiss = { showBudgetSheet = false },
+            onSave = { limitCents, warningPercent ->
+                viewModel.saveCurrentMonthBudget(limitCents, warningPercent) {
+                    showBudgetSheet = false
                 }
+            }
+        )
+    }
+
+    if (showOcrModeSheet) {
+        SingleChoiceSheet(
+            title = "OCR 默认模式",
+            options = listOf("auto" to "智能自动", "receipt" to "纸质小票", "takeout" to "外卖截图"),
+            selected = uiState.defaultOcrMode,
+            onSelect = {
+                viewModel.selectDefaultOcrMode(it)
+                showOcrModeSheet = false
+            },
+            onDismiss = { showOcrModeSheet = false }
+        )
+    }
+
+    if (showCategorySheet) {
+        SingleChoiceSheet(
+            title = "记一笔默认支出分类",
+            options = listOf(
+                "餐饮" to "餐饮",
+                "外卖" to "外卖",
+                "奶茶零食" to "奶茶零食",
+                "日用" to "日用",
+                "交通" to "交通",
+                "" to "每次手选"
+            ),
+            selected = uiState.defaultExpenseCategory,
+            onSelect = {
+                viewModel.selectDefaultExpenseCategory(it)
+                showCategorySheet = false
+            },
+            onDismiss = { showCategorySheet = false }
+        )
+    }
+
+    if (showClearCacheConfirm) {
+        AlertDialog(
+            onDismissRequest = { showClearCacheConfirm = false },
+            containerColor = colors.sheet,
+            shape = LedgerShapes.dialog,
+            title = { Text("清理图片缓存", style = LedgerTheme.typography.barTitle, color = colors.textPrimary) },
+            text = {
+                Text(
+                    text = "将删除 ${uiState.cacheSizeText} 的 OCR 本地临时图片，不会影响已保存的账单记录。",
+                    style = LedgerTheme.typography.bodySmall,
+                    color = colors.textSecondary
+                )
             },
             confirmButton = {
                 TextButton(
-                    enabled = !uiState.isSavingBudget,
                     onClick = {
-                        val cents = MoneyFormat.parseYuanToCents(budgetInput)
-                        if (cents == null) {
-                            budgetError = "请输入大于 0 的金额，最多两位小数"
-                        } else {
-                            viewModel.saveCurrentMonthBudget(cents) { showBudgetDialog = false }
-                        }
+                        showClearCacheConfirm = false
+                        viewModel.clearImageCache(context.cacheDir)
                     }
                 ) {
-                    Text(if (uiState.isSavingBudget) "保存中…" else "保存")
+                    Text("清理缓存", style = LedgerTheme.typography.label, color = colors.brand)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showBudgetDialog = false }) {
-                    Text("取消")
+                TextButton(onClick = { showClearCacheConfirm = false }) {
+                    Text("取消", style = LedgerTheme.typography.body, color = colors.textSecondary)
                 }
             }
         )
@@ -226,8 +570,16 @@ fun SettingsScreen(
     if (showClearDemoConfirm) {
         AlertDialog(
             onDismissRequest = { showClearDemoConfirm = false },
-            title = { Text("清空演示数据") },
-            text = { Text("仅清除模拟数据，保留你自己的真实账单与预算。确定继续？") },
+            containerColor = colors.sheet,
+            shape = LedgerShapes.dialog,
+            title = { Text("清除模拟数据", style = LedgerTheme.typography.barTitle, color = colors.textPrimary) },
+            text = {
+                Text(
+                    text = "仅清除模拟生成的账单与分账，保留你自己的真实记录与预算。确定继续？",
+                    style = LedgerTheme.typography.bodySmall,
+                    color = colors.textSecondary
+                )
+            },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -235,651 +587,220 @@ fun SettingsScreen(
                         viewModel.clearDemoData()
                     }
                 ) {
-                    Text("确认清空")
+                    Text("清除模拟数据", style = LedgerTheme.typography.label, color = colors.danger)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showClearDemoConfirm = false }) {
-                    Text("取消")
+                    Text("取消", style = LedgerTheme.typography.body, color = colors.textSecondary)
+                }
+            }
+        )
+    }
+
+    if (showLogoutConfirm) {
+        AlertDialog(
+            onDismissRequest = { showLogoutConfirm = false },
+            containerColor = colors.sheet,
+            shape = LedgerShapes.dialog,
+            title = { Text("退出登录", style = LedgerTheme.typography.barTitle, color = colors.textPrimary) },
+            text = {
+                Text(
+                    text = "退出后需要重新输入用户名和密码登录，本机保存的 AI 配置与主题偏好会保留。",
+                    style = LedgerTheme.typography.bodySmall,
+                    color = colors.textSecondary
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showLogoutConfirm = false
+                        viewModel.logout()
+                        onLoggedOut()
+                    }
+                ) {
+                    Text("退出登录", style = LedgerTheme.typography.label, color = colors.danger)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showLogoutConfirm = false }) {
+                    Text("取消", style = LedgerTheme.typography.body, color = colors.textSecondary)
                 }
             }
         )
     }
 }
 
-// ---------------- 1. AI 消费顾问主入口 ----------------
-
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AiAdvisorEntryCard(
-    uiState: SettingsUiState,
-    onOpenAiAdvisor: () -> Unit
-) {
-    val preset = AiPresets.findById(uiState.presetId)
-    val statusText = if (uiState.isOnlineAiConfigured) {
-        "已就绪：${preset.displayName} · ${uiState.aiModelName}"
-    } else {
-        "未配置 API Key（支持免费离线规则简报，配好 Key 可解锁大模型深度洞察）"
-    }
-
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-    ) {
-        Column(
-            modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.AutoAwesome,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary
-                )
-                Text(
-                    text = "AI 消费顾问",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                )
-            }
-            Text(
-                text = "支持按月智能复盘消费结构、微信/支付宝导出账单强脱敏分析与三种人设建议。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onPrimaryContainer
-            )
-            Text(
-                text = statusText,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
-            )
-            Button(
-                onClick = onOpenAiAdvisor,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("进入 AI 消费顾问")
-            }
-        }
-    }
-}
-
-// ---------------- 2. AI 模型配置（含自动拉取模型） ----------------
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun AiConfigCard(uiState: SettingsUiState, viewModel: SettingsViewModel) {
-    val currentPreset = AiPresets.findById(uiState.presetId)
-    var expanded by remember { mutableStateOf(!uiState.isOnlineAiConfigured) }
-
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
-    ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { expanded = !expanded },
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "AI 模型与接口配置",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = if (expanded) {
-                            "填写 Base URL 与 Key 后可一键自动拉取可用模型 ID"
-                        } else {
-                            "${currentPreset.displayName} · ${uiState.aiModelName.ifBlank { "未选模型" }}"
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Icon(
-                    imageVector = if (expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
-                    contentDescription = if (expanded) "收起" else "展开",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            if (expanded) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AiPresets.all.forEach { preset ->
-                        FilterChip(
-                            selected = uiState.presetId == preset.id,
-                            onClick = { viewModel.selectPreset(preset.id) },
-                            label = { Text(preset.displayName) }
-                        )
-                    }
-                }
-
-                if (currentPreset.hint.isNotBlank()) {
-                    Text(
-                        text = currentPreset.hint,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-
-                OutlinedTextField(
-                    value = uiState.aiBaseUrl,
-                    onValueChange = viewModel::updateAiBaseUrl,
-                    label = { Text("Base URL") },
-                    placeholder = { Text("https://api.deepseek.com/v1") },
-                    singleLine = true,
-                    enabled = !uiState.isTestingAi && !uiState.isFetchingModels,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                OutlinedTextField(
-                    value = uiState.aiApiKey,
-                    onValueChange = viewModel::updateAiApiKey,
-                    label = { Text("API Key") },
-                    singleLine = true,
-                    enabled = !uiState.isTestingAi && !uiState.isFetchingModels,
-                    visualTransformation = if (uiState.apiKeyVisible) {
-                        VisualTransformation.None
-                    } else {
-                        PasswordVisualTransformation()
-                    },
-                    trailingIcon = {
-                        IconButton(onClick = viewModel::toggleApiKeyVisible) {
-                            Icon(
-                                imageVector = if (uiState.apiKeyVisible) {
-                                    Icons.Filled.VisibilityOff
-                                } else {
-                                    Icons.Filled.Visibility
-                                },
-                                contentDescription = if (uiState.apiKeyVisible) "隐藏密钥" else "显示密钥"
-                            )
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                OutlinedTextField(
-                    value = uiState.aiModelName,
-                    onValueChange = viewModel::updateAiModelName,
-                    label = { Text("Model Name（模型 ID）") },
-                    placeholder = { Text("deepseek-chat") },
-                    singleLine = true,
-                    enabled = !uiState.isTestingAi && !uiState.isFetchingModels,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                OutlinedButton(
-                    onClick = viewModel::fetchAvailableModels,
-                    enabled = !uiState.isFetchingModels && !uiState.isTestingAi,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    if (uiState.isFetchingModels) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("正在拉取可用模型…")
-                    } else {
-                        Icon(
-                            imageVector = Icons.Filled.CloudDownload,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("自动拉取模型列表（免查文档）")
-                    }
-                }
-
-                Text(
-                    text = "密钥仅使用 Android EncryptedSharedPreferences 加密存于本机，后端绝不落盘。",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = "默认开启隐私脱敏",
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Switch(
-                        checked = uiState.aiDesensitized,
-                        onCheckedChange = { viewModel.toggleDesensitized() }
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Button(
-                        onClick = viewModel::saveAiConfig,
-                        enabled = !uiState.isTestingAi && !uiState.isFetchingModels,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("保存配置")
-                    }
-                    OutlinedButton(
-                        onClick = viewModel::testAiConnection,
-                        enabled = !uiState.isTestingAi && !uiState.isFetchingModels,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        if (uiState.isTestingAi) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                strokeWidth = 2.dp
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                        }
-                        Text(if (uiState.isTestingAi) "测试中…" else "测试连接")
-                    }
-                }
-
-                uiState.aiTestMessage?.let { message ->
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = MaterialTheme.shapes.medium,
-                        color = if (uiState.aiTestIsError) {
-                            MaterialTheme.colorScheme.errorContainer
-                        } else {
-                            MaterialTheme.colorScheme.primaryContainer
-                        },
-                        contentColor = if (uiState.aiTestIsError) {
-                            MaterialTheme.colorScheme.onErrorContainer
-                        } else {
-                            MaterialTheme.colorScheme.onPrimaryContainer
-                        }
-                    ) {
-                        Text(
-                            text = message,
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ModelPickerDialog(
+private fun ModelPickerSheet(
     models: List<String>,
     currentModel: String,
     onSelect: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val colors = LedgerTheme.colors
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var query by remember { mutableStateOf("") }
     val filtered = remember(models, query) {
-        val keyword = query.trim().lowercase()
-        if (keyword.isEmpty()) models else models.filter { it.lowercase().contains(keyword) }
+        val kw = query.trim().lowercase()
+        if (kw.isEmpty()) models else models.filter { it.lowercase().contains(kw) }
     }
 
-    AlertDialog(
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
-        title = { Text("选择模型（共 ${models.size} 个）") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    label = { Text("搜索模型 ID") },
-                    placeholder = { Text("例如：deepseek / qwen / glm") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                if (filtered.isEmpty()) {
+        sheetState = sheetState,
+        containerColor = colors.sheet,
+        shape = LedgerShapes.sheetTop,
+        scrimColor = colors.scrim,
+        tonalElevation = 0.dp
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .imePadding()
+                .navigationBarsPadding()
+                .padding(horizontal = LedgerSpacing.s20)
+                .padding(bottom = LedgerSpacing.s24),
+            verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s12)
+        ) {
+            LedgerSheetPickerHeader(title = "选择模型（${models.size}）", onClose = onDismiss)
+            LedgerTextField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = "搜索模型 ID（如 deepseek / qwen / glm）",
+                leadingIcon = Icons.Rounded.Search
+            )
+
+            if (filtered.isEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Text(
-                        text = "没有匹配的模型，试试换个关键词。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        text = "没有匹配的模型",
+                        style = LedgerTheme.typography.bodySmall,
+                        color = colors.textSecondary
                     )
-                } else {
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 300.dp)
-                    ) {
-                        items(filtered, key = { it }) { modelId ->
-                            val isSelected = modelId == currentModel
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { onSelect(modelId) }
-                                    .padding(vertical = 10.dp, horizontal = 4.dp)
-                            ) {
-                                Text(
-                                    text = if (isSelected) "✓ $modelId" else modelId,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (isSelected) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurface
-                                    }
-                                )
-                            }
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    if (query.trim().isNotEmpty()) {
+                        TextButton(onClick = { onSelect(query.trim()) }) {
+                            Text(
+                                text = "直接使用「${query.trim()}」",
+                                style = LedgerTheme.typography.label,
+                                color = colors.brand
+                            )
                         }
                     }
                 }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("关闭")
-            }
-        }
-    )
-}
-
-// ---------------- 3. 预算与记账实用偏好 ----------------
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun BudgetAndBookkeepingCard(
-    uiState: SettingsUiState,
-    viewModel: SettingsViewModel,
-    onEditBudget: () -> Unit
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text(
-                text = "预算与记账偏好",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(text = "本月消费总预算", style = MaterialTheme.typography.bodyMedium)
-                    Text(
-                        text = uiState.currentMonthBudgetCents?.let {
-                            if (uiState.hideAmounts) "当前已设：¥****" else "当前已设：${MoneyFormat.formatCents(it)}"
-                        } ?: "尚未设置（建议设定以开启超支提醒）",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                OutlinedButton(onClick = onEditBudget) {
-                    Text(if (uiState.currentMonthBudgetCents != null) "修改" else "去设置")
-                }
-            }
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = "预算提前预警阈值",
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                Text(
-                    text = "本月消费达到该比例时，洞察页将提前给出黄色预警提示。",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(70, 80, 90).forEach { percent ->
-                        FilterChip(
-                            selected = uiState.budgetWarningPercent == percent,
-                            onClick = { viewModel.selectBudgetWarningPercent(percent) },
-                            label = { Text("$percent%") }
-                        )
-                    }
-                }
-            }
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(text = "OCR 默认识别模式", style = MaterialTheme.typography.bodyMedium)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(
-                        "auto" to "智能自动",
-                        "receipt" to "纸质小票",
-                        "takeout" to "外卖截图"
-                    ).forEach { (value, label) ->
-                        FilterChip(
-                            selected = uiState.defaultOcrMode == value,
-                            onClick = { viewModel.selectDefaultOcrMode(value) },
-                            label = { Text(label) }
-                        )
-                    }
-                }
-            }
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(text = "记一笔默认支出分类", style = MaterialTheme.typography.bodyMedium)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(
-                        "餐饮" to "餐饮",
-                        "饮品零食" to "饮品零食",
-                        "日用" to "日用",
-                        "交通" to "交通",
-                        "" to "每次手选"
-                    ).forEach { (value, label) ->
-                        FilterChip(
-                            selected = uiState.defaultExpenseCategory == value,
-                            onClick = { viewModel.selectDefaultExpenseCategory(value) },
-                            label = { Text(label) }
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-// ---------------- 4. 外观与隐私设置 ----------------
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun AppearanceAndPrivacyCard(
-    uiState: SettingsUiState,
-    viewModel: SettingsViewModel,
-    onClearCache: () -> Unit
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text(
-                text = "外观与隐私",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold
-            )
-
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(text = "主题模式", style = MaterialTheme.typography.bodyMedium)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(
-                        "system" to "跟随系统",
-                        "light" to "浅色模式",
-                        "dark" to "深色模式"
-                    ).forEach { (mode, label) ->
-                        FilterChip(
-                            selected = uiState.themeMode == mode,
-                            onClick = { viewModel.selectThemeMode(mode) },
-                            label = { Text(label) }
-                        )
-                    }
-                }
-            }
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(text = "金额隐私遮挡", style = MaterialTheme.typography.bodyMedium)
-                    Text(
-                        text = "开启后洞察页与账单金额显示为 ¥****，在教室/宿舍更安心",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Switch(
-                    checked = uiState.hideAmounts,
-                    onCheckedChange = { viewModel.toggleHideAmounts() }
-                )
-            }
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(text = "清理本地 OCR 图片缓存", style = MaterialTheme.typography.bodyMedium)
-                    Text(
-                        text = "当前占用：${uiState.cacheSizeText}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                OutlinedButton(
-                    onClick = onClearCache,
-                    enabled = !uiState.isClearingCache
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 380.dp)
                 ) {
-                    Text(if (uiState.isClearingCache) "清理中…" else "一键清理")
+                    items(filtered, key = { it }) { modelId ->
+                        val isSel = modelId == currentModel
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(52.dp)
+                                .clickable { onSelect(modelId) }
+                                .padding(horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = modelId,
+                                style = LedgerTheme.typography.body.copy(
+                                    fontWeight = if (isSel) FontWeight.SemiBold else FontWeight.Normal
+                                ),
+                                color = if (isSel) colors.brand else colors.textPrimary,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (isSel) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = "已选中",
+                                    tint = colors.brand,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                        LedgerHairlineDivider()
+                    }
                 }
             }
         }
     }
 }
 
-// ---------------- 5. 演示数据 ----------------
-
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DemoDataCard(
-    uiState: SettingsUiState,
-    onLoadDemo: () -> Unit,
-    onRequestClear: () -> Unit
+private fun SingleChoiceSheet(
+    title: String,
+    options: List<Pair<String, String>>,
+    selected: String,
+    onSelect: (String) -> Unit,
+    onDismiss: () -> Unit
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+    val colors = LedgerTheme.colors
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = colors.sheet,
+        shape = LedgerShapes.sheetTop,
+        scrimColor = colors.scrim,
+        tonalElevation = 0.dp
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = LedgerSpacing.s20)
+                .padding(bottom = LedgerSpacing.s24),
+            verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s12)
         ) {
-            Text(
-                text = "演示数据管理",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold
-            )
-            Text(
-                text = "载入一套模拟大学生账单、预算与分账数据，快速体验洞察与分账功能。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Button(
-                    onClick = onLoadDemo,
-                    enabled = !uiState.isWorkingDemo,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("一键载入模拟数据")
-                }
-                OutlinedButton(
-                    onClick = onRequestClear,
-                    enabled = !uiState.isWorkingDemo,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("清空演示数据")
-                }
-            }
-
-            if (uiState.isWorkingDemo) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "正在处理演示数据…",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+            LedgerSheetPickerHeader(title = title, onClose = onDismiss)
+            LedgerCardList {
+                options.forEachIndexed { idx, (value, label) ->
+                    val isSel = value == selected
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(54.dp)
+                            .clickable { onSelect(value) }
+                            .padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = label,
+                            style = LedgerTheme.typography.body.copy(
+                                fontWeight = if (isSel) FontWeight.SemiBold else FontWeight.Normal
+                            ),
+                            color = if (isSel) colors.brand else colors.textPrimary,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (isSel) {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = "已选中",
+                                tint = colors.brand,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                    if (idx < options.lastIndex) {
+                        LedgerHairlineDivider(startIndent = 16.dp)
+                    }
                 }
             }
         }
     }
 }
 
-// ---------------- 6. 账号与关于 ----------------
-
-@Composable
-private fun AccountCard(username: String, onLogout: () -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "当前账号",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = username.ifBlank { "未登录" },
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-                Text(
-                    text = "轻账校园 v${BuildConfig.VERSION_NAME}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            Button(
-                onClick = onLogout,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(50.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.error,
-                    contentColor = MaterialTheme.colorScheme.onError
-                )
-            ) {
-                Text(text = "退出登录", fontWeight = FontWeight.SemiBold)
-            }
-        }
-    }
+private fun ocrModeDisplay(mode: String): String = when (mode) {
+    "receipt" -> "纸质小票"
+    "takeout" -> "外卖截图"
+    else -> "智能自动"
 }

@@ -43,7 +43,8 @@ class AiAnalyzeRequest(BaseModel):
     """月度 AI 分析请求。"""
 
     year_month: str | None = Field(default=None, pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
-    persona: Literal["gentle", "rational", "roast"] = "rational"
+    persona: Literal["gentle", "rational", "roast", "custom"] = "rational"
+    custom_persona_prompt: str | None = Field(default=None, max_length=500)
     desensitized: bool = True
     use_offline_fallback: bool = False
     base_url: str | None = Field(default=None, max_length=512)

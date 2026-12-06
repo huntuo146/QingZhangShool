@@ -1,35 +1,41 @@
 package com.campusledger.app.ui.splits
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -40,18 +46,42 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.campusledger.app.core.MoneyFormat
+import com.campusledger.app.core.AmountFormatter
+import com.campusledger.app.ui.components.BannerTone
+import com.campusledger.app.ui.components.FilterPill
+import com.campusledger.app.ui.components.FormattedAmountText
+import com.campusledger.app.ui.components.LedgerBanner
+import com.campusledger.app.ui.components.LedgerCardContent
+import com.campusledger.app.ui.components.LedgerCardList
+import com.campusledger.app.ui.components.LedgerHairlineDivider
+import com.campusledger.app.ui.components.LedgerPrimaryButton
+import com.campusledger.app.ui.components.LedgerSubTopBar
+import com.campusledger.app.ui.components.LedgerTextField
+import com.campusledger.app.ui.components.MemberAvatar
+import com.campusledger.app.ui.components.SegmentedControl
+import com.campusledger.app.ui.theme.LedgerShapes
+import com.campusledger.app.ui.theme.LedgerSpacing
+import com.campusledger.app.ui.theme.LedgerTheme
 import kotlin.math.abs
 
 /**
- * OCR 微调 / 手写分账核对页。
- *
- * 底部"保存分账单"按钮由实时试算守卫：`extraFeeError != null` 或校验 `Invalid` 时禁用。
+ * 2.0 OCR 分账微调 / 手写分账核对页（Spec 4.5）：
+ * - 清爽二级顶栏（canvas 底，无色块）
+ * - 模式 Segmented（切换触发确认后重识别）
+ * - 差额 Warning / Success Banner
+ * - 逐项商品行（可编辑名称 + 紧凑金额输入块 + 圆形参与人头像开关，无人参与时左侧 3dp 警示条）
+ * - 附加费与优惠
+ * - 吸底实时每人分摊试算面板（核对场景明确不受全局隐私遮挡影响）
  */
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun OcrReviewScreen(
     draft: OcrReviewDraft,
@@ -73,6 +103,11 @@ fun OcrReviewScreen(
     onSubmit: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val colors = LedgerTheme.colors
+    val scrollState = rememberScrollState()
+    var pendingRescanMode by remember { mutableStateOf<String?>(null) }
+    var rawLinesExpanded by remember { mutableStateOf(false) }
+
     val validation = remember(draft, groupMembers) {
         SplitFormValidator.validate(
             title = draft.title,
@@ -84,481 +119,541 @@ fun OcrReviewScreen(
     }
     val invalid = validation as? SplitValidationResult.Invalid
     val valid = validation as? SplitValidationResult.Valid
-    val canSubmit = draft.extraFeeError == null && valid != null && !isSubmitting
+    val canSubmit = draft.extraFeeError == null && valid != null && !isSubmitting && !isRunningOcr
+    val unassignedCount = draft.items.count { it.participants.isEmpty() }
 
-    var rawLinesExpanded by remember { mutableStateOf(false) }
-
-    Column(modifier = modifier.fillMaxSize()) {
-        // ---------------- 顶部工具栏 ----------------
-        Surface(color = MaterialTheme.colorScheme.primary) {
-            Row(
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        containerColor = colors.canvas,
+        contentWindowInsets = WindowInsets(0),
+        topBar = {
+            LedgerSubTopBar(
+                title = "核对小票",
+                onNavigateBack = onClose,
+                showBottomHairline = scrollState.value > 0,
+                actions = {
+                    if (draft.sourceImageUri != null) {
+                        TextButton(
+                            onClick = { pendingRescanMode = draft.mode },
+                            enabled = !isRunningOcr
+                        ) {
+                            Text("重新识别", style = LedgerTheme.typography.chip, color = colors.brand)
+                        }
+                    }
+                }
+            )
+        },
+        bottomBar = {
+            // 吸底实时试算面板（Spec 4.5）
+            Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 4.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .then(
+                        if (!colors.isDark) {
+                            Modifier.shadow(8.dp, clip = false)
+                        } else {
+                            Modifier
+                        }
+                    ),
+                color = colors.sheet,
+                shadowElevation = 0.dp,
+                tonalElevation = 0.dp
             ) {
-                IconButton(onClick = onClose) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "返回",
-                        tint = MaterialTheme.colorScheme.onPrimary
-                    )
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "核对分账明细",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onPrimary
-                    )
-                    Text(
-                        text = "识别来源：${modeLabel(draft.detectedMode)}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.8f)
-                    )
-                }
-                if (isRunningOcr) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.onPrimary
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .imePadding()
+                ) {
+                    LedgerHairlineDivider()
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = LedgerSpacing.s20, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "每人分摊",
+                                style = LedgerTheme.typography.cardTitle,
+                                color = colors.textPrimary,
+                                modifier = Modifier.weight(1f)
+                            )
+                            val totalCents = valid?.totalCents ?: 0
+                            Text(
+                                text = "合计 ${AmountFormatter.formatAbsolute(totalCents)}",
+                                style = LedgerTheme.typography.caption.copy(fontWeight = FontWeight.SemiBold),
+                                color = colors.textSecondary
+                            )
+                        }
+
+                        if (valid != null && valid.perPersonCents.isNotEmpty()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                groupMembers.forEach { member ->
+                                    val cents = valid.perPersonCents[member] ?: 0
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        MemberAvatar(name = member, size = 24.dp)
+                                        FormattedAmountText(
+                                            cents = cents,
+                                            style = LedgerTheme.typography.listAmount,
+                                            color = colors.textPrimary,
+                                            withSymbol = false,
+                                            ignorePrivacy = true
+                                        )
+                                    }
+                                }
+                            }
+                        } else {
+                            val hint = draft.extraFeeError
+                                ?: if (unassignedCount > 0) "$unassignedCount 项商品未选择参与人" else invalid?.message
+                                ?: "请完善商品金额与参与人"
+                            Text(
+                                text = hint,
+                                style = LedgerTheme.typography.caption,
+                                color = colors.warning
+                            )
+                        }
+
+                        val diffAbs = draft.diffCents?.let { abs(it) } ?: 0
+                        val submitLabel = if (diffAbs > 0) {
+                            "仍然确认（差 ${AmountFormatter.formatAbsolute(diffAbs)}）"
+                        } else {
+                            "确认分账"
+                        }
+
+                        LedgerPrimaryButton(
+                            text = submitLabel,
+                            onClick = onSubmit,
+                            enabled = canSubmit,
+                            loading = isSubmitting,
+                            height = 52.dp,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                 }
             }
         }
-
-        // ---------------- 滚动主体 ----------------
-        Column(
+    ) { innerPadding ->
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .imePadding()
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .padding(innerPadding)
         ) {
-            // 1. 模式切换（仅图片来源）
-            if (draft.sourceImageUri != null) {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surface
-                    ),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = "识别模式（切换后将重新识别图片）",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            ModeChip("自动", OCR_MODE_AUTO, draft.mode, isRunningOcr, onRescanWithMode)
-                            ModeChip("纸质小票", OCR_MODE_RECEIPT, draft.mode, isRunningOcr, onRescanWithMode)
-                            ModeChip("外卖截图", OCR_MODE_TAKEOUT, draft.mode, isRunningOcr, onRescanWithMode)
-                        }
-                        if (isRunningOcr) {
-                            Text(
-                                text = "正在重新识别…",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                        }
-                    }
-                }
-            }
-
-            // 2. diff 预警
-            draft.diffCents?.takeIf { it != 0 }?.let { diff ->
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.medium,
-                    color = MaterialTheme.colorScheme.errorContainer,
-                    contentColor = MaterialTheme.colorScheme.onErrorContainer
-                ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Text(
-                            text = "OCR 明细汇总与实付总额相差 ${MoneyFormat.formatCents(abs(diff))}",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = "请核对商品、配送费或满减金额后再保存。",
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    }
-                }
-            }
-
-            // 3. 基本信息
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(scrollState)
+                    .padding(horizontal = LedgerSpacing.s20, vertical = LedgerSpacing.s12),
+                verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s16)
             ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    OutlinedTextField(
-                        value = draft.title,
-                        onValueChange = onTitleChange,
-                        label = { Text("分账标题") },
-                        singleLine = true,
-                        enabled = !isSubmitting,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Text(
-                        text = "垫付人",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        groupMembers.forEach { member ->
-                            FilterChip(
-                                selected = draft.payerName == member,
-                                onClick = { onPayerChange(member) },
-                                label = { Text(member) },
-                                enabled = !isSubmitting
-                            )
-                        }
-                    }
-                }
-            }
-
-            // 4. 商品明细
-            Text(
-                text = "商品明细（${draft.items.size} 行）",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold
-            )
-
-            draft.items.forEachIndexed { index, item ->
-                ItemEditorCard(
-                    index = index,
-                    item = item,
-                    groupMembers = groupMembers,
-                    errorMessage = if (invalid != null && invalid.itemIndex == index) {
-                        invalid.message
-                    } else {
-                        null
-                    },
-                    enabled = !isSubmitting,
-                    onRemove = { onRemoveItem(item.localId) },
-                    onNameChange = { onItemNameChange(item.localId, it) },
-                    onPriceChange = { onItemPriceChange(item.localId, it) },
-                    onToggleParticipant = { member -> onToggleItemParticipant(item.localId, member) },
-                    onSelectAll = { onSelectAllParticipants(item.localId) }
-                )
-            }
-
-            OutlinedButton(
-                onClick = onAddItem,
-                enabled = !isSubmitting,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("+ 添加商品")
-            }
-
-            // 5. 附加费与优惠
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
-            ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(
-                        text = "附加费与优惠",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    OutlinedTextField(
-                        value = draft.feeYuan,
-                        onValueChange = onFeeYuanChange,
-                        label = { Text("配送 / 打包等附加费（元）") },
-                        singleLine = true,
-                        enabled = !isSubmitting,
-                        isError = draft.extraFeeError != null,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = draft.discountYuan,
-                        onValueChange = onDiscountYuanChange,
-                        label = { Text("满减 / 红包优惠（元）") },
-                        singleLine = true,
-                        enabled = !isSubmitting,
-                        isError = draft.extraFeeError != null,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    draft.extraFeeError?.let { message ->
-                        Text(
-                            text = message,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                    }
-                    Text(
-                        text = extraFeeSummary(draft.computedExtraFeeCents),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            // 6. 实时试算
-            when {
-                draft.extraFeeError != null -> GuardCard(
-                    title = "请先修正附加费 / 优惠金额",
-                    detail = draft.extraFeeError.orEmpty()
-                )
-
-                invalid != null -> GuardCard(
-                    title = "还差一点就能保存",
-                    detail = invalid.message
-                )
-
-                valid != null -> ResultCard(valid)
-
-                else -> Unit
-            }
-
-            // 7. OCR 原始识别行
-            if (draft.rawLines.isNotEmpty()) {
-                TextButton(onClick = { rawLinesExpanded = !rawLinesExpanded }) {
-                    Text(
-                        if (rawLinesExpanded) {
-                            "收起 OCR 原始识别行"
-                        } else {
-                            "查看 OCR 原始识别行（${draft.rawLines.size} 行）"
-                        }
-                    )
-                }
-                if (rawLinesExpanded) {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant
+                if (draft.sourceImageUri != null) {
+                    SegmentedControl(
+                        options = listOf(
+                            OCR_MODE_AUTO to "智能识别",
+                            OCR_MODE_RECEIPT to "纸质小票",
+                            OCR_MODE_TAKEOUT to "外卖截图"
                         ),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            draft.rawLines.forEach { line ->
-                                Text(
-                                    text = line,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                        selected = draft.mode,
+                        onSelect = { targetMode ->
+                            if (targetMode != draft.mode) {
+                                pendingRescanMode = targetMode
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                // 差额提示 Banner
+                val diff = draft.diffCents
+                if (diff != null && abs(diff) > 0) {
+                    val relation = if (diff > 0) "多" else "少"
+                    LedgerBanner(
+                        title = "识别合计比小票总额$relation ${AmountFormatter.formatAbsolute(abs(diff))}",
+                        subtitle = "请核对是否漏了商品、配送费或满减优惠",
+                        tone = BannerTone.Warning
+                    )
+                } else if (diff == 0 && draft.detectedTotalCents != null) {
+                    LedgerBanner(
+                        title = "金额已对齐（小票总额 ${AmountFormatter.formatAbsolute(draft.detectedTotalCents)}）",
+                        tone = BannerTone.Success
+                    )
+                }
+
+                // 基础信息（标题 + 付款人）
+                LedgerCardContent {
+                    Column(verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s12)) {
+                        LedgerTextField(
+                            value = draft.title,
+                            onValueChange = onTitleChange,
+                            label = "分账标题",
+                            placeholder = "例如：周五晚饭外卖"
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = "付款人",
+                                style = LedgerTheme.typography.groupHeader,
+                                color = colors.textSecondary
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                groupMembers.forEach { member ->
+                                    FilterPill(
+                                        label = member,
+                                        selected = draft.payerName == member,
+                                        onClick = { onPayerChange(member) }
+                                    )
+                                }
                             }
                         }
                     }
                 }
-            }
 
-            // 8. 提交
-            Button(
-                onClick = onSubmit,
-                enabled = canSubmit,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp)
-            ) {
-                if (isSubmitting) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.onPrimary
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                }
-                Text(
-                    text = if (isSubmitting) "保存中…" else "保存分账单",
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-
-            Spacer(modifier = Modifier.height(24.dp))
-        }
-    }
-}
-
-// ---------------- 组件 ----------------
-
-@Composable
-private fun ModeChip(
-    label: String,
-    mode: String,
-    currentMode: String,
-    isRunningOcr: Boolean,
-    onRescanWithMode: (mode: String) -> Unit
-) {
-    FilterChip(
-        selected = currentMode == mode,
-        onClick = { onRescanWithMode(mode) },
-        label = { Text(label) },
-        enabled = !isRunningOcr
-    )
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun ItemEditorCard(
-    index: Int,
-    item: EditableSplitItem,
-    groupMembers: List<String>,
-    errorMessage: String?,
-    enabled: Boolean,
-    onRemove: () -> Unit,
-    onNameChange: (String) -> Unit,
-    onPriceChange: (String) -> Unit,
-    onToggleParticipant: (String) -> Unit,
-    onSelectAll: () -> Unit
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
-    ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = "第 ${index + 1} 项",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f)
-                )
-                IconButton(onClick = onRemove, enabled = enabled) {
-                    Icon(
-                        imageVector = Icons.Filled.Delete,
-                        contentDescription = "删除该商品",
-                        tint = MaterialTheme.colorScheme.error
-                    )
-                }
-            }
-
-            OutlinedTextField(
-                value = item.name,
-                onValueChange = onNameChange,
-                label = { Text("商品名称") },
-                singleLine = true,
-                enabled = enabled,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            OutlinedTextField(
-                value = item.priceYuan,
-                onValueChange = onPriceChange,
-                label = { Text("金额（元）") },
-                singleLine = true,
-                enabled = enabled,
-                isError = errorMessage != null,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = "参与室友",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f)
-                )
-                TextButton(onClick = onSelectAll, enabled = enabled) {
-                    Text("全员平摊")
-                }
-            }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                groupMembers.forEach { member ->
-                    FilterChip(
-                        selected = member in item.participants,
-                        onClick = { onToggleParticipant(member) },
-                        label = { Text(member) },
-                        enabled = enabled
-                    )
-                }
-            }
-
-            errorMessage?.let { message ->
-                Text(
-                    text = message,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.error
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun GuardCard(title: String, detail: String) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.errorContainer,
-        contentColor = MaterialTheme.colorScheme.onErrorContainer
-    ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-            Text(text = detail, style = MaterialTheme.typography.bodySmall)
-        }
-    }
-}
-
-@Composable
-private fun ResultCard(valid: SplitValidationResult.Valid) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.primaryContainer,
-        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-    ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Text(
-                text = "实付总计 ${MoneyFormat.formatCents(valid.totalCents)}",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold
-            )
-            valid.previewPerPersonCents.forEach { (member, cents) ->
+                // 商品明细卡片
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = member,
-                        style = MaterialTheme.typography.bodySmall,
+                        text = "商品",
+                        style = LedgerTheme.typography.sectionTitle,
+                        color = colors.textPrimary,
                         modifier = Modifier.weight(1f)
                     )
                     Text(
-                        text = MoneyFormat.formatCents(cents),
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.Medium
+                        text = "${draft.items.size} 项",
+                        style = LedgerTheme.typography.caption,
+                        color = colors.textSecondary
+                    )
+                }
+
+                LedgerCardList {
+                    draft.items.forEachIndexed { idx, item ->
+                        ReviewItemRow(
+                            item = item,
+                            groupMembers = groupMembers,
+                            canDelete = draft.items.size > 1,
+                            onNameChange = { onItemNameChange(item.localId, it) },
+                            onPriceChange = { onItemPriceChange(item.localId, it) },
+                            onToggleParticipant = { onToggleItemParticipant(item.localId, it) },
+                            onSelectAll = { onSelectAllParticipants(item.localId) },
+                            onDelete = { onRemoveItem(item.localId) }
+                        )
+                        LedgerHairlineDivider(startIndent = 16.dp)
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp)
+                            .clickable(onClick = onAddItem)
+                            .padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = null,
+                            tint = colors.brand,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "添加商品",
+                            style = LedgerTheme.typography.label,
+                            color = colors.brand
+                        )
+                    }
+                }
+
+                // 附加费与优惠
+                Text(
+                    text = "附加费与优惠",
+                    style = LedgerTheme.typography.sectionTitle,
+                    color = colors.textPrimary
+                )
+
+                LedgerCardContent {
+                    Column(verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s12)) {
+                        InlinePriceRow(
+                            label = "配送 / 打包费",
+                            value = draft.feeYuan,
+                            placeholder = "0.00",
+                            valueColor = colors.textPrimary,
+                            onValueChange = onFeeYuanChange
+                        )
+                        LedgerHairlineDivider()
+                        InlinePriceRow(
+                            label = "满减 / 红包优惠",
+                            value = draft.discountYuan,
+                            placeholder = "0.00",
+                            valueColor = colors.income,
+                            prefix = AmountFormatter.MINUS,
+                            onValueChange = onDiscountYuanChange
+                        )
+                        draft.extraFeeError?.let { err ->
+                            Text(
+                                text = err,
+                                style = LedgerTheme.typography.caption,
+                                color = colors.danger
+                            )
+                        }
+                    }
+                }
+
+                // 可折叠原始 OCR 文本（调试/复核辅助）
+                if (draft.rawLines.isNotEmpty()) {
+                    LedgerCardList {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { rawLinesExpanded = !rawLinesExpanded }
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "查看识别原文（${draft.rawLines.size} 行）",
+                                style = LedgerTheme.typography.bodySmall,
+                                color = colors.textSecondary,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Icon(
+                                imageVector = if (rawLinesExpanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                                contentDescription = null,
+                                tint = colors.textTertiary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        if (rawLinesExpanded) {
+                            LedgerHairlineDivider()
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                draft.rawLines.forEach { line ->
+                                    Text(
+                                        text = line,
+                                        style = LedgerTheme.typography.caption,
+                                        color = colors.textTertiary
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+            }
+
+            // 重新识别遮罩层
+            if (isRunningOcr) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(colors.canvas.copy(alpha = 0.82f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(24.dp),
+                            strokeWidth = 2.5.dp,
+                            color = colors.brand
+                        )
+                        Text(
+                            text = "正在识别小票…",
+                            style = LedgerTheme.typography.bodySmall,
+                            color = colors.textSecondary
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    pendingRescanMode?.let { mode ->
+        AlertDialog(
+            onDismissRequest = { pendingRescanMode = null },
+            containerColor = colors.sheet,
+            shape = LedgerShapes.dialog,
+            title = { Text("重新识别小票", style = LedgerTheme.typography.barTitle, color = colors.textPrimary) },
+            text = {
+                Text(
+                    text = "重新识别将覆盖你刚才对商品和金额的修改，确定继续？",
+                    style = LedgerTheme.typography.bodySmall,
+                    color = colors.textSecondary
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingRescanMode = null
+                        onRescanWithMode(mode)
+                    }
+                ) {
+                    Text("重新识别", style = LedgerTheme.typography.label, color = colors.brand)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingRescanMode = null }) {
+                    Text("取消", style = LedgerTheme.typography.body, color = colors.textSecondary)
+                }
+            }
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ReviewItemRow(
+    item: EditableSplitItem,
+    groupMembers: List<String>,
+    canDelete: Boolean,
+    onNameChange: (String) -> Unit,
+    onPriceChange: (String) -> Unit,
+    onToggleParticipant: (String) -> Unit,
+    onSelectAll: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val colors = LedgerTheme.colors
+    val hasNoParticipants = item.participants.isEmpty()
+
+    Row(modifier = Modifier.fillMaxWidth()) {
+        // 无人参与时左侧 3dp 黄色警示竖条
+        if (hasNoParticipants) {
+            Box(
+                modifier = Modifier
+                    .width(3.dp)
+                    .height(92.dp)
+                    .background(colors.warningFill)
+            )
+        }
+
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                BasicTextField(
+                    value = item.name,
+                    onValueChange = onNameChange,
+                    singleLine = true,
+                    textStyle = LedgerTheme.typography.listTitle.copy(color = colors.textPrimary),
+                    cursorBrush = SolidColor(colors.brand),
+                    modifier = Modifier.weight(1f),
+                    decorationBox = { inner ->
+                        Box {
+                            if (item.name.isEmpty()) {
+                                Text(
+                                    text = "商品名称",
+                                    style = LedgerTheme.typography.listTitle,
+                                    color = colors.textTertiary
+                                )
+                            }
+                            inner()
+                        }
+                    }
+                )
+
+                // 紧凑金额输入块 84×36dp
+                BasicTextField(
+                    value = item.priceYuan,
+                    onValueChange = { raw ->
+                        onPriceChange(raw.filter { it.isDigit() || it == '.' }.take(9))
+                    },
+                    singleLine = true,
+                    textStyle = LedgerTheme.typography.listAmount.copy(
+                        color = colors.textPrimary,
+                        textAlign = TextAlign.End
+                    ),
+                    cursorBrush = SolidColor(colors.brand),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier
+                        .width(84.dp)
+                        .height(36.dp)
+                        .clip(LedgerShapes.sm)
+                        .background(colors.fieldFill)
+                        .then(
+                            if (hasNoParticipants) {
+                                Modifier.border(1.dp, colors.warning, LedgerShapes.sm)
+                            } else {
+                                Modifier
+                            }
+                        )
+                        .padding(horizontal = 10.dp),
+                    decorationBox = { inner ->
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) {
+                            if (item.priceYuan.isEmpty()) {
+                                Text(
+                                    text = "0.00",
+                                    style = LedgerTheme.typography.listAmount,
+                                    color = colors.textTertiary
+                                )
+                            }
+                            inner()
+                        }
+                    }
+                )
+
+                if (canDelete) {
+                    IconButton(onClick = onDelete, modifier = Modifier.size(28.dp)) {
+                        Icon(
+                            imageVector = Icons.Rounded.Delete,
+                            contentDescription = "删除商品",
+                            tint = colors.textTertiary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                FlowRow(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    groupMembers.forEach { member ->
+                        val selected = member in item.participants
+                        MemberAvatar(
+                            name = member,
+                            size = 32.dp,
+                            selected = selected,
+                            modifier = Modifier.clickable { onToggleParticipant(member) }
+                        )
+                    }
+                }
+                TextButton(
+                    onClick = onSelectAll,
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = if (item.participants.isEmpty()) "全选" else "${item.participants.size}人平分",
+                        style = LedgerTheme.typography.caption,
+                        color = if (hasNoParticipants) colors.warning else colors.textSecondary
                     )
                 }
             }
@@ -566,16 +661,64 @@ private fun ResultCard(valid: SplitValidationResult.Valid) {
     }
 }
 
-private fun modeLabel(mode: String?): String = when (mode) {
-    OCR_MODE_RECEIPT -> "纸质小票"
-    OCR_MODE_TAKEOUT -> "外卖截图"
-    OCR_MODE_AUTO -> "自动"
-    null -> "手动记账"
-    else -> mode
-}
-
-private fun extraFeeSummary(extraFeeCents: Int): String = when {
-    extraFeeCents > 0 -> "净附加费 +${MoneyFormat.formatCents(extraFeeCents)}"
-    extraFeeCents < 0 -> "净优惠 ${MoneyFormat.formatCents(extraFeeCents)}"
-    else -> "无附加费与优惠"
+@Composable
+private fun InlinePriceRow(
+    label: String,
+    value: String,
+    placeholder: String,
+    valueColor: Color,
+    prefix: String = "",
+    onValueChange: (String) -> Unit
+) {
+    val colors = LedgerTheme.colors
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = LedgerTheme.typography.body,
+            color = colors.textPrimary,
+            modifier = Modifier.weight(1f)
+        )
+        if (prefix.isNotEmpty() && value.isNotBlank()) {
+            Text(
+                text = prefix,
+                style = LedgerTheme.typography.listAmount,
+                color = valueColor,
+                modifier = Modifier.padding(end = 2.dp)
+            )
+        }
+        BasicTextField(
+            value = value,
+            onValueChange = { raw ->
+                onValueChange(raw.filter { it.isDigit() || it == '.' }.take(9))
+            },
+            singleLine = true,
+            textStyle = LedgerTheme.typography.listAmount.copy(
+                color = valueColor,
+                textAlign = TextAlign.End
+            ),
+            cursorBrush = SolidColor(colors.brand),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            modifier = Modifier
+                .width(96.dp)
+                .height(36.dp)
+                .clip(LedgerShapes.sm)
+                .background(colors.fieldFill)
+                .padding(horizontal = 10.dp),
+            decorationBox = { inner ->
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) {
+                    if (value.isEmpty()) {
+                        Text(
+                            text = placeholder,
+                            style = LedgerTheme.typography.listAmount,
+                            color = colors.textTertiary
+                        )
+                    }
+                    inner()
+                }
+            }
+        )
+    }
 }

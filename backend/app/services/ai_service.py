@@ -338,11 +338,19 @@ def build_ai_messages(
     context: dict[str, Any],
     persona: str,
     source_type: str,
+    custom_persona_prompt: str | None = None,
 ) -> list[dict[str, str]]:
     """构造带固定三段式标题与严格数字约束的 Prompt。"""
-    persona_instruction = _PERSONA_INSTRUCTIONS.get(
-        persona, _PERSONA_INSTRUCTIONS["rational"]
-    )
+    clean_custom = (custom_persona_prompt or "").strip()[:500]
+    if persona == "custom" and clean_custom:
+        persona_instruction = (
+            f"请严格按用户自定义的分析人设与口吻回复：{clean_custom}。"
+            "注意无论采用何种语气，都必须保持客观诚实、不得编造账单数字。"
+        )
+    else:
+        persona_instruction = _PERSONA_INSTRUCTIONS.get(
+            persona, _PERSONA_INSTRUCTIONS["rational"]
+        )
     headings = "\n".join(_REQUIRED_HEADINGS)
     system = (
         "你是「轻账校园」的 AI 消费顾问，面向大学生提供账单洞察。\n"
@@ -374,6 +382,7 @@ def build_offline_fallback_report(
     summary: dict[str, Any],
     persona: str,
     source_type: str = "monthly_db",
+    custom_persona_prompt: str | None = None,
 ) -> str:
     """基于精确统计生成三段式离线简报，无需任何 API Key。"""
     stats = _as_dict(summary.get("summary_stats")) or summary
@@ -398,11 +407,15 @@ def build_offline_fallback_report(
     total_rows = stats.get("total_rows")
     date_range = summary.get("date_range") or stats.get("date_range")
 
-    persona_intro = {
-        "gentle": "别着急，账单只是提醒，不是批评。",
-        "rational": "以下判断只基于账单中的精确统计。",
-        "roast": "钱包已经把答案写脸上了，咱们逐条看。",
-    }.get(persona, "以下判断只基于账单中的精确统计。")
+    clean_custom = (custom_persona_prompt or "").strip()[:80]
+    if persona == "custom" and clean_custom:
+        persona_intro = f"已记录你的自定义分析偏好（{clean_custom}），当前为离线规则简报，以下基于精确统计输出。"
+    else:
+        persona_intro = {
+            "gentle": "别着急，账单只是提醒，不是批评。",
+            "rational": "以下判断只基于账单中的精确统计。",
+            "roast": "钱包已经把答案写脸上了，咱们逐条看。",
+        }.get(persona, "以下判断只基于账单中的精确统计。")
 
     top_category = ""
     top_amount = 0

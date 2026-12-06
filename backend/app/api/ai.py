@@ -261,10 +261,13 @@ async def analyze_month(
     )
 
     api_key = (payload.api_key or "").strip()
+    custom_prompt = _sanitize_secret(
+        (payload.custom_persona_prompt or "").strip()[:500], api_key
+    )
     if payload.use_offline_fallback:
         model_name = "offline-rule-engine"
         report_markdown = build_offline_fallback_report(
-            context, payload.persona, "monthly_db"
+            context, payload.persona, "monthly_db", custom_prompt
         )
         report_markdown = _sanitize_secret(report_markdown, api_key)
     else:
@@ -289,7 +292,7 @@ async def analyze_month(
             )
 
         messages = build_ai_messages(
-            context, payload.persona, "monthly_db"
+            context, payload.persona, "monthly_db", custom_prompt
         )
         try:
             content, _ = await chat_completion(
@@ -354,7 +357,8 @@ async def preview_desensitized_file(
 @router.post("/analyze-file", response_model=AIReportOut)
 async def analyze_exported_file(
     file: UploadFile = File(...),
-    persona: Literal["gentle", "rational", "roast"] = Form(default="rational"),
+    persona: Literal["gentle", "rational", "roast", "custom"] = Form(default="rational"),
+    custom_persona_prompt: str | None = Form(default=None),
     use_offline_fallback: bool = Form(default=False),
     base_url: str | None = Form(default=None),
     api_key: str | None = Form(default=None),
@@ -391,13 +395,16 @@ async def analyze_exported_file(
     }
 
     key = (api_key or "").strip()
+    custom_prompt = _sanitize_secret(
+        (custom_persona_prompt or "").strip()[:500], key
+    )
     if use_offline_fallback:
         model_name_value = "offline-rule-engine"
         report_summary = dict(bundle.summary_stats)
         report_summary["date_range"] = bundle.date_range
         report_summary["total_rows"] = bundle.total_rows
         report_markdown = build_offline_fallback_report(
-            report_summary, persona, "exported_file"
+            report_summary, persona, "exported_file", custom_prompt
         )
         report_markdown = _sanitize_secret(report_markdown, key)
     else:
@@ -422,7 +429,7 @@ async def analyze_exported_file(
             )
 
         messages = build_ai_messages(
-            context, persona, "exported_file"
+            context, persona, "exported_file", custom_prompt
         )
         try:
             content_text, _ = await chat_completion(

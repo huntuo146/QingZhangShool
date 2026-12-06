@@ -25,6 +25,7 @@ data class PendingBillFile(
 data class AiUiState(
     val selectedMonth: YearMonth = YearMonth.now(),
     val persona: String = AiPresets.PERSONA_RATIONAL,
+    val customPersonaPrompt: String = "",
     val hasApiKey: Boolean = false,
     val desensitized: Boolean = true,
     val currentModelLabel: String = "",
@@ -72,6 +73,7 @@ class AiViewModel(
                 desensitized = prefs.aiDesensitized,
                 persona = prefs.aiPersona.takeIf { id -> AiPresets.personas.any { it.id == id } }
                     ?: state.persona,
+                customPersonaPrompt = prefs.aiCustomPersonaPrompt,
                 currentModelLabel = prefs.aiModelName.ifBlank { "未配置模型" },
                 missingKeyBannerMessage = if (keyConfigured) null else state.missingKeyBannerMessage
             )
@@ -88,10 +90,20 @@ class AiViewModel(
         _uiState.update { it.copy(selectedMonth = it.selectedMonth.plusMonths(1)) }
     }
 
+    fun selectMonth(month: YearMonth) {
+        _uiState.update { it.copy(selectedMonth = month) }
+    }
+
     fun selectPersona(persona: String) {
         val id = AiPresets.personas.firstOrNull { it.id == persona }?.id ?: AiPresets.PERSONA_RATIONAL
         prefs.aiPersona = id
         _uiState.update { it.copy(persona = id, missingKeyBannerMessage = null) }
+    }
+
+    fun updateCustomPersonaPrompt(prompt: String) {
+        val clipped = prompt.take(500)
+        prefs.aiCustomPersonaPrompt = clipped
+        _uiState.update { it.copy(customPersonaPrompt = clipped) }
     }
 
     // ---------------- 历史报告 ----------------
@@ -256,10 +268,16 @@ class AiViewModel(
                     )
                 }
                 viewModelScope.launch {
+                    val customPrompt = if (state.persona == AiPresets.PERSONA_CUSTOM) {
+                        state.customPersonaPrompt.trim().takeIf { it.isNotEmpty() }
+                    } else {
+                        null
+                    }
                     aiRepository.analyzeBillFile(
                         fileName = pending.fileName,
                         bytes = pending.bytes,
                         persona = state.persona,
+                        customPersonaPrompt = customPrompt,
                         useOfflineFallback = config.useOfflineFallback,
                         baseUrl = config.baseUrl,
                         apiKey = config.apiKey,

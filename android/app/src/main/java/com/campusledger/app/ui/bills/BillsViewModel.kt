@@ -118,6 +118,12 @@ class BillsViewModel(
         refresh()
     }
 
+    fun selectMonth(month: YearMonth) {
+        if (_uiState.value.selectedMonth == month) return
+        _uiState.update { it.copy(selectedMonth = month) }
+        refresh()
+    }
+
     /** 切换收支方向时清空分类筛选 */
     fun selectDirection(direction: String?) {
         _uiState.update {

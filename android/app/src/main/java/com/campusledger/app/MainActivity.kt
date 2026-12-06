@@ -1,17 +1,21 @@
 package com.campusledger.app
 
+import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.campusledger.app.ui.navigation.AppNavHost
 import com.campusledger.app.ui.theme.CampusLedgerTheme
 
 /**
- * 唯一 Activity：挂载 [AppNavHost]，支持跟随系统 / 浅色 / 深色实时主题切换。
+ * 唯一 Activity：挂载 [AppNavHost]，支持跟随系统 / 浅色 / 深色实时主题切换、
+ * 动态系统栏图标明暗适配与全局金额隐私遮挡透传。
  */
 class MainActivity : ComponentActivity() {
 
@@ -21,9 +25,11 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         appContainer = (application as CampusLedgerApp).container
 
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT)
+        )
         setContent {
-            // 订阅本地偏好版本号，设置页切换主题时无需重启立即生效
             val prefsVersion by appContainer.prefs.preferencesVersion.collectAsStateWithLifecycle()
             val systemDark = isSystemInDarkTheme()
             val darkTheme = when (prefsVersion.let { appContainer.prefs.themeMode }) {
@@ -31,7 +37,18 @@ class MainActivity : ComponentActivity() {
                 "light" -> false
                 else -> systemDark
             }
-            CampusLedgerTheme(darkTheme = darkTheme) {
+            val hideAmounts = prefsVersion.let { appContainer.prefs.hideAmounts }
+
+            LaunchedEffect(darkTheme) {
+                val style = if (darkTheme) {
+                    SystemBarStyle.dark(Color.TRANSPARENT)
+                } else {
+                    SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+                }
+                enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+            }
+
+            CampusLedgerTheme(darkTheme = darkTheme, privacyMode = hideAmounts) {
                 AppNavHost(container = appContainer)
             }
         }

@@ -70,6 +70,7 @@ class AiRepository(
         fileName: String,
         bytes: ByteArray,
         persona: String,
+        customPersonaPrompt: String? = null,
         useOfflineFallback: Boolean,
         baseUrl: String? = null,
         apiKey: String? = null,
@@ -85,11 +86,13 @@ class AiRepository(
         val effectiveBaseUrl = if (useOfflineFallback) null else baseUrl
         val effectiveApiKey = if (useOfflineFallback) null else apiKey
         val effectiveModelName = if (useOfflineFallback) null else modelName
+        val effectiveCustomPrompt = customPersonaPrompt?.trim()?.takeIf { it.isNotEmpty() }
 
         return safeCall {
             api.analyzeBillFile(
                 file = buildFilePart(validName, bytes),
                 persona = persona.toRequestBody(TEXT_PLAIN),
+                customPersonaPrompt = effectiveCustomPrompt?.toRequestBody(TEXT_PLAIN),
                 useOfflineFallback = useOfflineFallback.toString().toRequestBody(TEXT_PLAIN),
                 baseUrl = effectiveBaseUrl?.takeIf { it.isNotBlank() }?.toRequestBody(TEXT_PLAIN),
                 apiKey = effectiveApiKey?.takeIf { it.isNotBlank() }?.toRequestBody(TEXT_PLAIN),

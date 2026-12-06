@@ -1,41 +1,58 @@
 package com.campusledger.app.ui.splits
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.PhotoCamera
+import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -44,40 +61,74 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.campusledger.app.core.ImageCompressor
-import com.campusledger.app.core.MoneyFormat
+import com.campusledger.app.core.AmountFormatter
+import com.campusledger.app.data.remote.dto.GroupSettlementOut
 import com.campusledger.app.data.remote.dto.SplitBillOut
+import com.campusledger.app.data.remote.dto.SplitGroupOut
+import com.campusledger.app.data.remote.dto.SplitSettlementOut
+import com.campusledger.app.data.remote.dto.TransferItemOut
+import com.campusledger.app.ui.components.BannerTone
+import com.campusledger.app.ui.components.CategoryIcon
+import com.campusledger.app.ui.components.FormattedAmountText
+import com.campusledger.app.ui.components.LedgerBadge
+import com.campusledger.app.ui.components.LedgerBanner
+import com.campusledger.app.ui.components.LedgerCardContent
+import com.campusledger.app.ui.components.LedgerCardInset
+import com.campusledger.app.ui.components.LedgerCardList
+import com.campusledger.app.ui.components.LedgerEmptyState
+import com.campusledger.app.ui.components.LedgerHairlineDivider
+import com.campusledger.app.ui.components.LedgerLargeTopBar
+import com.campusledger.app.ui.components.LedgerPrimaryButton
+import com.campusledger.app.ui.components.LedgerSecondaryButton
+import com.campusledger.app.ui.components.LedgerSheetFormHeader
+import com.campusledger.app.ui.components.LedgerSheetPickerHeader
+import com.campusledger.app.ui.components.LedgerTextField
+import com.campusledger.app.ui.components.MemberAvatar
+import com.campusledger.app.ui.components.SkeletonBox
+import com.campusledger.app.ui.theme.LedgerShapes
+import com.campusledger.app.ui.theme.LedgerSpacing
+import com.campusledger.app.ui.theme.LedgerTheme
 import java.io.File
 
 /**
- * 分账 Tab：拍照 / 外卖截图 OCR、手动分账、分账组管理、最少转账清账。
- *
- * `reviewDraft != null` 时全屏交给 [OcrReviewScreen]。
+ * 2.0 分账页（Spec 4.4）：
+ * - 大标题 + 溢出菜单（新建/删除分账组）
+ * - 分账组切换器（组名 + 叠放头像 + ▾ → 组切换 Sheet）
+ * - 三个 80dp 等宽 Inset 发起块（拍小票 / 外卖截图 / 手动记）
+ * - 清账方案主卡（待结清总额 + 最少转账行 + 已还记录 + 复制催款文案 / 全部清账）
+ * - 分账记录 `LedgerCardList`
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SplitsScreen(
     viewModel: SplitsViewModel,
     onShowSnackbar: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val colors = LedgerTheme.colors
+    val isPrivate = LedgerTheme.isPrivacyMode
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val clipboard = LocalClipboardManager.current
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
     var pendingCameraFile by remember { mutableStateOf<File?>(null) }
     var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
-
-    var showCreateGroupDialog by remember { mutableStateOf(false) }
+    var showOverflowMenu by remember { mutableStateOf(false) }
+    var showGroupPickerSheet by remember { mutableStateOf(false) }
+    var showCreateGroupSheet by remember { mutableStateOf(false) }
     var showDeleteGroupConfirm by remember { mutableStateOf(false) }
-    var pendingDeleteBillId by remember { mutableStateOf<Int?>(null) }
     var showSettleAllConfirm by remember { mutableStateOf(false) }
+    var deletingBill by remember { mutableStateOf<SplitBillOut?>(null) }
 
     val takePictureLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture()
@@ -86,7 +137,6 @@ fun SplitsScreen(
         val uri = pendingCameraUri
         pendingCameraFile = null
         pendingCameraUri = null
-
         if (success && file != null && uri != null) {
             viewModel.runOcrFromUri(
                 context = context,
@@ -115,6 +165,7 @@ fun SplitsScreen(
         }
     }
 
+    // 二级微调页
     val draft = uiState.reviewDraft
     if (draft != null) {
         OcrReviewScreen(
@@ -147,388 +198,235 @@ fun SplitsScreen(
 
     val selectedGroup = uiState.selectedGroup
 
-    Column(
+    Scaffold(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        uiState.errorMessage?.let { message ->
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.errorContainer
-                ),
-                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-            ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = message,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onErrorContainer
-                    )
-                    TextButton(onClick = viewModel::refreshAll) {
-                        Text("重试")
-                    }
-                }
-            }
-        }
-
-        if (uiState.isLoadingGroups && uiState.groups.isEmpty()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 24.dp),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(20.dp),
-                    strokeWidth = 2.dp
-                )
-                Spacer(modifier = Modifier.width(10.dp))
-                Text(
-                    text = "正在加载分账组…",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-
-        // ---------------- 分账组切换 ----------------
-        if (uiState.groups.isEmpty() && !uiState.isLoadingGroups) {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer
-                ),
-                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-            ) {
-                Column(
-                    modifier = Modifier.padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(
-                        text = "还没有分账组",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
-                    Text(
-                        text = "先建一个宿舍分账组（2–20 位室友），就能拍小票 / 选外卖截图智能 AA。" +
-                            "也可以在洞察页一键载入演示数据，自动生成“402宿舍”示例组。",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
-                    Button(
-                        onClick = { showCreateGroupDialog = true },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("+ 新建分账组")
-                    }
-                }
-            }
-        } else {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(uiState.groups, key = { it.id }) { group ->
-                    FilterChip(
-                        selected = group.id == uiState.selectedGroupId,
-                        onClick = { viewModel.selectGroup(group.id) },
-                        label = { Text(group.name) }
-                    )
-                }
-                item {
-                    AssistChip(
-                        onClick = { showCreateGroupDialog = true },
-                        label = { Text("+ 新建分账组") },
-                        leadingIcon = {
+            .nestedScroll(scrollBehavior.nestedScrollConnection),
+        containerColor = colors.canvas,
+        contentWindowInsets = WindowInsets(0),
+        topBar = {
+            LedgerLargeTopBar(
+                title = "分账",
+                scrollBehavior = scrollBehavior,
+                actions = {
+                    Box {
+                        IconButton(onClick = { showOverflowMenu = true }) {
                             Icon(
-                                imageVector = Icons.Filled.Add,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
+                                imageVector = Icons.Rounded.MoreHoriz,
+                                contentDescription = "更多操作",
+                                tint = colors.textSecondary
                             )
                         }
-                    )
-                }
-            }
-
-            if (selectedGroup != null) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = selectedGroup.name,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = selectedGroup.members.joinToString("、"),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    IconButton(onClick = { showDeleteGroupConfirm = true }) {
-                        Icon(
-                            imageVector = Icons.Filled.Delete,
-                            contentDescription = "删除分账组",
-                            tint = MaterialTheme.colorScheme.error
-                        )
-                    }
-                }
-            }
-        }
-
-        // ---------------- OCR 识别中 ----------------
-        if (uiState.isRunningOcr) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = MaterialTheme.shapes.medium,
-                color = MaterialTheme.colorScheme.primaryContainer,
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-            ) {
-                Row(
-                    modifier = Modifier.padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text("正在识别小票 / 外卖截图…", style = MaterialTheme.typography.bodyMedium)
-                }
-            }
-        }
-
-        // ---------------- 三大快捷动作 ----------------
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            val actionsEnabled = selectedGroup != null && !uiState.isRunningOcr
-
-            Button(
-                onClick = {
-                    runCatching {
-                        val file = ImageCompressor.createCameraTempFile(context)
-                        val uri = FileProvider.getUriForFile(
-                            context,
-                            "${context.packageName}.fileprovider",
-                            file
-                        )
-                        pendingCameraFile = file
-                        pendingCameraUri = uri
-                        takePictureLauncher.launch(uri)
-                    }.onFailure { error ->
-                        onShowSnackbar("无法启动相机：${error.message ?: "请检查相机权限"}")
-                    }
-                },
-                enabled = actionsEnabled,
-                modifier = Modifier.weight(1f)
-            ) {
-                Text("拍小票")
-            }
-
-            OutlinedButton(
-                onClick = {
-                    pickImageLauncher.launch(
-                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                    )
-                },
-                enabled = actionsEnabled,
-                modifier = Modifier.weight(1f)
-            ) {
-                Text("外卖截图")
-            }
-
-            OutlinedButton(
-                onClick = viewModel::openManualReview,
-                enabled = actionsEnabled,
-                modifier = Modifier.weight(1f)
-            ) {
-                Text("手动分账")
-            }
-        }
-
-        // ---------------- 清账卡片 ----------------
-        uiState.settlement?.let { settlement ->
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = "最少转账清账",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Surface(
-                            shape = MaterialTheme.shapes.small,
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        DropdownMenu(
+                            expanded = showOverflowMenu,
+                            onDismissRequest = { showOverflowMenu = false },
+                            containerColor = colors.sheet,
+                            shape = LedgerShapes.md
                         ) {
-                            Text(
-                                text = "原需 ${settlement.naiveTransferCount} 笔 → 现仅需 ${settlement.optimizedTransferCount} 笔",
-                                style = MaterialTheme.typography.labelSmall,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            DropdownMenuItem(
+                                text = { Text("新建分账组", style = LedgerTheme.typography.body, color = colors.textPrimary) },
+                                onClick = {
+                                    showOverflowMenu = false
+                                    showCreateGroupSheet = true
+                                }
                             )
-                        }
-                    }
-
-                    Text(
-                        text = "未结清 ${settlement.unsettledBillCount} 笔 · " +
-                            "总额 ${MoneyFormat.formatCents(settlement.unsettledTotalCents)}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-
-                    if (settlement.transfers.isEmpty()) {
-                        Text(
-                            text = "太棒了，全组已结清！",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    } else {
-                        settlement.transfers.forEach { transfer ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "${transfer.fromMember} → ${transfer.toMember}",
-                                        style = MaterialTheme.typography.bodyMedium
-                                    )
-                                    Text(
-                                        text = MoneyFormat.formatCents(transfer.amountCents),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                TextButton(onClick = { viewModel.markTransferPaid(transfer) }) {
-                                    Text("标记已还")
-                                }
+                            if (selectedGroup != null) {
+                                DropdownMenuItem(
+                                    text = { Text("删除当前分账组", style = LedgerTheme.typography.body, color = colors.danger) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        showDeleteGroupConfirm = true
+                                    }
+                                )
                             }
                         }
                     }
-
-                    if (settlement.recordedSettlements.isNotEmpty()) {
-                        Text(
-                            text = "已记录还款",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        settlement.recordedSettlements.forEach { record ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "${record.fromMember} → ${record.toMember}",
-                                        style = MaterialTheme.typography.bodySmall
-                                    )
-                                    Text(
-                                        text = MoneyFormat.formatCents(record.amountCents),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                TextButton(onClick = { viewModel.undoSettlement(record.id) }) {
-                                    Text("撤销")
-                                }
-                            }
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Button(
-                            onClick = {
-                                clipboard.setText(AnnotatedString(settlement.shareText))
-                                onShowSnackbar("已复制微信群结算文案")
-                            },
-                            enabled = settlement.shareText.isNotBlank(),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text("复制结算文案")
-                        }
-                        OutlinedButton(
-                            onClick = { showSettleAllConfirm = true },
-                            enabled = settlement.unsettledBillCount > 0 && !uiState.isSubmitting,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text("整组一键结清")
-                        }
-                    }
                 }
-            }
-        }
-
-        // ---------------- 组内分账单 ----------------
-        if (uiState.isLoadingDetail) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(16.dp),
-                    strokeWidth = 2.dp
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "正在同步组内账单与清账方案…",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-
-        if (uiState.bills.isNotEmpty()) {
-            Text(
-                text = "组内分账单（${uiState.bills.size}）",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold
             )
-            uiState.bills.forEach { bill ->
-                SplitBillCard(
-                    bill = bill,
-                    onDelete = { pendingDeleteBillId = bill.id }
+        }
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = LedgerSpacing.s20),
+            verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s16)
+        ) {
+            uiState.errorMessage?.let { message ->
+                LedgerBanner(
+                    title = message,
+                    tone = BannerTone.Danger,
+                    actionLabel = "重试",
+                    onAction = viewModel::refreshAll
                 )
             }
-        }
 
-        Spacer(modifier = Modifier.height(24.dp))
+            if (uiState.isLoadingGroups && uiState.groups.isEmpty()) {
+                SplitsSkeleton()
+            } else if (selectedGroup == null) {
+                LedgerCardContent {
+                    LedgerEmptyState(
+                        icon = Icons.Rounded.Groups,
+                        title = "和室友一起记账",
+                        subtitle = "建个宿舍或出游分账组，拍小票或选外卖截图自动算出每人该付多少。",
+                        primaryActionText = "新建分账组",
+                        onPrimaryAction = { showCreateGroupSheet = true }
+                    )
+                }
+            } else {
+                // 分账组切换器
+                GroupSwitcherRow(
+                    group = selectedGroup,
+                    onClick = { showGroupPickerSheet = true }
+                )
+
+                // 三宫格发起工具块
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(LedgerSpacing.s12)
+                ) {
+                    SplitActionBlock(
+                        icon = Icons.Rounded.PhotoCamera,
+                        label = "拍小票",
+                        enabled = !uiState.isRunningOcr,
+                        onClick = {
+                            val file = File(context.cacheDir, "split_cam_${System.currentTimeMillis()}.jpg")
+                            val uri = runCatching {
+                                FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                            }.getOrNull()
+                            if (uri == null) {
+                                onShowSnackbar("无法创建相机临时文件，请改用相册选图")
+                            } else {
+                                pendingCameraFile = file
+                                pendingCameraUri = uri
+                                takePictureLauncher.launch(uri)
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    SplitActionBlock(
+                        icon = Icons.Rounded.PhotoLibrary,
+                        label = "外卖截图",
+                        enabled = !uiState.isRunningOcr,
+                        onClick = {
+                            pickImageLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    SplitActionBlock(
+                        icon = Icons.Rounded.Edit,
+                        label = "手动记",
+                        enabled = !uiState.isRunningOcr,
+                        onClick = viewModel::openManualReview,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                if (uiState.isRunningOcr) {
+                    LedgerCardInset {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = colors.brand
+                            )
+                            Text(
+                                text = "正在识别小票 / 外卖截图，请稍候…",
+                                style = LedgerTheme.typography.bodySmall,
+                                color = colors.textPrimary
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(4.dp))
+
+                // 清账方案核心卡
+                SettlementPlanCard(
+                    settlement = uiState.settlement,
+                    hasAnyBills = uiState.bills.isNotEmpty(),
+                    isPrivate = isPrivate,
+                    isSubmitting = uiState.isSubmitting,
+                    onMarkPaid = viewModel::markTransferPaid,
+                    onUndoSettlement = viewModel::undoSettlement,
+                    onCopyShareText = { text ->
+                        copyTextToClipboard(context, text)
+                        onShowSnackbar("已复制，可以粘贴到微信群")
+                    },
+                    onRequestSettleAll = { showSettleAllConfirm = true }
+                )
+
+                // 分账记录列表
+                if (uiState.bills.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "分账记录",
+                        style = LedgerTheme.typography.sectionTitle,
+                        color = colors.textPrimary
+                    )
+                    LedgerCardList {
+                        uiState.bills.forEachIndexed { idx, bill ->
+                            SplitBillRow(
+                                bill = bill,
+                                onDelete = { deletingBill = bill }
+                            )
+                            if (idx < uiState.bills.lastIndex) {
+                                LedgerHairlineDivider(startIndent = 64.dp)
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(36.dp))
+        }
     }
 
-    // ---------------- 弹窗 ----------------
-
-    if (showCreateGroupDialog) {
-        CreateGroupDialog(
-            onDismiss = { showCreateGroupDialog = false },
-            onCreate = { name, members ->
-                viewModel.createGroup(name, members) { showCreateGroupDialog = false }
-            }
+    if (showGroupPickerSheet) {
+        GroupPickerSheet(
+            groups = uiState.groups,
+            selectedGroupId = uiState.selectedGroupId,
+            onSelectGroup = { id ->
+                showGroupPickerSheet = false
+                viewModel.selectGroup(id)
+            },
+            onCreateNew = {
+                showGroupPickerSheet = false
+                showCreateGroupSheet = true
+            },
+            onDismiss = { showGroupPickerSheet = false }
         )
     }
 
-    if (showDeleteGroupConfirm) {
+    if (showCreateGroupSheet) {
+        CreateGroupSheet(
+            isSubmitting = uiState.isSubmitting,
+            onCreate = { name, rawMembers ->
+                viewModel.createGroup(name, rawMembers) { showCreateGroupSheet = false }
+            },
+            onDismiss = { showCreateGroupSheet = false }
+        )
+    }
+
+    if (showDeleteGroupConfirm && selectedGroup != null) {
         AlertDialog(
             onDismissRequest = { showDeleteGroupConfirm = false },
-            title = { Text("删除分账组") },
-            text = { Text("删除后组内分账单与还款记录将一并移除，确定继续？") },
+            containerColor = colors.sheet,
+            shape = LedgerShapes.dialog,
+            title = { Text("删除分账组", style = LedgerTheme.typography.barTitle, color = colors.textPrimary) },
+            text = {
+                Text(
+                    text = "确定删除「${selectedGroup.name}」吗？组内所有分账记录和还款记录将一并删除，无法恢复。",
+                    style = LedgerTheme.typography.bodySmall,
+                    color = colors.textSecondary
+                )
+            },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -536,45 +434,31 @@ fun SplitsScreen(
                         viewModel.deleteCurrentGroup()
                     }
                 ) {
-                    Text("删除")
+                    Text("删除分账组", style = LedgerTheme.typography.label, color = colors.danger)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showDeleteGroupConfirm = false }) {
-                    Text("取消")
-                }
-            }
-        )
-    }
-
-    pendingDeleteBillId?.let { billId ->
-        AlertDialog(
-            onDismissRequest = { pendingDeleteBillId = null },
-            title = { Text("删除分账单") },
-            text = { Text("确定删除这笔分账单？此操作不可撤销。") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        pendingDeleteBillId = null
-                        viewModel.deleteBill(billId)
-                    }
-                ) {
-                    Text("删除")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingDeleteBillId = null }) {
-                    Text("取消")
+                    Text("取消", style = LedgerTheme.typography.body, color = colors.textSecondary)
                 }
             }
         )
     }
 
     if (showSettleAllConfirm) {
+        val count = uiState.settlement?.transfers?.size ?: 0
         AlertDialog(
             onDismissRequest = { showSettleAllConfirm = false },
-            title = { Text("整组一键结清") },
-            text = { Text("将结清该组全部未结清分账单并归档已记录还款，确定继续？") },
+            containerColor = colors.sheet,
+            shape = LedgerShapes.dialog,
+            title = { Text("全部清账", style = LedgerTheme.typography.barTitle, color = colors.textPrimary) },
+            text = {
+                Text(
+                    text = if (count > 0) "将当前 $count 笔待转账与未结分账单全部标记为已清账？" else "确认将本组当前未结分账单全部归档结清？",
+                    style = LedgerTheme.typography.bodySmall,
+                    color = colors.textSecondary
+                )
+            },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -582,160 +466,615 @@ fun SplitsScreen(
                         viewModel.settleAllCurrentGroup()
                     }
                 ) {
-                    Text("确定结清")
+                    Text("全部清账", style = LedgerTheme.typography.label, color = colors.brand)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showSettleAllConfirm = false }) {
-                    Text("取消")
+                    Text("取消", style = LedgerTheme.typography.body, color = colors.textSecondary)
+                }
+            }
+        )
+    }
+
+    deletingBill?.let { bill ->
+        AlertDialog(
+            onDismissRequest = { deletingBill = null },
+            containerColor = colors.sheet,
+            shape = LedgerShapes.dialog,
+            title = { Text("删除分账记录", style = LedgerTheme.typography.barTitle, color = colors.textPrimary) },
+            text = {
+                Text(
+                    text = "确定删除「${bill.title}」吗？清账方案将自动重新计算。",
+                    style = LedgerTheme.typography.bodySmall,
+                    color = colors.textSecondary
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val id = bill.id
+                        deletingBill = null
+                        viewModel.deleteBill(id)
+                    }
+                ) {
+                    Text("删除", style = LedgerTheme.typography.label, color = colors.danger)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deletingBill = null }) {
+                    Text("取消", style = LedgerTheme.typography.body, color = colors.textSecondary)
                 }
             }
         )
     }
 }
 
-// ---------------- 组件 ----------------
-
 @Composable
-private fun CreateGroupDialog(
-    onDismiss: () -> Unit,
-    onCreate: (name: String, members: String) -> Unit
+private fun GroupSwitcherRow(
+    group: SplitGroupOut,
+    onClick: () -> Unit
 ) {
-    var name by remember { mutableStateOf("") }
-    var members by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("新建分账组") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = {
-                        name = it
-                        error = null
-                    },
-                    label = { Text("组名（如：402宿舍）") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = members,
-                    onValueChange = {
-                        members = it
-                        error = null
-                    },
-                    label = { Text("室友名单") },
-                    placeholder = { Text("用逗号或换行分隔 2–20 位室友") },
-                    minLines = 3,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                error?.let { message ->
-                    Text(
-                        text = message,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    if (name.trim().isEmpty()) {
-                        error = "请填写组名"
-                    } else if (members.isBlank()) {
-                        error = "请填写室友名单"
-                    } else {
-                        onCreate(name, members)
-                    }
-                }
-            ) {
-                Text("创建")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("取消")
-            }
-        }
-    )
+    val colors = LedgerTheme.colors
+    Row(
+        modifier = Modifier
+            .height(40.dp)
+            .clip(LedgerShapes.sm)
+            .clickable(onClick = onClick)
+            .padding(end = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text(
+            text = group.name,
+            style = LedgerTheme.typography.cardTitle,
+            color = colors.textPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        OverlappingAvatars(members = group.members)
+        Icon(
+            imageVector = Icons.Rounded.KeyboardArrowDown,
+            contentDescription = "切换分账组",
+            tint = colors.textSecondary,
+            modifier = Modifier.size(18.dp)
+        )
+    }
 }
 
 @Composable
-private fun SplitBillCard(bill: SplitBillOut, onDelete: () -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
-    ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = bill.title.ifBlank { "未命名分账单" },
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier.weight(1f)
-                )
-                Surface(
-                    shape = MaterialTheme.shapes.small,
-                    color = if (bill.isSettled) {
-                        MaterialTheme.colorScheme.primaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.errorContainer
-                    },
-                    contentColor = if (bill.isSettled) {
-                        MaterialTheme.colorScheme.onPrimaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.onErrorContainer
-                    }
-                ) {
-                    Text(
-                        text = if (bill.isSettled) "已结清" else "未结清",
-                        style = MaterialTheme.typography.labelSmall,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                    )
-                }
-                IconButton(onClick = onDelete) {
-                    Icon(
-                        imageVector = Icons.Filled.Delete,
-                        contentDescription = "删除分账单",
-                        tint = MaterialTheme.colorScheme.error
-                    )
-                }
-            }
-
-            Text(
-                text = "${bill.billDate} · 垫付人 ${bill.payerName}",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            Text(
-                text = "总金额 ${MoneyFormat.formatCents(bill.totalCents)}" +
-                    if (bill.extraFeeCents != 0) {
-                        "（含附加费 ${MoneyFormat.formatCents(bill.extraFeeCents)}）"
-                    } else {
-                        ""
-                    },
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-
-            val perPersonSummary = bill.perPersonCents.entries.joinToString("、") {
-                "${it.key} ${MoneyFormat.formatCents(it.value)}"
-            }
-            if (perPersonSummary.isNotBlank()) {
-                Text(
-                    text = "每人应付：$perPersonSummary",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+private fun OverlappingAvatars(members: List<String>) {
+    val colors = LedgerTheme.colors
+    val shown = members.take(4)
+    val overflow = (members.size - shown.size).coerceAtLeast(0)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(modifier = Modifier.width((24 + (shown.size - 1).coerceAtLeast(0) * 16).dp).height(24.dp)) {
+            shown.forEachIndexed { idx, member ->
+                MemberAvatar(
+                    name = member,
+                    size = 24.dp,
+                    modifier = Modifier
+                        .offset(x = (idx * 16).dp)
+                        .border(1.5.dp, colors.canvas, CircleShape)
                 )
             }
         }
+        if (overflow > 0) {
+            Spacer(modifier = Modifier.width(4.dp))
+            Text(
+                text = "+$overflow",
+                style = LedgerTheme.typography.caption,
+                color = colors.textTertiary
+            )
+        }
     }
+}
+
+@Composable
+private fun SplitActionBlock(
+    icon: ImageVector,
+    label: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LedgerTheme.colors
+    LedgerCardInset(
+        modifier = modifier.height(80.dp),
+        onClick = if (enabled) onClick else null,
+        contentPadding = PaddingValues(14.dp)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (enabled) colors.brand else colors.textDisabled,
+                modifier = Modifier.size(22.dp)
+            )
+            Text(
+                text = label,
+                style = LedgerTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                color = if (enabled) colors.textPrimary else colors.textDisabled,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettlementPlanCard(
+    settlement: GroupSettlementOut?,
+    hasAnyBills: Boolean,
+    isPrivate: Boolean,
+    isSubmitting: Boolean,
+    onMarkPaid: (TransferItemOut) -> Unit,
+    onUndoSettlement: (Int) -> Unit,
+    onCopyShareText: (String) -> Unit,
+    onRequestSettleAll: () -> Unit
+) {
+    val colors = LedgerTheme.colors
+    if (!hasAnyBills && settlement == null) {
+        LedgerCardInset {
+            Text(
+                text = "还没有分账记录，用上方任意方式发起第一笔分账吧。",
+                style = LedgerTheme.typography.bodySmall,
+                color = colors.textSecondary
+            )
+        }
+        return
+    }
+
+    val transfers = settlement?.transfers.orEmpty()
+    val recorded = settlement?.recordedSettlements.orEmpty().filterNot { it.isArchived }
+    val pendingTotalCents = transfers.sumOf { it.amountCents }
+
+    LedgerCardContent {
+        Column(verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s16)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "清账方案",
+                    style = LedgerTheme.typography.cardTitle,
+                    color = colors.textPrimary,
+                    modifier = Modifier.weight(1f)
+                )
+                if (transfers.isNotEmpty()) {
+                    Text(
+                        text = "${transfers.size} 笔转账",
+                        style = LedgerTheme.typography.caption,
+                        color = colors.textSecondary
+                    )
+                }
+            }
+
+            if (transfers.isEmpty() && recorded.isEmpty()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.CheckCircle,
+                        contentDescription = null,
+                        tint = colors.income,
+                        modifier = Modifier.size(28.dp)
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "已全部结清",
+                            style = LedgerTheme.typography.sectionTitle,
+                            color = colors.textPrimary
+                        )
+                        Text(
+                            text = "当前没有待转账欠款",
+                            style = LedgerTheme.typography.caption,
+                            color = colors.textSecondary
+                        )
+                    }
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "待结清",
+                        style = LedgerTheme.typography.bodySmall,
+                        color = colors.textSecondary
+                    )
+                    FormattedAmountText(
+                        cents = pendingTotalCents,
+                        style = LedgerTheme.typography.cardAmount,
+                        color = colors.textPrimary
+                    )
+                    Text(
+                        text = "最少转账即可清账",
+                        style = LedgerTheme.typography.caption,
+                        color = colors.textTertiary
+                    )
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    transfers.forEachIndexed { idx, transfer ->
+                        TransferActionRow(
+                            transfer = transfer,
+                            onMarkPaid = { onMarkPaid(transfer) }
+                        )
+                        if (idx < transfers.lastIndex || recorded.isNotEmpty()) {
+                            LedgerHairlineDivider()
+                        }
+                    }
+
+                    recorded.forEachIndexed { idx, item ->
+                        RecordedSettlementRow(
+                            item = item,
+                            onUndo = { onUndoSettlement(item.id) }
+                        )
+                        if (idx < recorded.lastIndex) {
+                            LedgerHairlineDivider()
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(LedgerSpacing.s12)
+                ) {
+                    val shareText = settlement?.shareText.orEmpty().ifBlank {
+                        buildFallbackShareText(transfers)
+                    }
+                    LedgerSecondaryButton(
+                        text = "复制催款文案",
+                        onClick = { onCopyShareText(shareText) },
+                        enabled = shareText.isNotBlank(),
+                        modifier = Modifier.weight(1f)
+                    )
+                    LedgerPrimaryButton(
+                        text = "全部清账",
+                        onClick = onRequestSettleAll,
+                        loading = isSubmitting,
+                        height = 44.dp,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                if (isPrivate) {
+                    Text(
+                        text = "复制的催款文案包含实际金额",
+                        style = LedgerTheme.typography.caption,
+                        color = colors.textTertiary
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TransferActionRow(
+    transfer: TransferItemOut,
+    onMarkPaid: () -> Unit
+) {
+    val colors = LedgerTheme.colors
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            MemberAvatar(name = transfer.fromMember, size = 28.dp)
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = transfer.fromMember,
+                style = LedgerTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                color = colors.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
+            )
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                contentDescription = "转给",
+                tint = colors.textTertiary,
+                modifier = Modifier
+                    .padding(horizontal = 6.dp)
+                    .size(16.dp)
+            )
+            MemberAvatar(name = transfer.toMember, size = 28.dp)
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = transfer.toMember,
+                style = LedgerTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                color = colors.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            FormattedAmountText(
+                cents = transfer.amountCents,
+                style = LedgerTheme.typography.listAmount,
+                color = colors.textPrimary
+            )
+        }
+        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+            TextButton(
+                onClick = onMarkPaid,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+            ) {
+                Text("标记已还", style = LedgerTheme.typography.chip, color = colors.brand)
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecordedSettlementRow(
+    item: SplitSettlementOut,
+    onUndo: () -> Unit
+) {
+    val colors = LedgerTheme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = "${item.fromMember} → ${item.toMember}",
+            style = LedgerTheme.typography.bodySmall,
+            color = colors.textTertiary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        LedgerBadge(
+            text = "已还",
+            containerColor = colors.incomeContainer,
+            contentColor = colors.onIncomeContainer
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        FormattedAmountText(
+            cents = item.amountCents,
+            style = LedgerTheme.typography.bodySmall,
+            color = colors.textTertiary,
+            textDecoration = TextDecoration.LineThrough
+        )
+        TextButton(
+            onClick = onUndo,
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+        ) {
+            Text("撤销", style = LedgerTheme.typography.caption, color = colors.brand)
+        }
+    }
+}
+
+@Composable
+private fun SplitBillRow(
+    bill: SplitBillOut,
+    onDelete: () -> Unit
+) {
+    val colors = LedgerTheme.colors
+    val participantCount = bill.perPersonCents.size.coerceAtLeast(1)
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        CategoryIcon(category = if (bill.title.contains("外卖")) "外卖" else "餐饮")
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = bill.title.ifBlank { "分账单" },
+                    style = LedgerTheme.typography.listTitle,
+                    color = colors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (bill.isSettled) {
+                    LedgerBadge(
+                        text = "已清账",
+                        containerColor = colors.incomeContainer,
+                        contentColor = colors.onIncomeContainer
+                    )
+                }
+            }
+            Text(
+                text = "${bill.payerName}付款  ${participantCount}人  ${bill.billDate.take(10)}",
+                style = LedgerTheme.typography.caption,
+                color = colors.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        FormattedAmountText(
+            cents = bill.totalCents,
+            style = LedgerTheme.typography.listAmount,
+            color = colors.textPrimary
+        )
+        IconButton(
+            onClick = onDelete,
+            modifier = Modifier.size(32.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Delete,
+                contentDescription = "删除分账单",
+                tint = colors.textTertiary,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun GroupPickerSheet(
+    groups: List<SplitGroupOut>,
+    selectedGroupId: Int?,
+    onSelectGroup: (Int) -> Unit,
+    onCreateNew: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val colors = LedgerTheme.colors
+    val isPrivate = LedgerTheme.isPrivacyMode
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = colors.sheet,
+        shape = LedgerShapes.sheetTop,
+        scrimColor = colors.scrim,
+        tonalElevation = 0.dp
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = LedgerSpacing.s20)
+                .padding(bottom = LedgerSpacing.s24),
+            verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s16)
+        ) {
+            LedgerSheetPickerHeader(title = "分账组", onClose = onDismiss)
+            LedgerCardList {
+                groups.forEachIndexed { idx, group ->
+                    val isSelected = group.id == selectedGroupId
+                    val totalStr = if (isPrivate) {
+                        "${AmountFormatter.CURRENCY}${AmountFormatter.MASK}"
+                    } else {
+                        AmountFormatter.formatAbsolute(group.unsettledTotalCents)
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onSelectGroup(group.id) }
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OverlappingAvatars(members = group.members)
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = group.name,
+                                style = LedgerTheme.typography.listTitle,
+                                color = colors.textPrimary
+                            )
+                            Text(
+                                text = "${group.members.size} 人   待结清 $totalStr",
+                                style = LedgerTheme.typography.caption,
+                                color = colors.textSecondary
+                            )
+                        }
+                        if (isSelected) {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = "当前选中",
+                                tint = colors.brand,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                    if (idx < groups.lastIndex) {
+                        LedgerHairlineDivider(startIndent = 16.dp)
+                    }
+                }
+            }
+            LedgerSecondaryButton(
+                text = "新建分账组",
+                onClick = onCreateNew,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CreateGroupSheet(
+    isSubmitting: Boolean,
+    onCreate: (name: String, rawMembers: String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val colors = LedgerTheme.colors
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var name by remember { mutableStateOf("") }
+    var members by remember { mutableStateOf("") }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = colors.sheet,
+        shape = LedgerShapes.sheetTop,
+        scrimColor = colors.scrim,
+        tonalElevation = 0.dp
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .imePadding()
+                .navigationBarsPadding()
+                .padding(horizontal = LedgerSpacing.s20)
+                .padding(bottom = LedgerSpacing.s24),
+            verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s16)
+        ) {
+            LedgerSheetFormHeader(
+                title = "新建分账组",
+                primaryLabel = if (isSubmitting) "创建中…" else "创建",
+                primaryEnabled = !isSubmitting && name.isNotBlank() && members.isNotBlank(),
+                onCancel = onDismiss,
+                onPrimary = { onCreate(name, members) }
+            )
+            LedgerTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = "组名称",
+                placeholder = "例如：302 宿舍、周末聚餐"
+            )
+            LedgerTextField(
+                value = members,
+                onValueChange = { members = it },
+                label = "成员姓名（2–20 人）",
+                placeholder = "用空格或逗号隔开，例如：我 张伟 李明 王浩",
+                helperText = "支持中文逗号、英文逗号、顿号或空格分隔"
+            )
+        }
+    }
+}
+
+@Composable
+private fun SplitsSkeleton() {
+    Column(verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s16)) {
+        SkeletonBox(modifier = Modifier.width(150.dp).height(24.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(LedgerSpacing.s12)) {
+            repeat(3) {
+                SkeletonBox(modifier = Modifier.weight(1f).height(80.dp))
+            }
+        }
+        SkeletonBox(modifier = Modifier.fillMaxWidth().height(200.dp), shape = LedgerShapes.lg)
+    }
+}
+
+private fun buildFallbackShareText(transfers: List<TransferItemOut>): String {
+    if (transfers.isEmpty()) return ""
+    return buildString {
+        appendLine("【轻账校园】本期宿舍分账清账方案：")
+        transfers.forEach { t ->
+            appendLine("- ${t.fromMember} 转给 ${t.toMember} ${AmountFormatter.formatAbsolute(t.amountCents)}")
+        }
+    }.trim()
+}
+
+private fun copyTextToClipboard(context: Context, text: String) {
+    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+    cm.setPrimaryClip(ClipData.newPlainText("campus_ledger_split", text))
 }

@@ -103,6 +103,12 @@ class DashboardViewModel(
         refresh()
     }
 
+    fun selectMonth(month: YearMonth) {
+        if (_uiState.value.selectedMonth == month) return
+        _uiState.update { it.copy(selectedMonth = month) }
+        refresh()
+    }
+
     fun refresh() {
         viewModelScope.launch { refreshInternal() }
     }
@@ -166,11 +172,14 @@ class DashboardViewModel(
 
     // ---------------- 预算 ----------------
 
-    fun saveBudget(limitCents: Int) {
+    fun saveBudget(limitCents: Int, warningPercent: Int? = null) {
         if (_uiState.value.isSavingBudget) return
         if (limitCents <= 0) {
             _uiState.update { it.copy(snackbarMessage = "预算金额必须大于 0") }
             return
+        }
+        if (warningPercent != null) {
+            prefs.budgetWarningPercent = warningPercent
         }
 
         val month = _uiState.value.monthParam

@@ -1,26 +1,33 @@
 package com.campusledger.app.ui.navigation
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Groups
-import androidx.compose.material.icons.filled.PieChart
-import androidx.compose.material.icons.filled.ReceiptLong
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material.icons.outlined.DonutSmall
+import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material.icons.outlined.ReceiptLong
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.rounded.DonutSmall
+import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -29,8 +36,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -45,12 +55,16 @@ import com.campusledger.app.ui.auth.AuthScreen
 import com.campusledger.app.ui.auth.AuthViewModel
 import com.campusledger.app.ui.bills.BillsScreen
 import com.campusledger.app.ui.bills.BillsViewModel
+import com.campusledger.app.ui.components.LedgerHairlineDivider
 import com.campusledger.app.ui.dashboard.DashboardScreen
 import com.campusledger.app.ui.dashboard.DashboardViewModel
 import com.campusledger.app.ui.settings.SettingsScreen
 import com.campusledger.app.ui.settings.SettingsViewModel
 import com.campusledger.app.ui.splits.SplitsScreen
 import com.campusledger.app.ui.splits.SplitsViewModel
+import com.campusledger.app.ui.theme.LedgerMotion
+import com.campusledger.app.ui.theme.LedgerShapes
+import com.campusledger.app.ui.theme.LedgerTheme
 import kotlinx.coroutines.launch
 
 private const val DEST_DASHBOARD = "dashboard"
@@ -62,30 +76,31 @@ private const val DEST_SETTINGS = "settings"
 private data class MainTab(
     val route: String,
     val label: String,
-    val icon: ImageVector
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector
 )
 
 private val MAIN_TABS = listOf(
-    MainTab(DEST_DASHBOARD, "洞察", Icons.Filled.PieChart),
-    MainTab(DEST_BILLS, "账单", Icons.Filled.ReceiptLong),
-    MainTab(DEST_SPLITS, "分账", Icons.Filled.Groups),
-    MainTab(DEST_SETTINGS, "设置", Icons.Filled.Settings)
+    MainTab(DEST_DASHBOARD, "洞察", Icons.Rounded.DonutSmall, Icons.Outlined.DonutSmall),
+    MainTab(DEST_BILLS, "账单", Icons.Rounded.ReceiptLong, Icons.Outlined.ReceiptLong),
+    MainTab(DEST_SPLITS, "分账", Icons.Rounded.Groups, Icons.Outlined.Groups),
+    MainTab(DEST_SETTINGS, "设置", Icons.Rounded.Settings, Icons.Outlined.Settings)
 )
 
 private val MAIN_ROUTES: Set<String> = MAIN_TABS.map { it.route }.toSet()
 
 /**
- * 顶层导航：未登录渲染认证页，已登录渲染 4 Tab 主框架。
- *
- * 401 由 [NetworkClient.unauthorizedEvents] 广播，这里统一处理为"退回登录页 + 全局 Snackbar"，
- * 无论当前处于登录页还是主框架都能看到提示。
+ * 2.0 顶层导航框架（Spec 3.1 / 3.2 / 3.4）：
+ * - 去掉实心彩色 TopAppBar，各页面自主渲染与画布一体的收起式大标题顶栏 / 居中小标题二级顶栏
+ * - 底部 4 Tab 导航去掉 M3 药丸指示器，仅用 Outlined/Rounded 图标切换 + 砚青蓝 + 字重 + 顶部分割线
+ * - Tab 切换使用 180ms 淡入淡出
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppNavHost(
     container: AppContainer,
     modifier: Modifier = Modifier
 ) {
+    val colors = LedgerTheme.colors
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
@@ -107,11 +122,24 @@ fun AppNavHost(
         }
     }
 
+    val customSnackbarHost: @Composable () -> Unit = {
+        SnackbarHost(hostState = snackbarHostState) { data ->
+            Snackbar(
+                snackbarData = data,
+                shape = LedgerShapes.md,
+                containerColor = colors.inverseSurface,
+                contentColor = colors.onInverseSurface,
+                actionColor = colors.brand
+            )
+        }
+    }
+
     if (!isLoggedIn) {
         Scaffold(
             modifier = modifier.fillMaxSize(),
-            containerColor = MaterialTheme.colorScheme.background,
-            snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
+            containerColor = colors.canvas,
+            contentWindowInsets = WindowInsets(0),
+            snackbarHost = customSnackbarHost
         ) { innerPadding ->
             AuthScreen(
                 viewModel = viewModel<AuthViewModel>(
@@ -128,53 +156,28 @@ fun AppNavHost(
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.background,
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-        topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = titleFor(currentRoute),
-                        fontWeight = FontWeight.SemiBold
-                    )
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    titleContentColor = MaterialTheme.colorScheme.onPrimary,
-                    navigationIconContentColor = MaterialTheme.colorScheme.onPrimary,
-                    actionIconContentColor = MaterialTheme.colorScheme.onPrimary
-                ),
-                navigationIcon = {
-                    if (currentRoute == DEST_AI) {
-                        IconButton(onClick = { navController.popBackStack() }) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "返回"
-                            )
-                        }
-                    }
-                }
-            )
-        },
+        containerColor = colors.canvas,
+        contentWindowInsets = WindowInsets(0),
+        snackbarHost = customSnackbarHost,
         bottomBar = {
             if (currentRoute in MAIN_ROUTES) {
-                NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-                    MAIN_TABS.forEach { tab ->
-                        NavigationBarItem(
-                            selected = currentRoute == tab.route,
-                            onClick = { navigateToTab(navController, tab.route) },
-                            icon = { Icon(imageVector = tab.icon, contentDescription = tab.label) },
-                            label = { Text(tab.label) }
-                        )
-                    }
-                }
+                LedgerNavBar(
+                    currentRoute = currentRoute,
+                    onSelectTab = { route -> navigateToTab(navController, route) }
+                )
             }
         }
     ) { innerPadding ->
         NavHost(
             navController = navController,
             startDestination = DEST_DASHBOARD,
-            modifier = Modifier.padding(innerPadding)
+            enterTransition = { fadeIn(tween(180)) },
+            exitTransition = { fadeOut(tween(180)) },
+            popEnterTransition = { fadeIn(tween(180)) },
+            popExitTransition = { fadeOut(tween(180)) },
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(bottom = innerPadding.calculateBottomPadding())
         ) {
             composable(DEST_DASHBOARD) {
                 DashboardScreen(
@@ -223,6 +226,7 @@ fun AppNavHost(
                     viewModel = viewModel<AiViewModel>(
                         factory = AiViewModel.Factory(container.aiRepository, container.prefs)
                     ),
+                    onNavigateBack = { navController.popBackStack() },
                     onNavigateToSettings = { navController.popBackStack() },
                     onShowSnackbar = { message ->
                         scope.launch { snackbarHostState.showSnackbar(message) }
@@ -254,13 +258,59 @@ fun AppNavHost(
     }
 }
 
-private fun titleFor(route: String?): String = when (route) {
-    DEST_DASHBOARD -> "洞察"
-    DEST_BILLS -> "账单"
-    DEST_SPLITS -> "分账"
-    DEST_AI -> "AI 顾问"
-    DEST_SETTINGS -> "设置"
-    else -> "轻账校园 CampusLedger"
+@Composable
+private fun LedgerNavBar(
+    currentRoute: String,
+    onSelectTab: (String) -> Unit
+) {
+    val colors = LedgerTheme.colors
+    val navBg = if (colors.isDark) colors.canvas else colors.card
+
+    Column {
+        LedgerHairlineDivider()
+        NavigationBar(
+            containerColor = navBg,
+            tonalElevation = 0.dp,
+            windowInsets = WindowInsets.navigationBars
+        ) {
+            MAIN_TABS.forEach { tab ->
+                val selected = currentRoute == tab.route
+                val iconScale by animateFloatAsState(
+                    targetValue = if (selected) 1.0f else 0.94f,
+                    animationSpec = tween(LedgerMotion.SHORT_MS),
+                    label = "tabScale"
+                )
+                NavigationBarItem(
+                    selected = selected,
+                    onClick = { onSelectTab(tab.route) },
+                    icon = {
+                        Icon(
+                            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                            contentDescription = tab.label,
+                            modifier = Modifier
+                                .size(24.dp)
+                                .scale(iconScale)
+                        )
+                    },
+                    label = {
+                        Text(
+                            text = tab.label,
+                            style = LedgerTheme.typography.tabLabel.copy(
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                            )
+                        )
+                    },
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = colors.brand,
+                        selectedTextColor = colors.brand,
+                        unselectedIconColor = colors.textTertiary,
+                        unselectedTextColor = colors.textTertiary,
+                        indicatorColor = Color.Transparent
+                    )
+                )
+            }
+        }
+    }
 }
 
 private fun navigateToTab(navController: NavController, route: String) {

@@ -33,10 +33,11 @@ data class AiModelsResponse(
     val message: String = ""
 )
 
-/** 月度 AI 分析请求，对应 `AiAnalyzeRequest`（persona ∈ gentle/rational/roast） */
+/** 月度 AI 分析请求，对应 `AiAnalyzeRequest`（persona ∈ gentle/rational/roast/custom） */
 data class AiAnalyzeRequest(
     @SerializedName("year_month") val yearMonth: String? = null,
     val persona: String = "rational",
+    @SerializedName("custom_persona_prompt") val customPersonaPrompt: String? = null,
     val desensitized: Boolean = true,
     @SerializedName("use_offline_fallback") val useOfflineFallback: Boolean = false,
     @SerializedName("base_url") val baseUrl: String? = null,

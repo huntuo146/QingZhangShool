@@ -1,44 +1,65 @@
 package com.campusledger.app.ui.ai
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ChevronLeft
-import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.QueryStats
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -48,32 +69,65 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.campusledger.app.core.AmountFormatter
 import com.campusledger.app.core.BillFileValidator
 import com.campusledger.app.data.remote.dto.AIReportOut
+import com.campusledger.app.ui.components.BannerTone
+import com.campusledger.app.ui.components.FilterPill
+import com.campusledger.app.ui.components.GroupSectionHeader
+import com.campusledger.app.ui.components.LedgerBanner
+import com.campusledger.app.ui.components.LedgerCardContent
+import com.campusledger.app.ui.components.LedgerCardList
+import com.campusledger.app.ui.components.LedgerEmptyState
+import com.campusledger.app.ui.components.LedgerHairlineDivider
+import com.campusledger.app.ui.components.LedgerOutlineButton
+import com.campusledger.app.ui.components.LedgerPrimaryButton
+import com.campusledger.app.ui.components.LedgerSecondaryButton
+import com.campusledger.app.ui.components.LedgerSheetPickerHeader
+import com.campusledger.app.ui.components.LedgerSubTopBar
+import com.campusledger.app.ui.components.LedgerTextField
+import com.campusledger.app.ui.components.MonthSwitcherBar
+import com.campusledger.app.ui.components.SegmentedControl
+import com.campusledger.app.ui.components.SkeletonBox
+import com.campusledger.app.ui.theme.LedgerMotion
+import com.campusledger.app.ui.theme.LedgerShapes
+import com.campusledger.app.ui.theme.LedgerSpacing
+import com.campusledger.app.ui.theme.LedgerTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
-import java.io.InputStream
+
+private enum class AnalyzeSourceMode { MONTHLY, FILE }
 
 private val ORDERED_LIST_PATTERN = Regex("^(\\d+)[.)]\\s+(.*)$")
 
 /**
- * AI 消费顾问页：月度分析、账单文件强脱敏预览、报告阅读与历史列表。
+ * 2.0 AI 消费顾问页（Spec 4.7 + 自定义分析人设）：
+ * - 清爽二级顶栏 + 右侧「历史」弹出历史报告 Sheet
+ * - 顾问风格 4 段 Segmented：温和 | 理性 | 毒舌 | 自定义（展开输入框 + 灵感词）
+ * - 分析内容双单选卡（月度分析 / 导出账单文件两步脱敏）
+ * - 长文 Markdown 报告直接在画布上排布（25sp 行高、3dp 品牌色引用条、隐私遮挡联动）
  */
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AiAdvisorScreen(
     viewModel: AiViewModel,
+    onNavigateBack: () -> Unit,
     onNavigateToSettings: () -> Unit,
     onShowSnackbar: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val colors = LedgerTheme.colors
+    val isPrivate = LedgerTheme.isPrivacyMode
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val scrollState = rememberScrollState()
 
-    // 从设置页配完 Key 返回时刷新配置快照
+    var sourceMode by remember { mutableStateOf(AnalyzeSourceMode.MONTHLY) }
+    var showHistorySheet by remember { mutableStateOf(false) }
+
     LaunchedEffect(Unit) { viewModel.refreshConfigSnapshot() }
 
     LaunchedEffect(uiState.snackbarMessage) {
@@ -88,562 +142,599 @@ fun AiAdvisorScreen(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
-
         scope.launch {
             val meta = withContext(Dispatchers.IO) { queryFileMeta(context, uri) }
             val displayName = meta.first ?: uri.lastPathSegment ?: "bills.csv"
-            val sizeBytes = meta.second
-
-            val validation = BillFileValidator.validate(displayName, sizeBytes)
+            val validation = BillFileValidator.validate(displayName, meta.second)
             val validName = validation.getOrNull()
             if (validName == null) {
                 onShowSnackbar(validation.exceptionOrNull()?.message ?: "文件校验失败")
                 return@launch
             }
-
-            val maxBytes = BillFileValidator.MAX_BILL_FILE_BYTES + 1L
             val bytes = withContext(Dispatchers.IO) {
                 runCatching {
-                    context.contentResolver.openInputStream(uri)?.use { input ->
-                        readBytesLimited(input, maxBytes)
-                    }
+                    readBytesBounded(context, uri, BillFileValidator.MAX_BILL_FILE_BYTES + 1L)
                 }.getOrNull()
             }
             if (bytes == null) {
-                onShowSnackbar("读取文件失败，或文件超过 10MB 上限")
+                onShowSnackbar("读取文件失败，请重新选择")
                 return@launch
             }
-
             viewModel.previewBillFile(validName, bytes)
         }
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        // 1. 当前 AI 状态条
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "AI 消费顾问",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = if (uiState.hasApiKey) {
-                                "当前模型：${uiState.currentModelLabel}"
-                            } else {
-                                "未配置 API Key，可使用离线规则简报"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    TextButton(onClick = onNavigateToSettings) {
-                        Text("去配置")
-                    }
-                }
-                Surface(
-                    shape = MaterialTheme.shapes.small,
-                    color = if (uiState.desensitized) {
-                        MaterialTheme.colorScheme.primaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.errorContainer
-                    },
-                    contentColor = if (uiState.desensitized) {
-                        MaterialTheme.colorScheme.onPrimaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.onErrorContainer
-                    }
-                ) {
-                    Text(
-                        text = if (uiState.desensitized) "隐私脱敏：已开启" else "隐私脱敏：已关闭",
-                        style = MaterialTheme.typography.labelSmall,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
-                }
-            }
-        }
-
-        // 2. 缺 Key 引导
-        if (!uiState.hasApiKey || uiState.missingKeyBannerMessage != null) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = MaterialTheme.shapes.medium,
-                color = MaterialTheme.colorScheme.tertiaryContainer,
-                contentColor = MaterialTheme.colorScheme.onTertiaryContainer
-            ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = uiState.missingKeyBannerMessage
-                            ?: "尚未配置 AI API Key。在线分析需要 Key，也可以直接生成离线规则简报。",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = onNavigateToSettings,
-                            enabled = !uiState.isAnalyzing
-                        ) {
-                            Text("前往配置 API Key")
-                        }
-                        OutlinedButton(
-                            onClick = { viewModel.analyzeMonthly(forceOfflineFallback = true) },
-                            enabled = !uiState.isAnalyzing
-                        ) {
-                            Text("一键生成离线规则简报")
-                        }
-                    }
-                }
-            }
-        }
-
-        // 3. 点评人设
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = "点评风格",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold
-                )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AiPresets.personas.forEach { persona ->
-                        FilterChip(
-                            selected = uiState.persona == persona.id,
-                            onClick = { viewModel.selectPersona(persona.id) },
-                            label = { Text(persona.label) },
-                            enabled = !uiState.isAnalyzing
-                        )
-                    }
-                }
-            }
-        }
-
-        // 4. 按月账单洞察
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(
-                    text = "按月账单洞察",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold
-                )
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
-                        onClick = viewModel::prevMonth,
-                        enabled = !uiState.isAnalyzing
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.ChevronLeft,
-                            contentDescription = "上月"
-                        )
-                    }
-                    Text(
-                        text = uiState.monthLabel,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.weight(1f)
-                    )
-                    IconButton(
-                        onClick = viewModel::nextMonth,
-                        enabled = !uiState.isAnalyzing
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.ChevronRight,
-                            contentDescription = "下月"
-                        )
-                    }
-                }
-
-                Button(
-                    onClick = { viewModel.analyzeMonthly(forceOfflineFallback = false) },
-                    enabled = !uiState.isAnalyzing,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    if (uiState.isAnalyzing) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.onPrimary
-                        )
-                        Text(text = "  分析中…")
-                    } else {
-                        Text("生成本月 AI 消费分析")
-                    }
-                }
-
-                OutlinedButton(
-                    onClick = { viewModel.analyzeMonthly(forceOfflineFallback = true) },
-                    enabled = !uiState.isAnalyzing,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("离线规则简报")
-                }
-            }
-        }
-
-        // 5. 账单文件强脱敏分析
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(
-                    text = "读取账单导出文件分析（自动强脱敏）",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    text = "直接选择微信 / 支付宝导出的 CSV / XLSX，先在本地查看脱敏计数与样本，确认无误再发给 AI。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Button(
-                    onClick = {
-                        pickFileLauncher.launch(
-                            arrayOf(
-                                "text/csv",
-                                "text/comma-separated-values",
-                                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                                "application/octet-stream",
-                                "*/*"
-                            )
-                        )
-                    },
-                    enabled = !uiState.isDesensitizingFile && !uiState.isAnalyzing,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    if (uiState.isDesensitizingFile) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.onPrimary
-                        )
-                        Text(text = "  正在脱敏预览…")
-                    } else {
-                        Text("选择账单文件并预览脱敏")
-                    }
-                }
-            }
-        }
-
-        // 6. 错误提示（可重试）
-        uiState.errorMessage?.let { message ->
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.errorContainer
-                ),
-                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-            ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = message,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onErrorContainer
-                    )
-                    TextButton(onClick = viewModel::loadReports) {
-                        Text("重新加载报告")
-                    }
-                }
-            }
-        }
-
-        // 7. 当前报告
-        uiState.selectedReport?.let { report ->
-            ReportCard(report = report)
-        }
-
-        // 8. 历史报告
-        if (uiState.isLoadingReports || uiState.reports.isNotEmpty()) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "历史报告（${uiState.reports.size}）",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f)
-                )
-                if (uiState.isLoadingReports) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(16.dp),
-                        strokeWidth = 2.dp
-                    )
-                }
-            }
-            uiState.reports.forEach { report ->
-                HistoryRow(
-                    report = report,
-                    selected = report.id == uiState.selectedReport?.id,
-                    onClick = { viewModel.selectReport(report) }
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(24.dp))
+    val launchFilePick = {
+        pickFileLauncher.launch(
+            arrayOf(
+                "text/csv",
+                "text/comma-separated-values",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                "application/octet-stream",
+                "*/*"
+            )
+        )
     }
 
-    // 8. 脱敏预览弹窗
-    val pending = uiState.pendingFilePreview
-    if (pending != null) {
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        containerColor = colors.canvas,
+        contentWindowInsets = WindowInsets(0),
+        topBar = {
+            LedgerSubTopBar(
+                title = "AI 消费顾问",
+                onNavigateBack = onNavigateBack,
+                showBottomHairline = scrollState.value > 0,
+                actions = {
+                    TextButton(onClick = { showHistorySheet = true }) {
+                        Text("历史", style = LedgerTheme.typography.chip, color = colors.brand)
+                    }
+                }
+            )
+        },
+        bottomBar = {
+            // 吸底操作栏（Spec 4.7.1）
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(colors.canvas)
+                    .navigationBarsPadding()
+                    .imePadding()
+            ) {
+                LedgerHairlineDivider()
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = LedgerSpacing.s20, vertical = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (sourceMode == AnalyzeSourceMode.FILE) {
+                        Text(
+                            text = "1 选择并预览脱敏   —   2 确认生成报告",
+                            style = LedgerTheme.typography.caption,
+                            color = colors.textSecondary
+                        )
+                    }
+                    LedgerPrimaryButton(
+                        text = when {
+                            uiState.isAnalyzing -> "正在分析…"
+                            uiState.isDesensitizingFile -> "正在脱敏解析…"
+                            sourceMode == AnalyzeSourceMode.FILE -> "选择账单文件并预览脱敏"
+                            uiState.hasApiKey -> "生成分析报告"
+                            else -> "生成离线规则简报"
+                        },
+                        loading = uiState.isAnalyzing || uiState.isDesensitizingFile,
+                        height = 52.dp,
+                        onClick = {
+                            if (sourceMode == AnalyzeSourceMode.FILE) {
+                                launchFilePick()
+                            } else {
+                                viewModel.analyzeMonthly(forceOfflineFallback = !uiState.hasApiKey)
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(
+                        text = if (uiState.hasApiKey) {
+                            "当前模型 ${uiState.currentModelLabel}"
+                        } else {
+                            "未配置 API Key（使用免费离线规则简报，可在设置页配置大模型）"
+                        },
+                        style = LedgerTheme.typography.caption,
+                        color = colors.textTertiary,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+        }
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .verticalScroll(scrollState)
+                .padding(horizontal = LedgerSpacing.s20, vertical = LedgerSpacing.s12),
+            verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s16)
+        ) {
+            uiState.missingKeyBannerMessage?.let { msg ->
+                LedgerBanner(
+                    title = msg,
+                    tone = BannerTone.Info,
+                    actionLabel = "去配置",
+                    onAction = onNavigateToSettings
+                )
+            }
+
+            uiState.errorMessage?.let { err ->
+                LedgerBanner(
+                    title = err,
+                    tone = BannerTone.Danger,
+                    actionLabel = "重试",
+                    onAction = { viewModel.analyzeMonthly(forceOfflineFallback = !uiState.hasApiKey) }
+                )
+            }
+
+            // ---------------- 1. 顾问风格（含自定义人设） ----------------
+            Column(verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s8)) {
+                GroupSectionHeader(text = "顾问风格", modifier = Modifier.padding(horizontal = 0.dp))
+                SegmentedControl(
+                    options = AiPresets.personas.map { it.id to it.label },
+                    selected = uiState.persona,
+                    onSelect = viewModel::selectPersona,
+                    height = 40.dp,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Crossfade(
+                    targetState = uiState.persona,
+                    animationSpec = tween(LedgerMotion.SHORT_MS),
+                    label = "personaDesc"
+                ) { p ->
+                    Text(
+                        text = personaDescription(p),
+                        style = LedgerTheme.typography.caption,
+                        color = colors.textSecondary
+                    )
+                }
+
+                AnimatedVisibility(
+                    visible = uiState.persona == AiPresets.PERSONA_CUSTOM,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(top = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        LedgerTextField(
+                            value = uiState.customPersonaPrompt,
+                            onValueChange = viewModel::updateCustomPersonaPrompt,
+                            label = "自定义分析人设提示词",
+                            placeholder = "例如：像严厉的理财教练，每条建议都要给出每周具体省钱金额",
+                            singleLine = false,
+                            minLines = 2,
+                            maxLines = 4,
+                            helperText = "自动保存，发送给 AI 时将严格按此风格复盘你的账单"
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            listOf(
+                                "严厉理财教练" to "像严厉的理财教练，直指冲动消费并给出每周省钱目标金额",
+                                "攒钱买设备规划师" to "以帮我半年攒够买电脑/手机资金为目标，拆解可压缩开销",
+                                "温柔学姐" to "像贴心的学姐，语气温暖有共情，给出轻松易坚持的省钱小习惯"
+                            ).forEach { (chipLabel, promptText) ->
+                                FilterPill(
+                                    label = chipLabel,
+                                    selected = uiState.customPersonaPrompt == promptText,
+                                    height = 30.dp,
+                                    onClick = { viewModel.updateCustomPersonaPrompt(promptText) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ---------------- 2. 分析内容双单选卡 ----------------
+            Column(verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s12)) {
+                GroupSectionHeader(text = "分析内容", modifier = Modifier.padding(horizontal = 0.dp))
+
+                SourceOptionCard(
+                    selected = sourceMode == AnalyzeSourceMode.MONTHLY,
+                    title = "月度分析",
+                    subtitle = "基于 ${uiState.monthLabel} 的分类汇总与趋势，不上传原始敏感明细",
+                    onClick = { sourceMode = AnalyzeSourceMode.MONTHLY }
+                ) {
+                    if (sourceMode == AnalyzeSourceMode.MONTHLY) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        MonthSwitcherBar(
+                            selectedMonth = uiState.selectedMonth,
+                            onPrevMonth = viewModel::prevMonth,
+                            onNextMonth = viewModel::nextMonth,
+                            onSelectMonth = viewModel::selectMonth
+                        )
+                    }
+                }
+
+                SourceOptionCard(
+                    selected = sourceMode == AnalyzeSourceMode.FILE,
+                    title = "账单文件深度分析",
+                    subtitle = "直接上传微信 / 支付宝导出文件，发送前强脱敏并支持逐行预览",
+                    onClick = { sourceMode = AnalyzeSourceMode.FILE }
+                )
+            }
+
+            // ---------------- 3. 报告阅读区（直接落画布，不套卡片，Spec 4.7.3） ----------------
+            if (uiState.isAnalyzing) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "正在分析 ${uiState.monthLabel} 账单，约需 15–25 秒…",
+                    style = LedgerTheme.typography.caption,
+                    color = colors.textSecondary
+                )
+                repeat(3) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SkeletonBox(modifier = Modifier.width(140.dp).height(18.dp))
+                        SkeletonBox(modifier = Modifier.fillMaxWidth().height(14.dp))
+                        SkeletonBox(modifier = Modifier.fillMaxWidth(0.88f).height(14.dp))
+                        SkeletonBox(modifier = Modifier.fillMaxWidth(0.72f).height(14.dp))
+                    }
+                }
+            } else {
+                val report = uiState.selectedReport
+                if (report != null) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    LedgerHairlineDivider()
+                    Spacer(modifier = Modifier.height(4.dp))
+                    EditorialReportSection(
+                        report = report,
+                        privacyMode = isPrivate,
+                        onCopyFull = {
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            cm?.setPrimaryClip(ClipData.newPlainText("campus_ledger_ai", report.reportMarkdown))
+                            onShowSnackbar("报告全文已复制")
+                        },
+                        onRegenerate = {
+                            viewModel.analyzeMonthly(forceOfflineFallback = !uiState.hasApiKey)
+                        }
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(24.dp))
+        }
+    }
+
+    // 脱敏预览 Sheet
+    uiState.pendingFilePreview?.let { pending ->
         FileDesensitizePreviewDialog(
-            fileName = pending.fileName,
-            preview = pending.preview,
+            pending = pending,
             hasApiKey = uiState.hasApiKey,
             isAnalyzing = uiState.isAnalyzing,
-            onDismiss = viewModel::dismissFilePreview,
-            onConfirmOnlineAnalyze = {
-                viewModel.confirmAnalyzePendingFile(forceOfflineFallback = false)
-            },
-            onConfirmOfflineFallback = {
-                viewModel.confirmAnalyzePendingFile(forceOfflineFallback = true)
-            }
+            onConfirmOnline = { viewModel.confirmAnalyzePendingFile(forceOfflineFallback = false) },
+            onConfirmOffline = { viewModel.confirmAnalyzePendingFile(forceOfflineFallback = true) },
+            onDismiss = viewModel::dismissFilePreview
         )
     }
-}
 
-// ---------------- 报告展示 ----------------
-
-@Composable
-private fun ReportCard(report: AIReportOut) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+    // 历史报告 Sheet（Spec 4.7.4）
+    if (showHistorySheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showHistorySheet = false },
+            containerColor = colors.sheet,
+            shape = LedgerShapes.sheetTop,
+            scrimColor = colors.scrim,
+            tonalElevation = 0.dp
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Surface(
-                    shape = MaterialTheme.shapes.small,
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                ) {
-                    Text(
-                        text = sourceLabelOf(report.sourceType),
-                        style = MaterialTheme.typography.labelSmall,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = LedgerSpacing.s20)
+                    .padding(bottom = LedgerSpacing.s24),
+                verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s12)
+            ) {
+                LedgerSheetPickerHeader(title = "历史报告", onClose = { showHistorySheet = false })
+                if (uiState.reports.isEmpty()) {
+                    LedgerEmptyState(
+                        icon = Icons.Rounded.QueryStats,
+                        title = "还没有生成过报告",
+                        subtitle = "点击下方「生成分析报告」即可沉淀你的月度消费复盘。"
                     )
-                }
-                Spacer(modifier = Modifier.weight(1f))
-                Text(
-                    text = report.createdAt.take(10),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            Text(
-                text = "${report.modelName.ifBlank { "未知模型" }} · " +
-                    AiPresets.personaLabel(report.persona) +
-                    if (report.yearMonth.isNotBlank()) " · ${report.yearMonth}" else "",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            Text(
-                text = if (report.desensitized) "隐私脱敏：已开启" else "隐私脱敏：已关闭",
-                style = MaterialTheme.typography.labelSmall,
-                color = if (report.desensitized) {
-                    MaterialTheme.colorScheme.primary
                 } else {
-                    MaterialTheme.colorScheme.error
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 420.dp)
+                    ) {
+                        item {
+                            LedgerCardList {
+                                uiState.reports.forEachIndexed { idx, item ->
+                                    val sourceLabel = if (item.sourceType == "exported_file") "账单文件" else "月度分析"
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                viewModel.selectReport(item)
+                                                showHistorySheet = false
+                                            }
+                                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text(
+                                                text = "${item.yearMonth} 消费复盘",
+                                                style = LedgerTheme.typography.listTitle,
+                                                color = if (item.id == uiState.selectedReport?.id) colors.brand else colors.textPrimary
+                                            )
+                                            Text(
+                                                text = "${AiPresets.personaLabel(item.persona)}   $sourceLabel   ${item.createdAt.take(10)}",
+                                                style = LedgerTheme.typography.caption,
+                                                color = colors.textSecondary
+                                            )
+                                        }
+                                        Icon(
+                                            imageVector = Icons.Rounded.ChevronRight,
+                                            contentDescription = null,
+                                            tint = colors.textTertiary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                    if (idx < uiState.reports.lastIndex) {
+                                        LedgerHairlineDivider(startIndent = 16.dp)
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
-            )
-
-            report.redactionStats?.let { stats ->
-                Text(
-                    text = "本次共脱敏 ${stats.totalRedacted} 处敏感信息",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
-
-            MarkdownText(markdown = report.reportMarkdown)
         }
     }
 }
 
 @Composable
-private fun HistoryRow(report: AIReportOut, selected: Boolean, onClick: () -> Unit) {
-    Card(
+private fun SourceOptionCard(
+    selected: Boolean,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    extra: @Composable () -> Unit = {}
+) {
+    val colors = LedgerTheme.colors
+    LedgerCardContent(
+        borderColor = if (selected) colors.brand else colors.hairline,
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = if (selected) {
-                MaterialTheme.colorScheme.secondaryContainer
-            } else {
-                MaterialTheme.colorScheme.surface
-            }
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = if (selected) 0.dp else 1.dp)
+        contentPadding = PaddingValues(16.dp)
     ) {
         Row(
-            modifier = Modifier.padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Column(modifier = Modifier.weight(1f)) {
+            Box(
+                modifier = Modifier
+                    .padding(top = 2.dp)
+                    .size(20.dp)
+                    .clip(CircleShape)
+                    .border(
+                        width = if (selected) 6.dp else 1.5.dp,
+                        color = if (selected) colors.brand else colors.stroke,
+                        shape = CircleShape
+                    )
+            )
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
-                    text = sourceLabelOf(report.sourceType) +
-                        (if (report.yearMonth.isNotBlank()) " · ${report.yearMonth}" else ""),
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium
+                    text = title,
+                    style = LedgerTheme.typography.cardTitle,
+                    color = colors.textPrimary
                 )
                 Text(
-                    text = "${report.modelName.ifBlank { "未知模型" }} · ${report.createdAt.take(10)}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            if (selected) {
-                Text(
-                    text = "查看中",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary
+                    text = subtitle,
+                    style = LedgerTheme.typography.bodySmall,
+                    color = colors.textSecondary
                 )
             }
         }
+        extra()
     }
 }
 
-/** 轻量 Markdown 渲染：标题 / 列表 / `**加粗**`，零第三方依赖 */
+/** 画布直排长文 Markdown 报告（Spec 4.7.3） */
 @Composable
-private fun MarkdownText(markdown: String) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        markdown.lines().forEach { rawLine ->
-            val line = rawLine.trimEnd()
+private fun EditorialReportSection(
+    report: AIReportOut,
+    privacyMode: Boolean,
+    onCopyFull: () -> Unit,
+    onRegenerate: () -> Unit
+) {
+    val colors = LedgerTheme.colors
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text(
+            text = "${report.yearMonth} 消费复盘",
+            style = LedgerTheme.typography.cardAmount,
+            color = colors.textPrimary
+        )
+        Text(
+            text = "${AiPresets.personaLabel(report.persona)}   ${report.modelName}   ${report.createdAt.take(16).replace("T", " ")}",
+            style = LedgerTheme.typography.caption,
+            color = colors.textTertiary
+        )
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        val maskedMarkdown = remember(report.reportMarkdown, privacyMode) {
+            AmountFormatter.maskYuanInText(report.reportMarkdown, privacyMode)
+        }
+        val lines = remember(maskedMarkdown) { maskedMarkdown.lines() }
+
+        lines.forEach { rawLine ->
+            val trimmed = rawLine.trim()
             when {
-                line.isBlank() -> Spacer(modifier = Modifier.height(4.dp))
-
-                line.startsWith("### ") -> Text(
-                    text = inlineBold(line.removePrefix("### ")),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold
-                )
-
-                line.startsWith("## ") -> Text(
-                    text = inlineBold(line.removePrefix("## ")),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
-
-                line.startsWith("# ") -> Text(
-                    text = inlineBold(line.removePrefix("# ")),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
-                )
-
-                line.startsWith("- ") || line.startsWith("* ") -> BulletRow(
-                    marker = "•",
-                    content = inlineBold(line.drop(2))
-                )
-
-                ORDERED_LIST_PATTERN.matches(line) -> {
-                    val match = ORDERED_LIST_PATTERN.matchEntire(line)
-                    BulletRow(
-                        marker = "${match?.groupValues?.getOrNull(1) ?: "1"}.",
-                        content = inlineBold(match?.groupValues?.getOrNull(2).orEmpty())
+                trimmed.isEmpty() -> Spacer(modifier = Modifier.height(4.dp))
+                trimmed == "---" || trimmed == "***" -> {
+                    LedgerHairlineDivider(modifier = Modifier.padding(vertical = 8.dp))
+                }
+                trimmed.startsWith("### ") -> {
+                    Text(
+                        text = parseInlineBold(trimmed.removePrefix("### ")),
+                        style = LedgerTheme.typography.reportH3,
+                        color = colors.textPrimary,
+                        modifier = Modifier.padding(top = 8.dp)
                     )
                 }
-
-                else -> Text(
-                    text = inlineBold(line),
-                    style = MaterialTheme.typography.bodyMedium
-                )
+                trimmed.startsWith("## ") -> {
+                    Text(
+                        text = parseInlineBold(trimmed.removePrefix("## ")),
+                        style = LedgerTheme.typography.reportH2,
+                        color = colors.textPrimary,
+                        modifier = Modifier.padding(top = 14.dp, bottom = 2.dp)
+                    )
+                }
+                trimmed.startsWith("# ") -> {
+                    Text(
+                        text = parseInlineBold(trimmed.removePrefix("# ")),
+                        style = LedgerTheme.typography.reportH1,
+                        color = colors.textPrimary,
+                        modifier = Modifier.padding(top = 16.dp, bottom = 4.dp)
+                    )
+                }
+                trimmed.startsWith("> ") -> {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(topEnd = 10.dp, bottomEnd = 10.dp))
+                            .background(colors.brandContainer.copy(alpha = 0.5f))
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(3.dp)
+                                .heightIn(min = 44.dp)
+                                .background(colors.brand)
+                        )
+                        Text(
+                            text = parseInlineBold(trimmed.removePrefix("> ")),
+                            style = LedgerTheme.typography.reportBody,
+                            color = colors.textPrimary,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                        )
+                    }
+                }
+                trimmed.startsWith("- ") || trimmed.startsWith("* ") -> {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .padding(top = 10.dp, end = 10.dp)
+                                .size(5.dp)
+                                .clip(CircleShape)
+                                .background(colors.textTertiary)
+                        )
+                        Text(
+                            text = parseInlineBold(trimmed.drop(2)),
+                            style = LedgerTheme.typography.reportBody,
+                            color = colors.textPrimary,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+                ORDERED_LIST_PATTERN.matches(trimmed) -> {
+                    val match = ORDERED_LIST_PATTERN.find(trimmed)
+                    val num = match?.groupValues?.getOrNull(1).orEmpty()
+                    val body = match?.groupValues?.getOrNull(2).orEmpty()
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Text(
+                            text = "$num.",
+                            style = LedgerTheme.typography.reportBody,
+                            color = colors.textSecondary,
+                            modifier = Modifier.width(24.dp)
+                        )
+                        Text(
+                            text = parseInlineBold(body),
+                            style = LedgerTheme.typography.reportBody,
+                            color = colors.textPrimary,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+                else -> {
+                    Text(
+                        text = parseInlineBold(trimmed),
+                        style = LedgerTheme.typography.reportBody,
+                        color = colors.textPrimary
+                    )
+                }
             }
         }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(LedgerSpacing.s12)
+        ) {
+            LedgerOutlineButton(
+                text = "复制全文",
+                onClick = onCopyFull,
+                modifier = Modifier.weight(1f)
+            )
+            LedgerOutlineButton(
+                text = "重新生成",
+                onClick = onRegenerate,
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        Text(
+            text = "AI 生成内容仅供参考，所有金额均来自你的账单统计。",
+            style = LedgerTheme.typography.caption,
+            color = colors.textTertiary,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth()
+        )
     }
 }
 
-@Composable
-private fun BulletRow(marker: String, content: AnnotatedString) {
-    Row(modifier = Modifier.fillMaxWidth()) {
-        Text(
-            text = marker,
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.padding(end = 6.dp)
-        )
-        Text(
-            text = content,
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.weight(1f)
-        )
-    }
-}
-
-/** 解析段落内 `**加粗**` */
-private fun inlineBold(text: String): AnnotatedString = buildAnnotatedString {
-    var index = 0
-    while (index < text.length) {
-        val start = text.indexOf("**", index)
+private fun parseInlineBold(raw: String): AnnotatedString = buildAnnotatedString {
+    var cursor = 0
+    while (cursor < raw.length) {
+        val start = raw.indexOf("**", cursor)
         if (start < 0) {
-            append(text.substring(index))
+            append(raw.substring(cursor))
             break
         }
-        val end = text.indexOf("**", start + 2)
+        val end = raw.indexOf("**", start + 2)
         if (end < 0) {
-            append(text.substring(index))
+            append(raw.substring(cursor))
             break
         }
-        append(text.substring(index, start))
-        withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
-            append(text.substring(start + 2, end))
+        append(raw.substring(cursor, start))
+        withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) {
+            append(raw.substring(start + 2, end))
         }
-        index = end + 2
+        cursor = end + 2
     }
 }
 
-// ---------------- 工具 ----------------
+private fun personaDescription(persona: String): String = when (persona) {
+    AiPresets.PERSONA_GENTLE -> "温和：先肯定进步，再给出轻松无压力的小步改善建议"
+    AiPresets.PERSONA_ROAST -> "毒舌：幽默点破高频冲动消费，直奔省钱核心"
+    AiPresets.PERSONA_CUSTOM -> "自定义：完全按你的专属人设提示词复盘消费与提建议"
+    else -> "理性：用数据说话，给出具体可执行的消费结构优化建议"
+}
 
-private fun sourceLabelOf(sourceType: String): String =
-    if (sourceType == "exported_file") "文件分析" else "月度分析"
-
-/** 读取系统文件选择器返回的文件名与大小 */
 private fun queryFileMeta(context: Context, uri: Uri): Pair<String?, Long?> {
     var name: String? = null
     var size: Long? = null
-
     runCatching {
         context.contentResolver.query(
             uri,
@@ -653,34 +744,29 @@ private fun queryFileMeta(context: Context, uri: Uri): Pair<String?, Long?> {
             null
         )?.use { cursor ->
             if (cursor.moveToFirst()) {
-                val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                val sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
-                if (nameIndex >= 0 && !cursor.isNull(nameIndex)) {
-                    name = cursor.getString(nameIndex)
-                }
-                if (sizeIndex >= 0 && !cursor.isNull(sizeIndex)) {
-                    size = cursor.getLong(sizeIndex)
-                }
+                val nIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                val sIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                if (nIdx >= 0 && !cursor.isNull(nIdx)) name = cursor.getString(nIdx)
+                if (sIdx >= 0 && !cursor.isNull(sIdx)) size = cursor.getLong(sIdx)
             }
         }
     }
-
     return name to size
 }
 
-/** 流式限长读取，超过上限返回 null，避免大文件 OOM */
-private fun readBytesLimited(input: InputStream, maxBytes: Long): ByteArray? {
-    val buffer = ByteArray(8192)
-    val output = ByteArrayOutputStream()
-    var total = 0L
-
-    while (true) {
-        val read = input.read(buffer)
-        if (read < 0) break
-        total += read
-        if (total > maxBytes) return null
-        output.write(buffer, 0, read)
+private fun readBytesBounded(context: Context, uri: Uri, maxBytes: Long): ByteArray? {
+    val input = context.contentResolver.openInputStream(uri) ?: return null
+    return input.use { stream ->
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        var total = 0L
+        while (total < maxBytes) {
+            val remaining = (maxBytes - total).coerceAtMost(buffer.size.toLong()).toInt()
+            val read = stream.read(buffer, 0, remaining)
+            if (read <= 0) break
+            out.write(buffer, 0, read)
+            total += read
+        }
+        out.toByteArray()
     }
-
-    return output.toByteArray()
 }

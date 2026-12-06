@@ -561,3 +561,51 @@ def test_ai_models_fetch_and_ssrf_and_sanitization(
     assert err_body["ok"] is False
     assert err_body["models"] == []
     assert SECRET_KEY not in err_body["message"]
+
+
+
+def test_ai_custom_persona_prompt(
+    client: TestClient,
+    auth_headers: dict[str, str],
+    monkeypatch,
+) -> None:
+    """校验自定义人设在月度分析与文件分析中注入 System Prompt 且离线兜底正常。"""
+    _enable_private_ai(monkeypatch)
+    captured: dict[str, object] = {}
+    _mock_ai_success(monkeypatch, captured)
+
+    custom_prompt = "像严厉的理财教练，每条建议都要给出每周省钱金额"
+    res = client.post(
+        "/api/v1/ai/analyze",
+        headers=auth_headers,
+        json={
+            "year_month": "2026-12",
+            "persona": "custom",
+            "custom_persona_prompt": custom_prompt,
+            "desensitized": True,
+            "use_offline_fallback": False,
+            "base_url": PRIVATE_BASE,
+            "api_key": SECRET_KEY,
+            "model_name": "deepseek-chat",
+        },
+    )
+    assert res.status_code == 200, res.text
+    assert res.json()["persona"] == "custom"
+    payload = captured["payload"]
+    assert isinstance(payload, dict)
+    system_content = payload["messages"][0]["content"]
+    assert custom_prompt in system_content
+
+    offline_file = client.post(
+        "/api/v1/ai/analyze-file",
+        headers=auth_headers,
+        files={"file": ("simple.csv", _simple_csv_bytes(), "text/csv")},
+        data={
+            "persona": "custom",
+            "custom_persona_prompt": custom_prompt,
+            "use_offline_fallback": "true",
+        },
+    )
+    assert offline_file.status_code == 200, offline_file.text
+    assert offline_file.json()["persona"] == "custom"
+    assert custom_prompt[:10] in offline_file.json()["report_markdown"]

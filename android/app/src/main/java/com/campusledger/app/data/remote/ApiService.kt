@@ -205,6 +205,7 @@ interface ApiService {
     suspend fun analyzeBillFile(
         @Part file: MultipartBody.Part,
         @Part("persona") persona: RequestBody,
+        @Part("custom_persona_prompt") customPersonaPrompt: RequestBody? = null,
         @Part("use_offline_fallback") useOfflineFallback: RequestBody,
         @Part("base_url") baseUrl: RequestBody? = null,
         @Part("api_key") apiKey: RequestBody? = null,

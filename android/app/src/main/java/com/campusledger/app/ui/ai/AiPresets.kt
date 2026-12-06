@@ -35,6 +35,7 @@ object AiPresets {
     const val PERSONA_GENTLE = "gentle"
     const val PERSONA_RATIONAL = "rational"
     const val PERSONA_ROAST = "roast"
+    const val PERSONA_CUSTOM = "custom"
 
     private val YEAR_MONTH_PATTERN = Regex("^\\d{4}-(0[1-9]|1[0-2])$")
 
@@ -87,9 +88,10 @@ object AiPresets {
     )
 
     val personas: List<AiPersonaOption> = listOf(
-        AiPersonaOption(PERSONA_GENTLE, "温和鼓励"),
-        AiPersonaOption(PERSONA_RATIONAL, "客观理性"),
-        AiPersonaOption(PERSONA_ROAST, "毒舌省钱教练")
+        AiPersonaOption(PERSONA_GENTLE, "温和"),
+        AiPersonaOption(PERSONA_RATIONAL, "理性"),
+        AiPersonaOption(PERSONA_ROAST, "毒舌"),
+        AiPersonaOption(PERSONA_CUSTOM, "自定义")
     )
 
     fun findById(id: String): AiProviderPreset =
@@ -125,6 +127,11 @@ object AiPresets {
     ): AiAnalyzePlan {
         val safeYearMonth = yearMonth?.trim()?.takeIf { YEAR_MONTH_PATTERN.matches(it) }
         val safePersona = persona.takeIf { id -> personas.any { it.id == id } } ?: PERSONA_RATIONAL
+        val customPrompt = if (safePersona == PERSONA_CUSTOM) {
+            prefs.aiCustomPersonaPrompt.trim().takeIf { it.isNotEmpty() }
+        } else {
+            null
+        }
 
         // 离线简报：绝不发送 Key / BaseUrl / Model
         if (forceOfflineFallback) {
@@ -132,6 +139,7 @@ object AiPresets {
                 AiAnalyzeRequest(
                     yearMonth = safeYearMonth,
                     persona = safePersona,
+                    customPersonaPrompt = customPrompt,
                     desensitized = prefs.aiDesensitized,
                     useOfflineFallback = true,
                     baseUrl = null,
@@ -155,6 +163,7 @@ object AiPresets {
             AiAnalyzeRequest(
                 yearMonth = safeYearMonth,
                 persona = safePersona,
+                customPersonaPrompt = customPrompt,
                 desensitized = prefs.aiDesensitized,
                 useOfflineFallback = false,
                 baseUrl = baseUrl,

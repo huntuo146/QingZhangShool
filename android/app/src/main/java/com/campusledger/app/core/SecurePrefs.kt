@@ -75,6 +75,11 @@ interface AppPreferences {
         get() = SecurePrefs.DEFAULT_EXPENSE_CATEGORY
         set(_) {}
 
+    /** AI 顾问自定义分析人设提示词 */
+    var aiCustomPersonaPrompt: String
+        get() = ""
+        set(_) {}
+
     /** 本地偏好变更版本号：供 Compose 页面实时响应主题与隐私等设置变更 */
     val preferencesVersion: StateFlow<Long>
         get() = DEFAULT_PREFERENCES_VERSION
@@ -209,6 +214,15 @@ class SecurePrefs(
             notifyPreferencesChanged()
         }
 
+    override var aiCustomPersonaPrompt: String
+        get() = readStringAllowEmpty(KEY_AI_CUSTOM_PERSONA_PROMPT, "")
+        set(value) {
+            runCatching {
+                prefs.edit().putString(KEY_AI_CUSTOM_PERSONA_PROMPT, value.trim().take(500)).apply()
+            }
+            notifyPreferencesChanged()
+        }
+
     // ---------------- AI 配置 ----------------
 
     override var aiProviderPreset: String
@@ -313,5 +327,6 @@ class SecurePrefs(
         private const val KEY_BUDGET_WARNING_PERCENT = "app_budget_warning_percent"
         private const val KEY_DEFAULT_OCR_MODE = "app_default_ocr_mode"
         private const val KEY_DEFAULT_EXPENSE_CATEGORY = "app_default_expense_category"
+        private const val KEY_AI_CUSTOM_PERSONA_PROMPT = "ai_custom_persona_prompt"
     }
 }

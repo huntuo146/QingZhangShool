@@ -319,11 +319,14 @@ class SettingsViewModel(
             }
     }
 
-    fun saveCurrentMonthBudget(limitCents: Int, onSuccess: () -> Unit) {
+    fun saveCurrentMonthBudget(limitCents: Int, warningPercent: Int? = null, onSuccess: () -> Unit) {
         if (_uiState.value.isSavingBudget) return
         if (limitCents <= 0) {
             _uiState.update { it.copy(snackbarMessage = "预算金额必须大于 0") }
             return
+        }
+        if (warningPercent != null) {
+            prefs.budgetWarningPercent = warningPercent
         }
 
         _uiState.update { it.copy(isSavingBudget = true) }
