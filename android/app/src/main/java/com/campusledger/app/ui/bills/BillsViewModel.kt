@@ -390,7 +390,7 @@ class BillsViewModel(
         viewModelScope.launch {
             try {
                 val compressedResult = withContext(Dispatchers.IO) {
-                    ImageCompressor.compressToTempJpeg(appContext, uri)
+                    runCatching { ImageCompressor.compressForOcr(appContext, uri) }
                 }
                 val compressedFile = compressedResult.getOrNull()
                 if (compressedFile == null) {
@@ -401,7 +401,7 @@ class BillsViewModel(
                     return@launch
                 }
 
-                splitRepository.ocrImage(compressedFile, effectiveMode)
+                splitRepository.ocrImageFile(compressedFile, effectiveMode)
                     .onSuccess { ocr ->
                         val draft = buildPersonalOcrDraft(ocr, prefs.defaultExpenseCategory)
                         _uiState.update {
