@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ipaddress
 import json
+import re
 import socket
 import time
 from typing import Any
@@ -13,7 +14,8 @@ import httpx
 
 from app.schemas.analytics import MonthlyAnalyticsOut
 
-_REQUEST_TIMEOUT_SECONDS = 45.0
+_REQUEST_TIMEOUT_SECONDS = 65.0
+_THINK_BLOCK_RE = re.compile(r"<think>.*?</think>", re.IGNORECASE | re.DOTALL)
 
 _PERSONA_INSTRUCTIONS = {
     "gentle": "语气温和、鼓励，先肯定用户，再提出小步改进建议。",
@@ -214,19 +216,83 @@ async def list_available_models(
     return models[:limit]
 
 
-async def chat_completion(
+def _extract_text_parts(raw_content: Any) -> str:
+    """兼容字符串与 OpenAI 多段 content 列表（跳过纯思考段）。"""
+    if isinstance(raw_content, str):
+        return raw_content
+    if isinstance(raw_content, list):
+        parts: list[str] = []
+        for item in raw_content:
+            if isinstance(item, str):
+                parts.append(item)
+            elif isinstance(item, dict):
+                item_type = str(item.get("type") or "").lower()
+                if item_type in {"thinking", "reasoning", "thought"}:
+                    continue
+                text_val = item.get("text")
+                if isinstance(text_val, str) and text_val:
+                    parts.append(text_val)
+        return "".join(parts)
+    return ""
+
+
+def _clean_model_output(raw_text: str) -> str:
+    """剥离部分推理模型混入正文中的 <think>...</think> 思考段。"""
+    text = (raw_text or "").strip()
+    if not text:
+        return ""
+    stripped = _THINK_BLOCK_RE.sub("", text).strip()
+    if stripped:
+        # 处理未闭合的截断 <think>：只保留标签前的有效正文
+        lower = stripped.lower()
+        open_idx = lower.find("<think>")
+        if open_idx >= 0:
+            return stripped[:open_idx].strip()
+        return stripped
+    return ""
+
+
+def _extract_choice_payload(data: Any) -> tuple[str, str, str]:
+    """提取 (清洗后正文, 推理文本, finish_reason)，兼容常见 OpenAI 网关变体。"""
+    if not isinstance(data, dict):
+        raise RuntimeError("上游模型响应格式异常")
+    choices = data.get("choices")
+    if not isinstance(choices, list) or not choices:
+        raise RuntimeError("上游模型响应缺少内容")
+    first = choices[0]
+    if not isinstance(first, dict):
+        raise RuntimeError("上游模型响应缺少内容")
+
+    finish_reason = str(first.get("finish_reason") or "").strip().lower()
+    message = first.get("message")
+    raw_content = ""
+    raw_reasoning = ""
+    if isinstance(message, dict):
+        raw_content = _extract_text_parts(message.get("content"))
+        raw_reasoning = _extract_text_parts(
+            message.get("reasoning_content") or message.get("reasoning")
+        )
+    if not raw_content and isinstance(first.get("text"), str):
+        raw_content = first["text"]
+
+    cleaned_content = _clean_model_output(raw_content)
+    return cleaned_content, raw_reasoning.strip(), finish_reason
+
+
+async def _post_chat_once(
     chat_url: str,
     api_key: str,
     model_name: str,
     messages: list[dict[str, Any]],
-    max_tokens: int = 1024,
-) -> tuple[str, int]:
-    """向 OpenAI 兼容接口发起一次异步请求，返回 (内容, 延迟毫秒)。"""
+    max_tokens: int,
+    temperature: float,
+) -> tuple[str, str, str, int]:
+    """执行单次 OpenAI 兼容 chat/completions 请求。"""
     payload = {
         "model": model_name,
         "messages": messages,
         "max_tokens": max_tokens,
-        "temperature": 0.7,
+        "temperature": temperature,
     }
     headers = {
         "Authorization": f"Bearer {api_key}",
@@ -274,12 +340,71 @@ async def chat_completion(
         data = response.json()
     except Exception:
         raise RuntimeError("上游模型响应格式异常") from None
-    try:
-        content = data["choices"][0]["message"]["content"]
-    except (KeyError, IndexError, TypeError):
-        raise RuntimeError("上游模型响应缺少内容") from None
 
-    return _sanitize_secret(str(content or ""), api_key), latency_ms
+    content, reasoning, finish_reason = _extract_choice_payload(data)
+    return content, reasoning, finish_reason, latency_ms
+
+
+async def chat_completion(
+    chat_url: str,
+    api_key: str,
+    model_name: str,
+    messages: list[dict[str, Any]],
+    max_tokens: int = 3072,
+    allow_reasoning_only: bool = False,
+    retry_on_empty: bool = True,
+) -> tuple[str, int]:
+    """向 OpenAI 兼容接口发起异步请求，返回 (非空内容, 延迟毫秒)。
+
+    对思考/推理模型及上游偶发空返回做双重兜底：
+    1) 放宽默认 max_tokens 至 3072，剥离 <think> 标签，兼容多段 content；
+    2) 若首次正文为空（如推理耗尽输出长度或上游空包），自动提额重试 1 次；
+    3) 仍为空时抛出清晰异常，绝不把空白报告当作成功写入历史。
+    """
+    content, reasoning, finish_reason, latency_ms = await _post_chat_once(
+        chat_url=chat_url,
+        api_key=api_key,
+        model_name=model_name,
+        messages=messages,
+        max_tokens=max_tokens,
+        temperature=0.7,
+    )
+    if content:
+        return _sanitize_secret(content, api_key), latency_ms
+    if allow_reasoning_only and reasoning:
+        return "OK", latency_ms
+
+    if retry_on_empty and not allow_reasoning_only:
+        retry_messages = list(messages)
+        if finish_reason == "length" or reasoning:
+            retry_messages.append(
+                {
+                    "role": "user",
+                    "content": "请直接输出简洁完整的三段式 Markdown 消费分析正文，不要输出冗长思考过程。",
+                }
+            )
+        retry_content, retry_reasoning, _, retry_latency = await _post_chat_once(
+            chat_url=chat_url,
+            api_key=api_key,
+            model_name=model_name,
+            messages=retry_messages,
+            max_tokens=max(max_tokens, 4096),
+            temperature=0.5,
+        )
+        total_latency = latency_ms + retry_latency
+        if retry_content:
+            return _sanitize_secret(retry_content, api_key), total_latency
+        if retry_reasoning or reasoning:
+            raise RuntimeError(
+                "上游推理模型思考过程过长导致未输出正文，请重试或切换标准对话模型（如 deepseek-chat）"
+            )
+        raise RuntimeError("上游模型本次返回空内容，请稍后重试或切换模型")
+
+    if reasoning:
+        raise RuntimeError(
+            "上游推理模型思考过程过长导致未输出正文，请重试或切换标准对话模型"
+        )
+    raise RuntimeError("上游模型本次返回空内容，请稍后重试")
 
 
 def build_ai_context(

@@ -179,14 +179,26 @@ class AiViewModel(
                 viewModelScope.launch {
                     aiRepository.analyzeMonthly(plan.request)
                         .onSuccess { report ->
-                            _uiState.update { current ->
-                                current.copy(
-                                    isAnalyzing = false,
-                                    reports = listOf(report) +
-                                        current.reports.filterNot { it.id == report.id },
-                                    selectedReport = report,
-                                    snackbarMessage = "AI 消费分析已生成"
-                                )
+                            if (report.reportMarkdown.isBlank()) {
+                                val emptyMsg = "上游模型本次未返回有效正文，请点击重试或切换标准对话模型"
+                                _uiState.update { current ->
+                                    current.copy(
+                                        isAnalyzing = false,
+                                        errorMessage = emptyMsg,
+                                        snackbarMessage = emptyMsg
+                                    )
+                                }
+                            } else {
+                                _uiState.update { current ->
+                                    current.copy(
+                                        isAnalyzing = false,
+                                        errorMessage = null,
+                                        reports = listOf(report) +
+                                            current.reports.filterNot { it.id == report.id },
+                                        selectedReport = report,
+                                        snackbarMessage = "AI 消费分析已生成"
+                                    )
+                                }
                             }
                         }
                         .onFailure { error ->
@@ -284,15 +296,28 @@ class AiViewModel(
                         modelName = config.modelName
                     )
                         .onSuccess { report ->
-                            _uiState.update { current ->
-                                current.copy(
-                                    isAnalyzing = false,
-                                    pendingFilePreview = null,
-                                    reports = listOf(report) +
-                                        current.reports.filterNot { it.id == report.id },
-                                    selectedReport = report,
-                                    snackbarMessage = "文件分析报告已生成"
-                                )
+                            if (report.reportMarkdown.isBlank()) {
+                                val emptyMsg = "上游模型本次未返回有效正文，请点击重试或切换标准对话模型"
+                                _uiState.update { current ->
+                                    current.copy(
+                                        isAnalyzing = false,
+                                        pendingFilePreview = null,
+                                        errorMessage = emptyMsg,
+                                        snackbarMessage = emptyMsg
+                                    )
+                                }
+                            } else {
+                                _uiState.update { current ->
+                                    current.copy(
+                                        isAnalyzing = false,
+                                        pendingFilePreview = null,
+                                        errorMessage = null,
+                                        reports = listOf(report) +
+                                            current.reports.filterNot { it.id == report.id },
+                                        selectedReport = report,
+                                        snackbarMessage = "文件分析报告已生成"
+                                    )
+                                }
                             }
                         }
                         .onFailure { error ->

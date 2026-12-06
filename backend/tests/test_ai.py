@@ -609,3 +609,111 @@ def test_ai_custom_persona_prompt(
     assert offline_file.status_code == 200, offline_file.text
     assert offline_file.json()["persona"] == "custom"
     assert custom_prompt[:10] in offline_file.json()["report_markdown"]
+
+
+def test_ai_empty_content_retry_and_think_strip(
+    client: TestClient,
+    db_session: Session,
+    auth_headers: dict[str, str],
+    monkeypatch,
+) -> None:
+    """校验空 content 自动重试成功、<think> 剥离、多段列表解析，以及连续空内容绝不写入空报告。"""
+    _enable_private_ai(monkeypatch)
+
+    # 1) 第一次返回空 content（推理耗尽 length），自动重试第二次返回带 <think> 与多段 list content
+    calls = {"count": 0}
+
+    async def fake_post_retry_ok(self, url, **kwargs):
+        calls["count"] += 1
+        if calls["count"] == 1:
+            return httpx.Response(
+                200,
+                json={
+                    "choices": [
+                        {
+                            "finish_reason": "length",
+                            "message": {
+                                "content": "",
+                                "reasoning_content": "先思考一下用户本月餐饮消费...",
+                            },
+                        }
+                    ]
+                },
+            )
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "finish_reason": "stop",
+                        "message": {
+                            "content": [
+                                {"type": "thinking", "text": "内部思考"},
+                                {
+                                    "type": "text",
+                                    "text": "<think>隐藏推理</think>\n## 消费画像一句话总结\n测试成功",
+                                },
+                            ]
+                        },
+                    }
+                ]
+            },
+        )
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", fake_post_retry_ok)
+    res_ok = client.post(
+        "/api/v1/ai/analyze",
+        headers=auth_headers,
+        json={
+            "year_month": "2026-12",
+            "persona": "rational",
+            "desensitized": True,
+            "base_url": PRIVATE_BASE,
+            "api_key": SECRET_KEY,
+            "model_name": "deepseek-reasoner",
+        },
+    )
+    assert res_ok.status_code == 200, res_ok.text
+    assert calls["count"] == 2
+    md = res_ok.json()["report_markdown"]
+    assert "## 消费画像一句话总结" in md
+    assert "<think>" not in md
+    assert "内部思考" not in md
+
+    # 2) 两次均返回空 content：必须返回 502 且不能把空报告写进历史表
+    before_count = len(db_session.scalars(select(AIReport)).all())
+
+    async def fake_post_always_empty(self, url, **kwargs):
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "finish_reason": "length",
+                        "message": {
+                            "content": None,
+                            "reasoning_content": "思考太长没有输出正文",
+                        },
+                    }
+                ]
+            },
+        )
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", fake_post_always_empty)
+    res_fail = client.post(
+        "/api/v1/ai/analyze",
+        headers=auth_headers,
+        json={
+            "year_month": "2026-12",
+            "persona": "rational",
+            "desensitized": True,
+            "base_url": PRIVATE_BASE,
+            "api_key": SECRET_KEY,
+            "model_name": "deepseek-reasoner",
+        },
+    )
+    assert res_fail.status_code == 502
+    assert "思考过程过长" in res_fail.json()["detail"]
+    after_count = len(db_session.scalars(select(AIReport)).all())
+    assert after_count == before_count
+

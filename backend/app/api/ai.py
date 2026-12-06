@@ -185,7 +185,9 @@ async def test_ai_connection(
             api_key,
             model_name,
             [{"role": "user", "content": "请回复 OK"}],
-            max_tokens=16,
+            max_tokens=64,
+            allow_reasoning_only=True,
+            retry_on_empty=False,
         )
     except RuntimeError as exc:
         latency_ms = int(round((time.perf_counter() - started_at) * 1000))
@@ -303,7 +305,12 @@ async def analyze_month(
                 status_code=status.HTTP_502_BAD_GATEWAY,
                 detail=_sanitize_secret(str(exc), api_key),
             ) from exc
-        report_markdown = _sanitize_secret(content, api_key)
+        report_markdown = _sanitize_secret(content, api_key).strip()
+        if not report_markdown:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="AI 模型本次未返回正文内容，请点击重试或切换标准对话模型",
+            )
         model_name = _sanitize_secret(model_input, api_key)
 
     stored = _store_report(
@@ -440,7 +447,12 @@ async def analyze_exported_file(
                 status_code=status.HTTP_502_BAD_GATEWAY,
                 detail=_sanitize_secret(str(exc), key),
             ) from exc
-        report_markdown = _sanitize_secret(content_text, key)
+        report_markdown = _sanitize_secret(content_text, key).strip()
+        if not report_markdown:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="AI 模型本次未返回正文内容，请点击重试或切换标准对话模型",
+            )
         model_name_value = _sanitize_secret(model_input, key)
 
     stored = _store_report(

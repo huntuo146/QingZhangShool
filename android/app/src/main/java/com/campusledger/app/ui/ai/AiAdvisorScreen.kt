@@ -569,9 +569,15 @@ private fun EditorialReportSection(
         val maskedMarkdown = remember(report.reportMarkdown, privacyMode) {
             AmountFormatter.maskYuanInText(report.reportMarkdown, privacyMode)
         }
-        val lines = remember(maskedMarkdown) { maskedMarkdown.lines() }
+        if (maskedMarkdown.isBlank()) {
+            LedgerBanner(
+                title = "该条历史报告正文为空（可能是上游模型当时返回异常），点击下方「重新生成」即可重新获取。",
+                tone = BannerTone.Warning
+            )
+        } else {
+            val lines = remember(maskedMarkdown) { maskedMarkdown.lines() }
 
-        lines.forEach { rawLine ->
+            lines.forEach { rawLine ->
             val trimmed = rawLine.trim()
             when {
                 trimmed.isEmpty() -> Spacer(modifier = Modifier.height(4.dp))
@@ -673,6 +679,7 @@ private fun EditorialReportSection(
                     )
                 }
             }
+        }
         }
 
         Spacer(modifier = Modifier.height(12.dp))
