@@ -346,30 +346,30 @@ git commit -m "feat(backend): add monthly analytics, anomaly detection, and Ridg
   - `OcrResponse` 字段：`detected_mode` (`"receipt" | "takeout"`), `items: list[{name, quantity, price_cents, confidence}]`, `detected_fees: list[{name, amount_cents}]`, `detected_discounts: list[{name, amount_cents}]`（正数表示优惠额）, `detected_extra_fee_cents: int`（`= sum(fees) - sum(discounts)`）, `detected_total_cents: int | None`, `diff_cents: int | None`, `raw_lines: list[str]`
   - 路由：`POST /api/v1/splits/ocr`（Multipart `file` + Form/Query `mode=auto|receipt|takeout`）
 
-- [ ] **Step 1: 编写双模式版面解析单测与低内存服务边界测试 `backend/tests/test_ocr.py`**
+- [x] **Step 1: 编写双模式版面解析单测与低内存服务边界测试 `backend/tests/test_ocr.py`**
 
 测试须覆盖（含 Review Focus #3）：
 - **纸质热敏小票版面解析单测**：构造模拟超市热敏小票 `OcrTextBox`（含店名/地址页眉、3 行商品与行尾价格、`合计 ¥56.50`、欢迎光临页脚），调用 `parse_ocr_boxes(..., mode="auto")`，验证 `detected_mode == "receipt"`、准确提取 3 个商品、`detected_total_cents == 5650`、`diff_cents == 0`。
 - **美团/饿了么外卖截图版面解析单测**：构造典型外卖截图 `OcrTextBox`（左侧缩略图留白、2 行折叠商品名 + 下方 `x2` 数量 + 右侧 `¥38.00`、另一道单行菜 `¥22.00`、`包装费 ¥3.00`、`配送费 ¥4.50`、`美团神券 -¥12.00`、`实付 ¥55.50`），调用 `parse_ocr_boxes(..., mode="auto")`，验证 `detected_mode == "takeout"`、多行商品名合并正确、`quantity == 2`、`detected_fees` 含包装费+配送费、`detected_discounts` 含神券 `1200`、`detected_extra_fee_cents == -450`、`detected_total_cents == 5550`、`diff_cents == 0`。
 - **异常文件与串行信号量测试**：上传损坏的非图片字节流调用 `POST /api/v1/splits/ocr`，验证返回 HTTP 400 且临时文件被清理；通过 mock `ocr_worker` 子进程验证两个并发请求被 `asyncio.Semaphore(1)` 严格串行化，不会重叠执行。
 
-- [ ] **Step 2: 运行测试确认失败**
+- [x] **Step 2: 运行测试确认失败**
 
 Run: `pytest backend/tests/test_ocr.py -v`
 Expected: FAIL
 
-- [ ] **Step 3: 实现 `ocr_parser.py`、`ocr_worker.py`、`ocr_service.py` 与 `POST /api/v1/splits/ocr`**
+- [x] **Step 3: 实现 `ocr_parser.py`、`ocr_worker.py`、`ocr_service.py` 与 `POST /api/v1/splits/ocr`**
 
 关键要求：
 - `ocr_worker.py`：作为独立脚本运行（`python -m app.services.ocr_worker <tmp_img_path> <mode>`），导入 `RapidOCR` 前通过环境变量设置 `OMP_NUM_THREADS=1`、`OPENBLAS_NUM_THREADS=1`，并在 `RapidOCR` 初始化参数禁用冗余内存池/限单线程；仅在 `receipt` 模式做轻量 CLAHE + 高置信度四边形透视矫正（未找到清晰轮廓安全回退原图），`takeout` 模式直接保持原截图几何不做透视变形；输出标准 JSON 到 stdout 后立刻退出进程归还系统内存。
 - `ocr_service.py`：校验文件大小 ≤ 10MB 与有效图像头，OpenCV 读取并等比压缩至长边 ≤ `ocr_max_image_edge`（1280px）写入临时文件，在 `async with _ocr_semaphore:` 保护下 `asyncio.create_subprocess_exec` 启动 `ocr_worker.py`（带 `ocr_subprocess_timeout_sec` 超时强杀与 `finally` 删除临时文件）。
 
-- [ ] **Step 4: 运行测试验证通过**
+- [x] **Step 4: 运行测试验证通过**
 
 Run: `pytest backend/tests/test_ocr.py -v`
 Expected: PASS
 
-- [ ] **Step 5: 提交代码**
+- [x] **Step 5: 提交代码**
 
 ```bash
 git add backend/app/schemas/splits.py backend/app/services/ocr_parser.py backend/app/services/ocr_worker.py backend/app/services/ocr_service.py backend/app/api/splits.py backend/app/main.py backend/tests/test_ocr.py
