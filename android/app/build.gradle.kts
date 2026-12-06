@@ -1,3 +1,5 @@
+import java.security.MessageDigest
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -33,7 +35,7 @@ val hasPresetServerUrl: Boolean = run {
 }
 
 val epPlainBytes: ByteArray = resolvedApiBaseUrl.toByteArray(Charsets.UTF_8)
-val epMaskBytes: ByteArray = java.security.MessageDigest.getInstance("SHA-256")
+val epMaskBytes: ByteArray = MessageDigest.getInstance("SHA-256")
     .digest(("campusledger-ep-v1|$resolvedApiBaseUrl").toByteArray(Charsets.UTF_8))
 val epMaskHex: String = epMaskBytes.joinToString("") { "%02x".format(it) }
 val epPayloadHex: String = ByteArray(epPlainBytes.size) { index ->
