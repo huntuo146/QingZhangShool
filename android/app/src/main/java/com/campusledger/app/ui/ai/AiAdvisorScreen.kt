@@ -361,18 +361,55 @@ fun AiAdvisorScreen(
             }
         }
 
-        // 6. 当前报告
+        // 6. 错误提示（可重试）
+        uiState.errorMessage?.let { message ->
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.errorContainer
+                ),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onErrorContainer
+                    )
+                    TextButton(onClick = viewModel::loadReports) {
+                        Text("重新加载报告")
+                    }
+                }
+            }
+        }
+
+        // 7. 当前报告
         uiState.selectedReport?.let { report ->
             ReportCard(report = report)
         }
 
-        // 7. 历史报告
-        if (uiState.reports.isNotEmpty()) {
-            Text(
-                text = "历史报告（${uiState.reports.size}）",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold
-            )
+        // 8. 历史报告
+        if (uiState.isLoadingReports || uiState.reports.isNotEmpty()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "历史报告（${uiState.reports.size}）",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f)
+                )
+                if (uiState.isLoadingReports) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp
+                    )
+                }
+            }
             uiState.reports.forEach { report ->
                 HistoryRow(
                     report = report,

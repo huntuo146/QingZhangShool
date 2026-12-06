@@ -298,7 +298,7 @@ git commit -m "feat(android): implement dual-mode receipt/takeout OCR review, AA
 关键要求：
 - 仅在调用 `/api/v1/ai/test` 与 `/api/v1/ai/analyze`（非离线模式）时从 `SecurePrefs` 读取 `apiKey` 随 HTTPS 请求体发送；UI 中 API Key 默认密码遮罩，带眼睛切换显示。
 
-- [ ] **Step 3: 审查并通过 GitHub Actions 单测与 APK 编译验证**
+- [x] **Step 3: 审查并通过 GitHub Actions 单测与 APK 编译验证**
 
 Expected: GitHub Actions 绿灯，真机可配置 DeepSeek/通义千问等模型并一键测试连通、生成脱敏消费分析报告、查看历史报告，以及无 Key 时使用离线简报。
 
@@ -334,7 +334,7 @@ git commit -m "feat(android): add customizable AI spending advisor and secure se
 
 Expected: `backend-ci.yml` 与 `android-apk.yml` 均 PASS，产出最终演示用 `campus-ledger-debug.apk`。
 
-- [ ] **Step 3: 编写根 `README.md` 并最终提交**
+- [x] **Step 3: 编写根 `README.md` 并最终提交**
 
 ```bash
 git add README.md android/
