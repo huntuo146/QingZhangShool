@@ -1,0 +1,119 @@
+package com.campusledger.app.data.repository
+
+import com.campusledger.app.data.remote.ApiErrorParser
+import com.campusledger.app.data.remote.ApiService
+import com.campusledger.app.data.remote.dto.GroupSettlementOut
+import com.campusledger.app.data.remote.dto.OcrResponse
+import com.campusledger.app.data.remote.dto.SettleAllResponse
+import com.campusledger.app.data.remote.dto.SplitBillCreate
+import com.campusledger.app.data.remote.dto.SplitBillOut
+import com.campusledger.app.data.remote.dto.SplitGroupCreate
+import com.campusledger.app.data.remote.dto.SplitGroupOut
+import com.campusledger.app.data.remote.dto.SplitSettlementCreate
+import com.campusledger.app.data.remote.dto.SplitSettlementOut
+import kotlinx.coroutines.CancellationException
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.RequestBody.Companion.asRequestBody
+import retrofit2.HttpException
+import java.io.File
+
+/**
+ * 分账 / OCR 仓库。
+ *
+ * 关键约定：
+ * - [ocrImageFile] 无论上传成功还是失败，**一定删除**本地临时压缩图（缓存目录不可无限增长）；
+ * - 三个 DELETE 端点检查 `isSuccessful`，失败抛 [HttpException]；
+ * - [CancellationException] 原样重抛，其他异常统一交给 [ApiErrorParser]。
+ */
+class SplitRepository(
+    private val api: ApiService
+) {
+
+    // ---------------- OCR ----------------
+
+    suspend fun ocrImageFile(file: File, mode: String = "auto"): Result<OcrResponse> =
+        try {
+            val part = MultipartBody.Part.createFormData(
+                "file",
+                file.name,
+                file.asRequestBody(IMAGE_JPEG)
+            )
+            Result.success(api.ocrSplitImage(part, mode))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(IllegalStateException(ApiErrorParser.extractMessage(e), e))
+        } finally {
+            runCatching { file.delete() }
+        }
+
+    // ---------------- 分账组 ----------------
+
+    suspend fun listSplitGroups(): Result<List<SplitGroupOut>> =
+        readCall { api.listSplitGroups() }
+
+    suspend fun createSplitGroup(body: SplitGroupCreate): Result<SplitGroupOut> =
+        writeCall { api.createSplitGroup(body) }
+
+    suspend fun deleteSplitGroup(groupId: Int): Result<Unit> = writeCall {
+        val response = api.deleteSplitGroup(groupId)
+        if (!response.isSuccessful) {
+            throw HttpException(response)
+        }
+    }
+
+    // ---------------- 组内分账单 ----------------
+
+    suspend fun listSplitBills(groupId: Int): Result<List<SplitBillOut>> =
+        readCall { api.listSplitBills(groupId) }
+
+    suspend fun createSplitBill(groupId: Int, body: SplitBillCreate): Result<SplitBillOut> =
+        writeCall { api.createSplitBill(groupId, body) }
+
+    suspend fun deleteSplitBill(billId: Int): Result<Unit> = writeCall {
+        val response = api.deleteSplitBill(billId)
+        if (!response.isSuccessful) {
+            throw HttpException(response)
+        }
+    }
+
+    // ---------------- 清账 ----------------
+
+    suspend fun getGroupSettlement(groupId: Int): Result<GroupSettlementOut> =
+        readCall { api.getGroupSettlement(groupId) }
+
+    suspend fun createSplitSettlement(
+        groupId: Int,
+        body: SplitSettlementCreate
+    ): Result<SplitSettlementOut> = writeCall { api.createSplitSettlement(groupId, body) }
+
+    suspend fun deleteSplitSettlement(settlementId: Int): Result<Unit> = writeCall {
+        val response = api.deleteSplitSettlement(settlementId)
+        if (!response.isSuccessful) {
+            throw HttpException(response)
+        }
+    }
+
+    suspend fun settleAllGroup(groupId: Int): Result<SettleAllResponse> =
+        writeCall { api.settleAllGroup(groupId) }
+
+    // ---------------- 内部实现 ----------------
+
+    private suspend fun <T> readCall(block: suspend () -> T): Result<T> = safeCall(block)
+
+    private suspend fun <T> writeCall(block: suspend () -> T): Result<T> = safeCall(block)
+
+    private suspend fun <T> safeCall(block: suspend () -> T): Result<T> =
+        try {
+            Result.success(block())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(IllegalStateException(ApiErrorParser.extractMessage(e), e))
+        }
+
+    companion object {
+        private val IMAGE_JPEG = "image/jpeg".toMediaType()
+    }
+}

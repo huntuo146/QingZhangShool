@@ -1,0 +1,689 @@
+package com.campusledger.app.ui.splits
+
+import android.content.Context
+import android.net.Uri
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.campusledger.app.core.ImageCompressor
+import com.campusledger.app.core.MoneyFormat
+import com.campusledger.app.data.remote.dto.GroupSettlementOut
+import com.campusledger.app.data.remote.dto.OcrResponse
+import com.campusledger.app.data.remote.dto.SplitBillOut
+import com.campusledger.app.data.remote.dto.SplitGroupCreate
+import com.campusledger.app.data.remote.dto.SplitGroupOut
+import com.campusledger.app.data.remote.dto.SplitSettlementCreate
+import com.campusledger.app.data.remote.dto.TransferItemOut
+import com.campusledger.app.data.repository.BillRepository
+import com.campusledger.app.data.repository.SplitRepository
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.time.LocalDate
+
+const val OCR_MODE_AUTO = "auto"
+const val OCR_MODE_RECEIPT = "receipt"
+const val OCR_MODE_TAKEOUT = "takeout"
+
+/**
+ * OCR 微调草稿：驱动 `OcrReviewScreen` 的全部可编辑状态。
+ *
+ * `sourceImageUri` 保留最近一次拍照 / 选图的 Uri，用于在微调页切换识别模式后一键重识别；
+ * 手写分账（[SplitsViewModel.openManualReview]）时为 null。
+ */
+data class OcrReviewDraft(
+    val mode: String = OCR_MODE_AUTO,
+    val detectedMode: String? = null,
+    val sourceImageUri: Uri? = null,
+    val title: String = "",
+    val payerName: String = "",
+    val items: List<EditableSplitItem> = emptyList(),
+    /** 配送 / 打包等正数附加费（元） */
+    val feeYuan: String = "",
+    /** 满减 / 红包等正数优惠（元），提交时自动取负 */
+    val discountYuan: String = "",
+    val detectedTotalCents: Int? = null,
+    val diffCents: Int? = null,
+    val rawLines: List<String> = emptyList()
+) {
+    /** 附加费与优惠输入格式错误提示；非空时必须阻断提交 */
+    val extraFeeError: String?
+        get() = when {
+            feeYuan.isNotBlank() && parseNonNegativeCents(feeYuan) == null ->
+                "附加费金额格式有误，请输入非负金额（最多两位小数）"
+
+            discountYuan.isNotBlank() && parseNonNegativeCents(discountYuan) == null ->
+                "优惠金额格式有误，请输入非负金额（最多两位小数）"
+
+            else -> null
+        }
+
+    /** 附加费 - 优惠（分为单位，可为负），供 [SplitFormValidator] 试算 */
+    val computedExtraFeeCents: Int
+        get() {
+            val fee = parseNonNegativeCents(feeYuan) ?: 0
+            val discount = parseNonNegativeCents(discountYuan) ?: 0
+            return fee - discount
+        }
+
+    private fun parseNonNegativeCents(raw: String): Int? {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return 0
+        val stripped = trimmed.trimStart('¥', '￥').replace(",", "").replace("，", "").trim()
+        if (stripped == "0" || stripped == "0.0" || stripped == "0.00") return 0
+        return MoneyFormat.parseYuanToCents(trimmed)
+    }
+}
+
+/** 分账页状态 */
+data class SplitsUiState(
+    val groups: List<SplitGroupOut> = emptyList(),
+    val selectedGroupId: Int? = null,
+    val bills: List<SplitBillOut> = emptyList(),
+    val settlement: GroupSettlementOut? = null,
+    val isLoadingGroups: Boolean = false,
+    val isLoadingDetail: Boolean = false,
+    val isRunningOcr: Boolean = false,
+    val isSubmitting: Boolean = false,
+    val errorMessage: String? = null,
+    val snackbarMessage: String? = null,
+    val reviewDraft: OcrReviewDraft? = null
+) {
+    val selectedGroup: SplitGroupOut?
+        get() = groups.firstOrNull { it.id == selectedGroupId }
+}
+
+/**
+ * 分账页 ViewModel：分账组 / 分账单 / OCR 微调 / 清账。
+ *
+ * 监听 [BillRepository.dataVersion]，首页一键载入演示数据后自动刷出示例分账组。
+ */
+class SplitsViewModel(
+    private val splitRepository: SplitRepository,
+    private val billRepository: BillRepository
+) : ViewModel() {
+
+    private val _uiState = MutableStateFlow(SplitsUiState())
+    val uiState: StateFlow<SplitsUiState> = _uiState.asStateFlow()
+
+    /** 拍照产生的原始临时文件（非压缩图），关闭微调页时删除 */
+    private var pendingCameraFile: File? = null
+
+    private var localIdCounter: Long = 0L
+
+    init {
+        viewModelScope.launch {
+            billRepository.dataVersion.drop(1).collect {
+                refreshAll()
+            }
+        }
+        viewModelScope.launch { refreshAll() }
+    }
+
+    // ---------------- 组与详情 ----------------
+
+    fun refreshAll() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingGroups = true, errorMessage = null) }
+            splitRepository.listSplitGroups()
+                .onSuccess { groups ->
+                    val previous = _uiState.value.selectedGroupId
+                    val selectedId = previous?.takeIf { id -> groups.any { it.id == id } }
+                        ?: groups.firstOrNull()?.id
+                    _uiState.update {
+                        it.copy(
+                            groups = groups,
+                            selectedGroupId = selectedId,
+                            isLoadingGroups = false,
+                            errorMessage = null
+                        )
+                    }
+                    if (selectedId != null) {
+                        loadDetail(selectedId)
+                    } else {
+                        _uiState.update { it.copy(bills = emptyList(), settlement = null) }
+                    }
+                }
+                .onFailure { error ->
+                    _uiState.update {
+                        it.copy(
+                            isLoadingGroups = false,
+                            errorMessage = error.message ?: "加载分账组失败"
+                        )
+                    }
+                }
+        }
+    }
+
+    fun selectGroup(groupId: Int) {
+        _uiState.update { it.copy(selectedGroupId = groupId) }
+        viewModelScope.launch { loadDetail(groupId) }
+    }
+
+    private suspend fun loadDetail(groupId: Int) {
+        _uiState.update { it.copy(isLoadingDetail = true) }
+
+        splitRepository.listSplitBills(groupId)
+            .onSuccess { bills -> _uiState.update { it.copy(bills = bills) } }
+            .onFailure { error ->
+                _uiState.update { it.copy(errorMessage = error.message ?: "加载组内分账单失败") }
+            }
+
+        splitRepository.getGroupSettlement(groupId)
+            .onSuccess { settlement -> _uiState.update { it.copy(settlement = settlement) } }
+            .onFailure {
+                // 无分账单时后端可能无方案，保持空态即可
+                _uiState.update { it.copy(settlement = null) }
+            }
+
+        splitRepository.listSplitGroups()
+            .onSuccess { groups -> _uiState.update { it.copy(groups = groups) } }
+
+        _uiState.update { it.copy(isLoadingDetail = false) }
+    }
+
+    // ---------------- 分账组管理 ----------------
+
+    fun createGroup(name: String, rawMembers: String, onSuccess: () -> Unit) {
+        if (_uiState.value.isSubmitting) return
+
+        val trimmedName = name.trim()
+        if (trimmedName.isEmpty()) {
+            snackbar("请填写分账组名称")
+            return
+        }
+
+        val members = rawMembers
+            .split(MEMBER_SEPARATOR)
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+
+        if (members.size !in 2..20) {
+            snackbar("分账组成员需为 2–20 人，当前 ${members.size} 人")
+            return
+        }
+        if (members.any { it.length > 32 }) {
+            snackbar("成员名称需为 1–32 个字符")
+            return
+        }
+
+        _uiState.update { it.copy(isSubmitting = true) }
+        viewModelScope.launch {
+            splitRepository.createSplitGroup(SplitGroupCreate(name = trimmedName, members = members))
+                .onSuccess { group ->
+                    _uiState.update {
+                        it.copy(
+                            isSubmitting = false,
+                            selectedGroupId = group.id,
+                            snackbarMessage = "分账组「${group.name}」已创建"
+                        )
+                    }
+                    onSuccess()
+                    refreshAll()
+                }
+                .onFailure { error ->
+                    _uiState.update {
+                        it.copy(
+                            isSubmitting = false,
+                            snackbarMessage = error.message ?: "创建分账组失败"
+                        )
+                    }
+                }
+        }
+    }
+
+    fun deleteCurrentGroup() {
+        val groupId = _uiState.value.selectedGroupId ?: return
+        if (_uiState.value.isSubmitting) return
+
+        _uiState.update { it.copy(isSubmitting = true) }
+        viewModelScope.launch {
+            splitRepository.deleteSplitGroup(groupId)
+                .onSuccess {
+                    _uiState.update {
+                        it.copy(
+                            isSubmitting = false,
+                            selectedGroupId = null,
+                            bills = emptyList(),
+                            settlement = null,
+                            snackbarMessage = "分账组已删除"
+                        )
+                    }
+                    refreshAll()
+                }
+                .onFailure { error ->
+                    _uiState.update {
+                        it.copy(
+                            isSubmitting = false,
+                            snackbarMessage = error.message ?: "删除分账组失败"
+                        )
+                    }
+                }
+        }
+    }
+
+    // ---------------- 微调草稿：打开 / 关闭 ----------------
+
+    /** 手写分账：打开空白草稿，默认 1 行全员参与的商品行 */
+    fun openManualReview() {
+        val group = _uiState.value.selectedGroup
+        if (group == null) {
+            snackbar("请先创建或选择一个分账组")
+            return
+        }
+
+        val members = group.members
+        pendingCameraFile = null
+        _uiState.update {
+            it.copy(
+                reviewDraft = OcrReviewDraft(
+                    mode = OCR_MODE_AUTO,
+                    title = "宿舍分账",
+                    payerName = members.firstOrNull().orEmpty(),
+                    items = listOf(
+                        EditableSplitItem(
+                            localId = nextLocalId(),
+                            name = "",
+                            quantity = 1,
+                            priceYuan = "",
+                            participants = members.toSet()
+                        )
+                    )
+                )
+            )
+        }
+    }
+
+    /**
+     * 拍照 / 选图后触发 OCR。
+     *
+     * @param cleanupOriginalFile 拍照产生的原始临时文件，关闭微调页时删除（可为 null）
+     */
+    fun runOcrFromUri(
+        context: Context,
+        uri: Uri,
+        mode: String,
+        cleanupOriginalFile: File? = null
+    ) {
+        if (_uiState.value.isRunningOcr) return
+        if (_uiState.value.selectedGroupId == null) {
+            snackbar("请先创建或选择一个分账组")
+            return
+        }
+        if (cleanupOriginalFile != null) {
+            deletePendingCameraFile()
+            pendingCameraFile = cleanupOriginalFile
+        }
+
+        _uiState.update { it.copy(isRunningOcr = true, snackbarMessage = null) }
+
+        viewModelScope.launch {
+            val result: Result<OcrResponse> = withContext(Dispatchers.IO) {
+                try {
+                    // 压缩后的临时图由 SplitRepository 在 finally 中删除
+                    val compressed = ImageCompressor.compressForOcr(context, uri)
+                    splitRepository.ocrImageFile(compressed, mode)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Result.failure(IllegalStateException(e.message ?: "图片处理失败", e))
+                }
+            }
+
+            result
+                .onSuccess { ocr ->
+                    _uiState.update {
+                        it.copy(
+                            isRunningOcr = false,
+                            reviewDraft = buildDraft(ocr = ocr, mode = mode, sourceUri = uri)
+                        )
+                    }
+                }
+                .onFailure { error ->
+                    if (_uiState.value.reviewDraft == null) {
+                        deletePendingCameraFile()
+                    }
+                    _uiState.update {
+                        it.copy(
+                            isRunningOcr = false,
+                            snackbarMessage = error.message ?: "OCR 识别失败，请重试或手动记账"
+                        )
+                    }
+                }
+        }
+    }
+
+    fun closeReview() {
+        deletePendingCameraFile()
+        _uiState.update { it.copy(reviewDraft = null) }
+    }
+
+    override fun onCleared() {
+        deletePendingCameraFile()
+        super.onCleared()
+    }
+
+    private fun deletePendingCameraFile() {
+        pendingCameraFile?.let { file ->
+            runCatching { if (file.exists()) file.delete() }
+        }
+        pendingCameraFile = null
+    }
+
+    // ---------------- 微调草稿：编辑 ----------------
+
+    fun updateReviewTitle(value: String) = updateDraft { it.copy(title = value) }
+
+    fun updateReviewPayer(value: String) = updateDraft { it.copy(payerName = value) }
+
+    fun updateReviewFeeYuan(value: String) = updateDraft { it.copy(feeYuan = value) }
+
+    fun updateReviewDiscountYuan(value: String) = updateDraft { it.copy(discountYuan = value) }
+
+    fun addReviewItem() = updateDraft { draft ->
+        draft.copy(
+            items = draft.items + EditableSplitItem(
+                localId = nextLocalId(),
+                name = "",
+                quantity = 1,
+                priceYuan = "",
+                participants = currentMembers().toSet()
+            )
+        )
+    }
+
+    fun removeReviewItem(localId: Long) = updateDraft { draft ->
+        draft.copy(items = draft.items.filterNot { it.localId == localId })
+    }
+
+    fun updateReviewItemName(localId: Long, value: String) = updateDraft { draft ->
+        draft.copy(
+            items = draft.items.map { item ->
+                if (item.localId == localId) item.copy(name = value) else item
+            }
+        )
+    }
+
+    fun updateReviewItemPrice(localId: Long, value: String) = updateDraft { draft ->
+        draft.copy(
+            items = draft.items.map { item ->
+                if (item.localId == localId) item.copy(priceYuan = value) else item
+            }
+        )
+    }
+
+    fun toggleReviewItemParticipant(localId: Long, member: String) = updateDraft { draft ->
+        draft.copy(
+            items = draft.items.map { item ->
+                if (item.localId != localId) {
+                    item
+                } else {
+                    val participants = if (member in item.participants) {
+                        item.participants - member
+                    } else {
+                        item.participants + member
+                    }
+                    item.copy(participants = participants)
+                }
+            }
+        )
+    }
+
+    fun selectAllParticipantsForItem(localId: Long) = updateDraft { draft ->
+        val members = currentMembers().toSet()
+        draft.copy(
+            items = draft.items.map { item ->
+                if (item.localId == localId) item.copy(participants = members) else item
+            }
+        )
+    }
+
+    // ---------------- 提交 / 删除 / 清账 ----------------
+
+    fun submitReviewBill() {
+        val state = _uiState.value
+        val draft = state.reviewDraft ?: return
+        if (state.isSubmitting) return
+
+        val groupId = state.selectedGroupId
+        if (groupId == null) {
+            snackbar("请先选择分账组")
+            return
+        }
+
+        val extraFeeError = draft.extraFeeError
+        if (extraFeeError != null) {
+            snackbar(extraFeeError)
+            return
+        }
+
+        val members = state.selectedGroup?.members.orEmpty()
+        val validation = SplitFormValidator.validate(
+            title = draft.title,
+            payerName = draft.payerName,
+            groupMembers = members,
+            items = draft.items,
+            extraFeeCents = draft.computedExtraFeeCents,
+            billDate = LocalDate.now().toString()
+        )
+
+        when (validation) {
+            is SplitValidationResult.Invalid -> snackbar(validation.message)
+
+            is SplitValidationResult.Valid -> {
+                _uiState.update { it.copy(isSubmitting = true) }
+                viewModelScope.launch {
+                    splitRepository.createSplitBill(groupId, validation.request)
+                        .onSuccess {
+                            _uiState.update {
+                                it.copy(isSubmitting = false, snackbarMessage = "分账单已保存")
+                            }
+                            closeReview()
+                            loadDetail(groupId)
+                        }
+                        .onFailure { error ->
+                            _uiState.update {
+                                it.copy(
+                                    isSubmitting = false,
+                                    snackbarMessage = error.message ?: "保存分账单失败"
+                                )
+                            }
+                        }
+                }
+            }
+        }
+    }
+
+    fun deleteBill(billId: Int) {
+        val groupId = _uiState.value.selectedGroupId ?: return
+        viewModelScope.launch {
+            splitRepository.deleteSplitBill(billId)
+                .onSuccess {
+                    _uiState.update { it.copy(snackbarMessage = "分账单已删除") }
+                    loadDetail(groupId)
+                }
+                .onFailure { error ->
+                    _uiState.update {
+                        it.copy(snackbarMessage = error.message ?: "删除分账单失败")
+                    }
+                }
+        }
+    }
+
+    fun markTransferPaid(transfer: TransferItemOut) {
+        val groupId = _uiState.value.selectedGroupId ?: return
+        if (transfer.amountCents <= 0) {
+            snackbar("转账金额无效")
+            return
+        }
+
+        viewModelScope.launch {
+            splitRepository.createSplitSettlement(
+                groupId,
+                SplitSettlementCreate(
+                    fromMember = transfer.fromMember,
+                    toMember = transfer.toMember,
+                    amountCents = transfer.amountCents
+                )
+            )
+                .onSuccess {
+                    _uiState.update {
+                        it.copy(
+                            snackbarMessage = "已标记「${transfer.fromMember} → ${transfer.toMember}」为已还"
+                        )
+                    }
+                    loadDetail(groupId)
+                }
+                .onFailure { error ->
+                    _uiState.update {
+                        it.copy(snackbarMessage = error.message ?: "标记还款失败")
+                    }
+                }
+        }
+    }
+
+    fun undoSettlement(settlementId: Int) {
+        val groupId = _uiState.value.selectedGroupId ?: return
+        viewModelScope.launch {
+            splitRepository.deleteSplitSettlement(settlementId)
+                .onSuccess {
+                    _uiState.update { it.copy(snackbarMessage = "已撤销该笔还款") }
+                    loadDetail(groupId)
+                }
+                .onFailure { error ->
+                    _uiState.update {
+                        it.copy(snackbarMessage = error.message ?: "撤销还款失败")
+                    }
+                }
+        }
+    }
+
+    fun settleAllCurrentGroup() {
+        val groupId = _uiState.value.selectedGroupId ?: return
+        if (_uiState.value.isSubmitting) return
+
+        _uiState.update { it.copy(isSubmitting = true) }
+        viewModelScope.launch {
+            splitRepository.settleAllGroup(groupId)
+                .onSuccess { result ->
+                    _uiState.update {
+                        it.copy(
+                            isSubmitting = false,
+                            snackbarMessage = "已整组结清：结算 ${result.billsSettled} 笔分账单"
+                        )
+                    }
+                    loadDetail(groupId)
+                }
+                .onFailure { error ->
+                    _uiState.update {
+                        it.copy(
+                            isSubmitting = false,
+                            snackbarMessage = error.message ?: "整组结清失败"
+                        )
+                    }
+                }
+        }
+    }
+
+    fun consumeSnackbar() {
+        _uiState.update { it.copy(snackbarMessage = null) }
+    }
+
+    // ---------------- 内部 ----------------
+
+    private fun buildDraft(ocr: OcrResponse, mode: String, sourceUri: Uri?): OcrReviewDraft {
+        val group = _uiState.value.selectedGroup
+        val members = group?.members.orEmpty()
+
+        val items = ocr.items.map { item ->
+            EditableSplitItem(
+                localId = nextLocalId(),
+                name = item.name,
+                quantity = item.quantity.coerceAtLeast(1),
+                priceYuan = MoneyFormat.formatCents(item.priceCents, withSymbol = false),
+                participants = members.toSet()
+            )
+        }.ifEmpty {
+            listOf(
+                EditableSplitItem(
+                    localId = nextLocalId(),
+                    name = "",
+                    quantity = 1,
+                    priceYuan = "",
+                    participants = members.toSet()
+                )
+            )
+        }
+
+        val feeCents = ocr.detectedFees.sumOf { it.amountCents }.takeIf { it > 0 }
+            ?: ocr.detectedExtraFeeCents.takeIf { it > 0 }
+
+        val discountCents = ocr.detectedDiscounts.sumOf { it.amountCents }.takeIf { it > 0 }
+            ?: ocr.detectedExtraFeeCents.takeIf { it < 0 }?.let { -it }
+
+        val defaultTitle = when (ocr.detectedMode) {
+            OCR_MODE_TAKEOUT -> "外卖拼单"
+            OCR_MODE_RECEIPT -> "小票分账"
+            else -> "宿舍分账"
+        }
+
+        return OcrReviewDraft(
+            mode = mode,
+            detectedMode = ocr.detectedMode,
+            sourceImageUri = sourceUri,
+            title = defaultTitle,
+            payerName = members.firstOrNull().orEmpty(),
+            items = items,
+            feeYuan = feeCents?.let { MoneyFormat.formatCents(it, withSymbol = false) }.orEmpty(),
+            discountYuan = discountCents?.let { MoneyFormat.formatCents(it, withSymbol = false) }.orEmpty(),
+            detectedTotalCents = ocr.detectedTotalCents,
+            diffCents = ocr.diffCents,
+            rawLines = ocr.rawLines
+        )
+    }
+
+    private fun currentMembers(): List<String> = _uiState.value.selectedGroup?.members.orEmpty()
+
+    private fun nextLocalId(): Long {
+        localIdCounter += 1
+        return localIdCounter
+    }
+
+    private fun snackbar(message: String) {
+        _uiState.update { it.copy(snackbarMessage = message) }
+    }
+
+    private inline fun updateDraft(transform: (OcrReviewDraft) -> OcrReviewDraft) {
+        _uiState.update { state ->
+            val draft = state.reviewDraft ?: return@update state
+            state.copy(reviewDraft = transform(draft))
+        }
+    }
+
+    companion object {
+        private val MEMBER_SEPARATOR = Regex("[,，、;；\\n\\r\\t]+")
+
+        fun Factory(
+            splitRepository: SplitRepository,
+            billRepository: BillRepository
+        ): ViewModelProvider.Factory =
+            object : ViewModelProvider.Factory {
+                @Suppress("UNCHECKED_CAST")
+                override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                    if (modelClass.isAssignableFrom(SplitsViewModel::class.java)) {
+                        return SplitsViewModel(splitRepository, billRepository) as T
+                    }
+                    throw IllegalArgumentException("未知的 ViewModel 类型: ${modelClass.name}")
+                }
+            }
+    }
+}

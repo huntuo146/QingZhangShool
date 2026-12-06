@@ -7,6 +7,7 @@ import com.campusledger.app.core.SecurePrefs
 import com.campusledger.app.data.remote.NetworkClient
 import com.campusledger.app.data.repository.AuthRepository
 import com.campusledger.app.data.repository.BillRepository
+import com.campusledger.app.data.repository.SplitRepository
 
 /**
  * 轻量手动依赖容器。
@@ -27,6 +28,9 @@ class AppContainer(context: Context) {
 
     /** 账单 / 分类 / 预算 / 洞察仓库（含跨页面数据版本信号） */
     val billRepository: BillRepository = BillRepository(networkClient.apiService)
+
+    /** 分账 / OCR 仓库 */
+    val splitRepository: SplitRepository = SplitRepository(networkClient.apiService)
 }
 
 /**

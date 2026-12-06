@@ -15,6 +15,15 @@ import com.campusledger.app.data.remote.dto.DemoClearResponse
 import com.campusledger.app.data.remote.dto.DemoLoadResponse
 import com.campusledger.app.data.remote.dto.ImportResult
 import com.campusledger.app.data.remote.dto.MonthlyAnalyticsOut
+import com.campusledger.app.data.remote.dto.OcrResponse
+import com.campusledger.app.data.remote.dto.SettleAllResponse
+import com.campusledger.app.data.remote.dto.SplitBillCreate
+import com.campusledger.app.data.remote.dto.SplitBillOut
+import com.campusledger.app.data.remote.dto.SplitGroupCreate
+import com.campusledger.app.data.remote.dto.SplitGroupOut
+import com.campusledger.app.data.remote.dto.SplitSettlementCreate
+import com.campusledger.app.data.remote.dto.SplitSettlementOut
+import com.campusledger.app.data.remote.dto.GroupSettlementOut
 import com.campusledger.app.data.remote.dto.TokenResponse
 import com.campusledger.app.data.remote.dto.UserOut
 import okhttp3.MultipartBody
@@ -117,4 +126,49 @@ interface ApiService {
 
     @GET("api/v1/analytics/monthly")
     suspend fun getMonthlyAnalytics(@Query("month") month: String? = null): MonthlyAnalyticsOut
+
+    // ---------------- 分账 / OCR ----------------
+
+    @Multipart
+    @POST("api/v1/splits/ocr")
+    suspend fun ocrSplitImage(
+        @Part file: MultipartBody.Part,
+        @Query("mode") mode: String = "auto"
+    ): OcrResponse
+
+    @GET("api/v1/splits/groups")
+    suspend fun listSplitGroups(): List<SplitGroupOut>
+
+    @POST("api/v1/splits/groups")
+    suspend fun createSplitGroup(@Body body: SplitGroupCreate): SplitGroupOut
+
+    @DELETE("api/v1/splits/groups/{id}")
+    suspend fun deleteSplitGroup(@Path("id") groupId: Int): Response<Unit>
+
+    @GET("api/v1/splits/groups/{id}/bills")
+    suspend fun listSplitBills(@Path("id") groupId: Int): List<SplitBillOut>
+
+    @POST("api/v1/splits/groups/{id}/bills")
+    suspend fun createSplitBill(
+        @Path("id") groupId: Int,
+        @Body body: SplitBillCreate
+    ): SplitBillOut
+
+    @DELETE("api/v1/splits/bills/{id}")
+    suspend fun deleteSplitBill(@Path("id") billId: Int): Response<Unit>
+
+    @GET("api/v1/splits/groups/{id}/settlement")
+    suspend fun getGroupSettlement(@Path("id") groupId: Int): GroupSettlementOut
+
+    @POST("api/v1/splits/groups/{id}/settlements")
+    suspend fun createSplitSettlement(
+        @Path("id") groupId: Int,
+        @Body body: SplitSettlementCreate
+    ): SplitSettlementOut
+
+    @DELETE("api/v1/splits/settlements/{id}")
+    suspend fun deleteSplitSettlement(@Path("id") settlementId: Int): Response<Unit>
+
+    @POST("api/v1/splits/groups/{id}/settle-all")
+    suspend fun settleAllGroup(@Path("id") groupId: Int): SettleAllResponse
 }

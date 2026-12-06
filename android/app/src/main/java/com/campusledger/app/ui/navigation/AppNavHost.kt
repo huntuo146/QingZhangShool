@@ -56,6 +56,8 @@ import com.campusledger.app.ui.bills.BillsScreen
 import com.campusledger.app.ui.bills.BillsViewModel
 import com.campusledger.app.ui.dashboard.DashboardScreen
 import com.campusledger.app.ui.dashboard.DashboardViewModel
+import com.campusledger.app.ui.splits.SplitsScreen
+import com.campusledger.app.ui.splits.SplitsViewModel
 import kotlinx.coroutines.launch
 
 private const val DEST_DASHBOARD = "dashboard"
@@ -219,16 +221,16 @@ fun AppNavHost(
                 )
             }
             composable(DEST_SPLITS) {
-                PlaceholderTabScreen(
-                    title = "分账",
-                    subtitle = "宿舍聚餐、团购、水电费的 AA 分账与结算记录。",
-                    username = username,
-                    serverUrl = serverUrl,
-                    upcoming = listOf(
-                        "创建分账小组与成员",
-                        "单人/多人分摊规则",
-                        "结算进度与一键清账"
-                    )
+                SplitsScreen(
+                    viewModel = viewModel<SplitsViewModel>(
+                        factory = SplitsViewModel.Factory(
+                            container.splitRepository,
+                            container.billRepository
+                        )
+                    ),
+                    onShowSnackbar = { message ->
+                        scope.launch { snackbarHostState.showSnackbar(message) }
+                    }
                 )
             }
             composable(DEST_AI) {

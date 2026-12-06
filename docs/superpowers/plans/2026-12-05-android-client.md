@@ -215,7 +215,7 @@ git commit -m "feat(android): implement login/register, server health check, and
 关键要求：
 - `AnalyticsCharts.kt` 使用原生 Jetpack Compose `Canvas` 绘制分类甜甜圈环图（含图例与百分比）与每日支出柱状/折线趋势图，空数据时优雅显示占位提示不崩溃。
 
-- [ ] **Step 3: 审查并通过 GitHub Actions 编译与单测验证**
+- [x] **Step 3: 审查并通过 GitHub Actions 编译与单测验证**
 
 Expected: GitHub Actions 绿灯，真机一键载入演示数据后首页图表、预算预警、预测卡片及账单改分类规则全流程可用。
 
@@ -247,12 +247,12 @@ git commit -m "feat(android): build insights dashboard charts and bill import/ca
   - `SplitsScreen`：分账组切换/新建（含自定义室友列表）、组内未结清总览与“最少转账清账卡片”（展示优化前后笔数对比、每条转账旁的“标记已还”按钮、已还记录撤销入口、“复制微信群结算文案”到剪贴板、“整组一键结清”二次确认弹窗）、组内分账单列表与“拍小票 / 选外卖截图 / 手动分账”入口。
   - `OcrReviewScreen`：模式切换（自动/纸质小票/外卖截图）、原图缩略图预览、`diff_cents != 0` 高亮核对提醒条、可增删改商品明细列表（商品名 + 金额 + 每项参与室友多选 Chip + 一键全员平摊）、识别出的配送/打包费与满减优惠可编辑区、垫付人选择与实时每人应付试算。
 
-- [ ] **Step 1: 编写分账微调表单校验单测 `OcrValidationTest.kt`**
+- [x] **Step 1: 编写分账微调表单校验单测 `OcrValidationTest.kt`**
 
 测试须覆盖（含 Review Focus #4）：
 - 商品列表为空、某商品金额为 0 或非法、某商品未勾选任何参与人、或负优惠大于商品总额导致实付 ≤ 0 时，`SplitFormValidator.validate` 返回具体错误定位；合法数据（含外卖配送费 + 满减净优惠）校验通过。
 
-- [ ] **Step 2: 实现 `ImageCompressor.kt`、`SplitDtos.kt`、`SplitRepository.kt`、`SplitsViewModel.kt`、`SplitsScreen.kt` 与 `OcrReviewScreen.kt`**
+- [x] **Step 2: 实现 `ImageCompressor.kt`、`SplitDtos.kt`、`SplitRepository.kt`、`SplitsViewModel.kt`、`SplitsScreen.kt` 与 `OcrReviewScreen.kt`**
 
 关键要求：
 - 拍照使用 `ActivityResultContracts.TakePicture` + `FileProvider`（避免旧版存储权限问题）；相册使用 `ActivityResultContracts.PickVisualMedia`（无需申请敏感相册全盘权限）。
@@ -262,7 +262,7 @@ git commit -m "feat(android): build insights dashboard charts and bill import/ca
 
 Expected: GitHub Actions 绿灯，真机可拍纸质小票、选美团/饿了么外卖截图、微调商品与优惠、保存分账并完成单笔还款确认与微信文本复制。
 
-- [ ] **Step 4: 提交代码**
+- [x] **Step 4: 提交代码**
 
 ```bash
 git add android/
