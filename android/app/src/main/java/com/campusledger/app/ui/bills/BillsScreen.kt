@@ -591,8 +591,7 @@ fun BillsScreen(
             onDismissRequest = { showOcrSourceSheet = false },
             containerColor = colors.sheet,
             shape = LedgerShapes.sheetTop,
-            scrimColor = colors.scrim,
-            tonalElevation = 0.dp
+            scrimColor = colors.scrim
         ) {
             Column(
                 modifier = Modifier
@@ -886,8 +885,7 @@ private fun ImportResultSheet(
         onDismissRequest = onDismiss,
         containerColor = colors.sheet,
         shape = LedgerShapes.sheetTop,
-        scrimColor = colors.scrim,
-        tonalElevation = 0.dp
+        scrimColor = colors.scrim
     ) {
         Column(
             modifier = Modifier

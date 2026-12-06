@@ -652,8 +652,7 @@ private fun ModelPickerSheet(
         sheetState = sheetState,
         containerColor = colors.sheet,
         shape = LedgerShapes.sheetTop,
-        scrimColor = colors.scrim,
-        tonalElevation = 0.dp
+        scrimColor = colors.scrim
     ) {
         Column(
             modifier = Modifier
@@ -750,8 +749,7 @@ private fun SingleChoiceSheet(
         onDismissRequest = onDismiss,
         containerColor = colors.sheet,
         shape = LedgerShapes.sheetTop,
-        scrimColor = colors.scrim,
-        tonalElevation = 0.dp
+        scrimColor = colors.scrim
     ) {
         Column(
             modifier = Modifier

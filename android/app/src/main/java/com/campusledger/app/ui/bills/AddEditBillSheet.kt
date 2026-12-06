@@ -76,6 +76,12 @@ import kotlin.math.abs
 
 private val DATE_PATTERN = Regex("^\\d{4}-\\d{2}-\\d{2}$")
 
+private data class CategoryCell(
+    val name: String,
+    val customId: Int? = null,
+    val isAdd: Boolean = false
+)
+
 /**
  * 个人记账 OCR 预填草稿：由小票 / 外卖截图识别生成，
  * 直接带入 [AddEditBillSheet] 供用户微调后保存为个人支出账单。
@@ -226,8 +232,7 @@ fun AddEditBillSheet(
         sheetState = sheetState,
         containerColor = colors.sheet,
         shape = LedgerShapes.sheetTop,
-        scrimColor = colors.scrim,
-        tonalElevation = 0.dp
+        scrimColor = colors.scrim
     ) {
         Column(
             modifier = Modifier
@@ -399,7 +404,6 @@ fun AddEditBillSheet(
                     }
                 }
 
-                data class CategoryCell(val name: String, val customId: Int? = null, val isAdd: Boolean = false)
                 val cells = buildList {
                     presets.forEach { add(CategoryCell(it)) }
                     customCategories.forEach { c ->

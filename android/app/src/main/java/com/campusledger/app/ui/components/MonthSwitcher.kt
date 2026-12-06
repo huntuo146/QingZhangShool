@@ -168,8 +168,7 @@ private fun MonthPickerSheet(
         onDismissRequest = onDismiss,
         containerColor = colors.sheet,
         shape = LedgerShapes.sheetTop,
-        scrimColor = colors.scrim,
-        tonalElevation = 0.dp
+        scrimColor = colors.scrim
     ) {
         Column(
             modifier = Modifier
@@ -292,8 +291,7 @@ fun BudgetSettingSheet(
         sheetState = sheetState,
         containerColor = colors.sheet,
         shape = LedgerShapes.sheetTop,
-        scrimColor = colors.scrim,
-        tonalElevation = 0.dp
+        scrimColor = colors.scrim
     ) {
         Column(
             modifier = Modifier
