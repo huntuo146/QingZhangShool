@@ -40,6 +40,9 @@ class AuthRepository(
         return normalized
     }
 
+    /** 恢复安装包内置默认服务器地址 */
+    fun resetServerBaseUrlToDefault(): String = prefs.resetServerBaseUrlToDefault()
+
     // ---------------- 远端调用 ----------------
 
     suspend fun checkHealth(): Result<HealthResponse> = safeApiCall { api.health() }

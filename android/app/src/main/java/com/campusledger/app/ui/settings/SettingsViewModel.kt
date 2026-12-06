@@ -181,6 +181,20 @@ class SettingsViewModel(
         }
     }
 
+    /** 恢复安装包内置默认服务器地址 */
+    fun resetServerToDefault() {
+        if (_uiState.value.isTestingServer) return
+        val defaultUrl = authRepository.resetServerBaseUrlToDefault()
+        _uiState.update {
+            it.copy(
+                serverUrlInput = defaultUrl,
+                serverIsError = false,
+                serverMessage = "已恢复内置默认地址：$defaultUrl",
+                snackbarMessage = "已恢复默认服务器地址"
+            )
+        }
+    }
+
     fun saveAndTestServer() {
         if (_uiState.value.isTestingServer) return
 

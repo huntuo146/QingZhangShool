@@ -101,6 +101,19 @@ class AuthViewModel(
         }
     }
 
+    /** 恢复安装包内置默认服务器地址 */
+    fun resetServerToDefault() {
+        if (_uiState.value.isTestingHealth) return
+        val defaultUrl = authRepository.resetServerBaseUrlToDefault()
+        _uiState.update {
+            it.copy(
+                serverUrlInput = defaultUrl,
+                healthIsError = false,
+                healthMessage = "已恢复内置默认地址：$defaultUrl"
+            )
+        }
+    }
+
     /** 先规范化保存地址，再调用 `GET /health` 并回填结果 */
     fun saveAndTestServer() {
         val state = _uiState.value

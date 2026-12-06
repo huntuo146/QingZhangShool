@@ -42,6 +42,9 @@ interface AppPreferences {
 
     /** 清空会话（token + username），保留服务器地址与 AI 配置 */
     fun clearSession()
+
+    /** 清除自定义覆盖，恢复安装包内置默认服务器地址并返回规范化后的地址 */
+    fun resetServerBaseUrlToDefault(): String = serverBaseUrl
 }
 
 /**
@@ -93,20 +96,27 @@ class SecurePrefs(
 
     override var serverBaseUrl: String
         get() {
+            val normalizedDefault = UrlNormalizer.normalizeBaseUrl(defaultBaseUrl)
+                .getOrElse { HARDCODED_FALLBACK_BASE_URL }
             val stored = readString(KEY_SERVER_BASE_URL).orEmpty()
-            val candidate = if (stored.isBlank()) defaultBaseUrl else stored
+            // 旧开发包曾存过 10.0.2.2，覆盖安装已预置正式地址的新包时自动切到正式地址
+            val shouldUseDefault = stored.isBlank() ||
+                (stored == HARDCODED_FALLBACK_BASE_URL && normalizedDefault != HARDCODED_FALLBACK_BASE_URL)
+            val candidate = if (shouldUseDefault) normalizedDefault else stored
 
-            return UrlNormalizer.normalizeBaseUrl(candidate).getOrElse {
-                // 存储值非法：回退默认地址；默认值本身再非法时退回硬编码回环地址
-                UrlNormalizer.normalizeBaseUrl(defaultBaseUrl)
-                    .getOrElse { HARDCODED_FALLBACK_BASE_URL }
-            }
+            return UrlNormalizer.normalizeBaseUrl(candidate).getOrElse { normalizedDefault }
         }
         set(value) {
             // 只持久化合法地址，非法输入直接忽略（UI 侧应先用 UrlNormalizer 校验并提示）
             val normalized = UrlNormalizer.normalizeBaseUrl(value).getOrNull() ?: return
             writeString(KEY_SERVER_BASE_URL, normalized)
         }
+
+    override fun resetServerBaseUrlToDefault(): String {
+        writeString(KEY_SERVER_BASE_URL, null)
+        return UrlNormalizer.normalizeBaseUrl(defaultBaseUrl)
+            .getOrElse { HARDCODED_FALLBACK_BASE_URL }
+    }
 
     // ---------------- AI 配置 ----------------
 

@@ -50,7 +50,7 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Resolve default API base URL
+      - name: Resolve default API base URL override
         id: api_url
         env:
           INPUT_API_URL: ${{ github.event.inputs.default_api_base_url }}
@@ -58,25 +58,33 @@ jobs:
         run: |
           set -euo pipefail
           API_URL="${INPUT_API_URL:-}"
+          SOURCE="workflow_dispatch input"
           if [ -z "$API_URL" ]; then
             API_URL="${VAR_API_URL:-}"
+            SOURCE="repository variable DEFAULT_API_BASE_URL"
           fi
-          if [ -z "$API_URL" ]; then
-            API_URL="http://10.0.2.2:8000/"
+          if [ -n "$API_URL" ]; then
+            case "$API_URL" in
+              */) ;;
+              *) API_URL="${API_URL}/" ;;
+            esac
+            echo "API_URL=$API_URL" >> "$GITHUB_OUTPUT"
+            echo "Using API base URL override from ${SOURCE}: $API_URL"
+          else
+            echo "API_URL=" >> "$GITHUB_OUTPUT"
+            echo "No workflow override set; using android/gradle.properties (or build.gradle.kts fallback)."
           fi
-          case "$API_URL" in
-            */) ;;
-            *) API_URL="${API_URL}/" ;;
-          esac
-          echo "API_URL=$API_URL" >> "$GITHUB_OUTPUT"
-          echo "Using API base URL: $API_URL"
 
       - name: Unit tests and assemble debug APK
         env:
           API_URL: ${{ steps.api_url.outputs.API_URL }}
         run: |
           set -euo pipefail
-          gradle -p android -PdefaultApiBaseUrl="$API_URL" testDebugUnitTest assembleDebug --stacktrace
+          if [ -n "${API_URL:-}" ]; then
+            gradle -p android -PdefaultApiBaseUrl="$API_URL" testDebugUnitTest assembleDebug --stacktrace
+          else
+            gradle -p android testDebugUnitTest assembleDebug --stacktrace
+          fi
 
       - name: Upload debug APK
         if: always()

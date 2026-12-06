@@ -6,13 +6,13 @@ plugins {
 
 /**
  * 动态后端地址注入：
- * 1) 优先 Gradle 属性 -PdefaultApiBaseUrl=...
+ * 1) 优先 Gradle 属性 -PdefaultApiBaseUrl=... 或 android/gradle.properties 中的 defaultApiBaseUrl
  * 2) 其次环境变量 DEFAULT_API_BASE_URL
  * 3) 最后回退模拟器回环地址 http://10.0.2.2:8000/
  * 统一 trim()、补齐尾部 "/"（Retrofit 强制要求），再转义为 Java 字符串字面量，
- * 最终写入 BuildConfig.DEFAULT_API_BASE_URL。
+ * 最终写入 BuildConfig.DEFAULT_API_BASE_URL 与 BuildConfig.HAS_PRESET_SERVER_URL。
  */
-val defaultApiBaseUrl: String = run {
+val resolvedApiBaseUrl: String = run {
     val fromProperty = (project.findProperty("defaultApiBaseUrl") as? String)?.trim()
     val fromEnvironment = System.getenv("DEFAULT_API_BASE_URL")?.trim()
 
@@ -22,11 +22,21 @@ val defaultApiBaseUrl: String = run {
         else -> "http://10.0.2.2:8000/"
     }
 
-    val normalized = if (raw.endsWith("/")) raw else "${raw}/"
-    normalized
-        .replace("\\", "\\\\")
-        .replace("\"", "\\\"")
+    if (raw.endsWith("/")) raw else "${raw}/"
 }
+
+val hasPresetServerUrl: Boolean = run {
+    val lower = resolvedApiBaseUrl.lowercase()
+    !lower.contains("://10.0.2.2") &&
+        !lower.contains("://localhost") &&
+        !lower.contains("://127.0.0.1")
+}
+
+val defaultApiBaseUrl: String = resolvedApiBaseUrl
+    .replace("\\", "\\\\")
+    .replace("\"", "\\\"")
+
+logger.lifecycle("[CampusLedger] DEFAULT_API_BASE_URL=$resolvedApiBaseUrl (preset=$hasPresetServerUrl)")
 
 android {
     namespace = "com.campusledger.app"
@@ -43,6 +53,7 @@ android {
 
         // 服务端地址在这里注入，运行时可被 SecurePrefs 覆盖（免重启切换）
         buildConfigField("String", "DEFAULT_API_BASE_URL", "\"$defaultApiBaseUrl\"")
+        buildConfigField("boolean", "HAS_PRESET_SERVER_URL", hasPresetServerUrl.toString())
     }
 
     buildTypes {

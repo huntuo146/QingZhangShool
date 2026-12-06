@@ -46,6 +46,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.campusledger.app.BuildConfig
 import com.campusledger.app.ui.ai.AiPresets
 
 /**
@@ -303,10 +304,16 @@ private fun ServerCard(uiState: SettingsUiState, viewModel: SettingsViewModel) {
                 value = uiState.serverUrlInput,
                 onValueChange = viewModel::updateServerUrlInput,
                 label = { Text("后端地址（以 / 结尾）") },
-                placeholder = { Text("http://10.0.2.2:8000/") },
+                placeholder = { Text(BuildConfig.DEFAULT_API_BASE_URL) },
                 singleLine = true,
                 enabled = !uiState.isTestingServer,
                 modifier = Modifier.fillMaxWidth()
+            )
+
+            Text(
+                text = "安装包内置默认：${BuildConfig.DEFAULT_API_BASE_URL}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
             Button(
@@ -325,6 +332,16 @@ private fun ServerCard(uiState: SettingsUiState, viewModel: SettingsViewModel) {
                 Text(
                     if (uiState.isTestingServer) "测试中…" else "保存并测试连接（/health）"
                 )
+            }
+
+            if (uiState.serverUrlInput.trim() != BuildConfig.DEFAULT_API_BASE_URL) {
+                OutlinedButton(
+                    onClick = viewModel::resetServerToDefault,
+                    enabled = !uiState.isTestingServer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("恢复内置默认地址")
+                }
             }
 
             uiState.serverMessage?.let { message ->

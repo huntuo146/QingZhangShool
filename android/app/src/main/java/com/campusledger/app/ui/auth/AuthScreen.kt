@@ -30,6 +30,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
@@ -50,6 +51,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.campusledger.app.BuildConfig
 import com.campusledger.app.R
 
 /**
@@ -193,8 +195,12 @@ fun AuthScreen(
             ServerConfigSection(viewModel = viewModel, uiState = uiState)
 
             Text(
-                text = "首次使用建议先展开「配置服务器地址」测试连通性：模拟器填 http://10.0.2.2:8000/，" +
-                    "真机填电脑局域网 IP。",
+                text = if (BuildConfig.HAS_PRESET_SERVER_URL) {
+                    "已内置服务器地址，直接注册或登录即可使用；如需切换自定义后端可展开上方设置。"
+                } else {
+                    "首次使用建议先展开「配置服务器地址」测试连通性：模拟器填 http://10.0.2.2:8000/，" +
+                        "真机填电脑局域网 IP 或部署域名。"
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.fillMaxWidth()
@@ -251,7 +257,11 @@ private fun ServerConfigSection(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "配置服务器地址",
+                    text = if (BuildConfig.HAS_PRESET_SERVER_URL) {
+                        "高级：服务器地址设置（已预置）"
+                    } else {
+                        "配置服务器地址"
+                    },
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f)
@@ -276,7 +286,7 @@ private fun ServerConfigSection(
                         value = uiState.serverUrlInput,
                         onValueChange = viewModel::updateServerUrlInput,
                         label = { Text("后端地址（以 / 结尾）") },
-                        placeholder = { Text("http://10.0.2.2:8000/") },
+                        placeholder = { Text(BuildConfig.DEFAULT_API_BASE_URL) },
                         singleLine = true,
                         enabled = !uiState.isTestingHealth,
                         modifier = Modifier.fillMaxWidth()
@@ -301,6 +311,19 @@ private fun ServerConfigSection(
                         Text(
                             text = if (uiState.isTestingHealth) "正在测试…" else "保存并测试连接"
                         )
+                    }
+
+                    if (uiState.serverUrlInput.trim() != BuildConfig.DEFAULT_API_BASE_URL) {
+                        OutlinedButton(
+                            onClick = {
+                                focusManager.clearFocus()
+                                viewModel.resetServerToDefault()
+                            },
+                            enabled = !uiState.isTestingHealth,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("恢复内置默认地址")
+                        }
                     }
 
                     uiState.healthMessage?.let { message ->
