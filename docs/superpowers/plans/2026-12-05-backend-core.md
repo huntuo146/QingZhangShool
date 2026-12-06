@@ -398,30 +398,30 @@ git commit -m "feat(backend): add low-memory dual-mode receipt and takeout OCR e
     - `POST /api/v1/splits/groups/{group_id}/settlements`（记录单笔已还转账）、`DELETE /api/v1/splits/settlements/{settlement_id}`（撤销）
     - `POST /api/v1/splits/groups/{group_id}/settle-all`（标记当前未结清 `split_bills.is_settled=True` 并归档 `split_settlements.is_archived=True`）
 
-- [ ] **Step 1: 编写精准分账、余数守恒与清账核销测试 `backend/tests/test_splits.py`**
+- [x] **Step 1: 编写精准分账、余数守恒与清账核销测试 `backend/tests/test_splits.py`**
 
 测试须覆盖（含 Review Focus #4）：
 - **余数守恒 + 负满减按比例分摊测试**：商品 ¥10.00（1000 分）由 `["我", "张三", "李四"]` 三人平摊，再叠加 `extra_fee_cents = -200`（满减 2 元），验证 `total_cents == 800`、`sum(per_person.values()) == 800` 且单人分摊差额不超过 1 分；再测试 `extra_fee_cents` 使整单总计 ≤ 0 时返回 HTTP 400 校验拦截。
 - **最少转账算法与部分还款重算测试**：在同一分账组记录 3 笔不同垫付人的账单（`我`、`张三`、`李四`），调用 `GET /settlement` 验证 `optimized_transfer_count < naive_transfer_count` 且 `sum(net_balances.values()) == 0`；随后对第一条优化转账调用 `POST /settlements` 标记已还，再新增第 4 笔账单，验证再次调用 `GET /settlement` 时净额正确扣除已还金额且新转账方案完全守恒；调用 `DELETE /settlements/{id}` 撤销后净额还原；最后调用 `POST /settle-all` 后剩余转账为空列表。
 
-- [ ] **Step 2: 运行测试确认失败**
+- [x] **Step 2: 运行测试确认失败**
 
 Run: `pytest backend/tests/test_splits.py -v`
 Expected: FAIL
 
-- [ ] **Step 3: 实现 `split_service.py`、补全 `schemas/splits.py` 与 `api/splits.py`**
+- [x] **Step 3: 实现 `split_service.py`、补全 `schemas/splits.py` 与 `api/splits.py`**
 
 关键要求：
 - 比例分摊 `extra_fee_cents` 使用最大余额法（Largest Remainder Method）按整数分分配，保证每一分钱都严格落账不丢不增。
 - `share_text` 自动拼装可直接粘贴进微信/QQ 群的清晰清单（含组名、本期未结清总额、每条转账 `A 请转给 B：¥xx.xx` 及优化说明）。
 - 严格校验 `payer_name` 与商品 `participants` 均属于该分账组成员，越权访问其他用户的 group/bill/settlement 均返 404。
 
-- [ ] **Step 4: 运行测试验证通过**
+- [x] **Step 4: 运行测试验证通过**
 
 Run: `pytest backend/tests/test_splits.py -v`
 Expected: PASS
 
-- [ ] **Step 5: 提交代码**
+- [x] **Step 5: 提交代码**
 
 ```bash
 git add backend/app/schemas/splits.py backend/app/services/split_service.py backend/app/api/splits.py backend/tests/test_splits.py
