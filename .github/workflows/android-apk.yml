@@ -79,11 +79,20 @@ jobs:
         env:
           API_URL: ${{ steps.api_url.outputs.API_URL }}
         run: |
-          set -euo pipefail
+          set -o pipefail
+          LOG_FILE="/tmp/gradle-build.log"
           if [ -n "${API_URL:-}" ]; then
-            gradle -p android -PdefaultApiBaseUrl="$API_URL" testDebugUnitTest assembleDebug --stacktrace
+            gradle -p android -PdefaultApiBaseUrl="$API_URL" testDebugUnitTest assembleDebug --console=plain --stacktrace 2>&1 | tee "$LOG_FILE"
+            STATUS=$?
           else
-            gradle -p android testDebugUnitTest assembleDebug --stacktrace
+            gradle -p android testDebugUnitTest assembleDebug --console=plain --stacktrace 2>&1 | tee "$LOG_FILE"
+            STATUS=$?
+          fi
+          if [ "$STATUS" -ne 0 ]; then
+            grep -E "^e: |FAILURE:|> " "$LOG_FILE" | head -n 30 | while IFS= read -r line; do
+              echo "::error::$line"
+            done
+            exit "$STATUS"
           fi
 
       - name: Upload debug APK
