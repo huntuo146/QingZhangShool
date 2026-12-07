@@ -70,6 +70,41 @@ interface AppPreferences {
         get() = SecurePrefs.DEFAULT_OCR_MODE
         set(_) {}
 
+    /** OCR 引擎：ai（视觉模型）/ local（本地 RapidOCR），默认 ai */
+    var ocrEngine: String
+        get() = SecurePrefs.DEFAULT_OCR_ENGINE
+        set(_) {}
+
+    /** AI 识图失败或未配置凭据时是否自动回退本地 OCR，默认 true */
+    var ocrFallbackToLocal: Boolean
+        get() = SecurePrefs.DEFAULT_OCR_FALLBACK_TO_LOCAL
+        set(_) {}
+
+    /** 视觉模型来源：follow_analysis（跟随 AI 消费分析）/ custom（自定义） */
+    var ocrVisionSource: String
+        get() = SecurePrefs.DEFAULT_OCR_VISION_SOURCE
+        set(_) {}
+
+    /** 自定义视觉服务商预设，默认 "deepseek" */
+    var ocrVisionPreset: String
+        get() = SecurePrefs.DEFAULT_OCR_VISION_PRESET
+        set(_) {}
+
+    /** 自定义视觉接口地址，默认 "https://api.deepseek.com/v1" */
+    var ocrVisionBaseUrl: String
+        get() = SecurePrefs.DEFAULT_OCR_VISION_BASE_URL
+        set(_) {}
+
+    /** 自定义视觉密钥，默认空串（绝不落日志） */
+    var ocrVisionApiKey: String
+        get() = ""
+        set(_) {}
+
+    /** 自定义视觉模型名，默认空串 */
+    var ocrVisionModelName: String
+        get() = ""
+        set(_) {}
+
     /** 个人手写记账默认支出分类（空串表示不预设） */
     var defaultExpenseCategory: String
         get() = SecurePrefs.DEFAULT_EXPENSE_CATEGORY
@@ -235,6 +270,67 @@ class SecurePrefs(
             }
         }
 
+    // ---------------- OCR 引擎与 AI 视觉识图 ----------------
+
+    override var ocrEngine: String
+        get() = readString(KEY_OCR_ENGINE)?.takeIf { it in VALID_OCR_ENGINES } ?: DEFAULT_OCR_ENGINE
+        set(value) {
+            val normalized = value.trim()
+            if (normalized in VALID_OCR_ENGINES) {
+                writeString(KEY_OCR_ENGINE, normalized)
+                notifyPreferencesChanged()
+            }
+        }
+
+    override var ocrFallbackToLocal: Boolean
+        get() = readBoolean(KEY_OCR_FALLBACK_TO_LOCAL, DEFAULT_OCR_FALLBACK_TO_LOCAL)
+        set(value) {
+            writeBoolean(KEY_OCR_FALLBACK_TO_LOCAL, value)
+            notifyPreferencesChanged()
+        }
+
+    override var ocrVisionSource: String
+        get() = readString(KEY_OCR_VISION_SOURCE)?.takeIf { it in VALID_OCR_VISION_SOURCES }
+            ?: DEFAULT_OCR_VISION_SOURCE
+        set(value) {
+            val normalized = value.trim()
+            if (normalized in VALID_OCR_VISION_SOURCES) {
+                writeString(KEY_OCR_VISION_SOURCE, normalized)
+                notifyPreferencesChanged()
+            }
+        }
+
+    override var ocrVisionPreset: String
+        get() = readString(KEY_OCR_VISION_PRESET)?.takeIf { it.isNotBlank() }
+            ?: DEFAULT_OCR_VISION_PRESET
+        set(value) {
+            writeString(KEY_OCR_VISION_PRESET, value.trim().ifBlank { DEFAULT_OCR_VISION_PRESET })
+            notifyPreferencesChanged()
+        }
+
+    override var ocrVisionBaseUrl: String
+        get() = readString(KEY_OCR_VISION_BASE_URL)?.takeIf { it.isNotBlank() }
+            ?: DEFAULT_OCR_VISION_BASE_URL
+        set(value) {
+            writeString(KEY_OCR_VISION_BASE_URL, value.trim().ifBlank { DEFAULT_OCR_VISION_BASE_URL })
+            notifyPreferencesChanged()
+        }
+
+    override var ocrVisionApiKey: String
+        get() = readString(KEY_OCR_VISION_API_KEY).orEmpty()
+        set(value) {
+            // 安全存储由 EncryptedSharedPreferences 负责，绝不打印该值
+            writeString(KEY_OCR_VISION_API_KEY, value.trim())
+            notifyPreferencesChanged()
+        }
+
+    override var ocrVisionModelName: String
+        get() = readStringAllowEmpty(KEY_OCR_VISION_MODEL_NAME, "")
+        set(value) {
+            writeString(KEY_OCR_VISION_MODEL_NAME, value.trim())
+            notifyPreferencesChanged()
+        }
+
     override var defaultExpenseCategory: String
         get() = readStringAllowEmpty(KEY_DEFAULT_EXPENSE_CATEGORY, DEFAULT_EXPENSE_CATEGORY)
         set(value) {
@@ -398,6 +494,18 @@ class SecurePrefs(
         const val DEFAULT_OCR_MODE = "auto"
         const val DEFAULT_EXPENSE_CATEGORY = "餐饮"
 
+        /** OCR 引擎：默认优先 AI 视觉识图 */
+        const val DEFAULT_OCR_ENGINE = "ai"
+        const val DEFAULT_OCR_FALLBACK_TO_LOCAL = true
+        const val DEFAULT_OCR_VISION_SOURCE = "follow_analysis"
+        const val DEFAULT_OCR_VISION_PRESET = "deepseek"
+        const val DEFAULT_OCR_VISION_BASE_URL = "https://api.deepseek.com/v1"
+        const val DEFAULT_OCR_VISION_API_KEY = ""
+        const val DEFAULT_OCR_VISION_MODEL_NAME = ""
+
+        val VALID_OCR_ENGINES = setOf("ai", "local")
+        val VALID_OCR_VISION_SOURCES = setOf("follow_analysis", "custom")
+
         private val VALID_THEME_MODES = setOf("system", "light", "dark")
         private val VALID_OCR_MODES = setOf("auto", "receipt", "takeout")
         private val VALID_REASONING_EFFORTS = setOf("low", "medium", "high", "max")
@@ -425,5 +533,12 @@ class SecurePrefs(
         private const val KEY_AI_CUSTOM_PERSONA_PROMPT = "ai_custom_persona_prompt"
         private const val KEY_USER_AGREEMENT_ACCEPTED = "legal_user_agreement_accepted_v1"
         private const val KEY_INITIAL_PERMISSIONS_REQUESTED = "legal_initial_permissions_requested_v1"
+        private const val KEY_OCR_ENGINE = "ocr_engine"
+        private const val KEY_OCR_FALLBACK_TO_LOCAL = "ocr_fallback_to_local"
+        private const val KEY_OCR_VISION_SOURCE = "ocr_vision_source"
+        private const val KEY_OCR_VISION_PRESET = "ocr_vision_preset"
+        private const val KEY_OCR_VISION_BASE_URL = "ocr_vision_base_url"
+        private const val KEY_OCR_VISION_API_KEY = "ocr_vision_api_key"
+        private const val KEY_OCR_VISION_MODEL_NAME = "ocr_vision_model_name"
     }
 }

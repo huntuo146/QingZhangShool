@@ -7,7 +7,17 @@ import time
 from datetime import datetime, timezone
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    Response,
+    UploadFile,
+    status,
+)
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -20,6 +30,7 @@ from app.schemas.ai import (
     AiAnalyzeRequest,
     AiModelsRequest,
     AiModelsResponse,
+    AiReportRenameRequest,
     AiTestRequest,
     AiTestResponse,
     DesensitizedBillRowOut,
@@ -99,6 +110,11 @@ def _redaction_from_json(raw: str | None) -> RedactionStatsOut | None:
         return None
 
 
+def _default_report_title(year_month: str) -> str:
+    """按来源期间生成默认报告标题。"""
+    return f"{year_month} 消费复盘"
+
+
 def _report_out(report: AIReport) -> AIReportOut:
     try:
         summary = json.loads(report.summary_json or "{}")
@@ -109,6 +125,8 @@ def _report_out(report: AIReport) -> AIReportOut:
     return AIReportOut(
         id=report.id,
         year_month=report.year_month,
+        title=(report.title or "").strip()
+        or _default_report_title(report.year_month),
         source_type=report.source_type,
         model_name=report.model_name,
         persona=report.persona,
@@ -132,10 +150,13 @@ def _store_report(
     summary: dict[str, Any],
     report_markdown: str,
     redaction_stats: RedactionStatsOut | None = None,
+    title: str | None = None,
 ) -> AIReport:
+    report_title = (title or "").strip() or _default_report_title(year_month)
     report = AIReport(
         user_id=user_id,
         year_month=str(year_month)[:32],
+        title=report_title[:128],
         source_type=source_type,
         model_name=str(model_name)[:128],
         persona=str(persona)[:32],
@@ -477,6 +498,7 @@ async def analyze_exported_file(
         db,
         user_id=current_user.id,
         year_month=bundle.date_range[:32],
+        title=f"{bundle.date_range[:32]} 账单分析",
         source_type="exported_file",
         model_name=model_name_value,
         persona=persona,
@@ -505,3 +527,47 @@ def list_ai_reports(
         .limit(limit)
     ).all()
     return [_report_out(report) for report in reports]
+
+
+def _get_owned_report(db: Session, report_id: int, user_id: int) -> AIReport:
+    """取出属于当前用户的报告，不存在或越权统一 404。"""
+    report = db.scalar(
+        select(AIReport).where(
+            AIReport.id == report_id,
+            AIReport.user_id == user_id,
+        )
+    )
+    if report is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="AI 报告不存在",
+        )
+    return report
+
+
+@router.patch("/reports/{report_id}", response_model=AIReportOut)
+def rename_ai_report(
+    report_id: int,
+    payload: AiReportRenameRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> AIReportOut:
+    """重命名当前用户的 AI 报告。"""
+    report = _get_owned_report(db, report_id, current_user.id)
+    report.title = payload.title.strip()[:128]
+    db.commit()
+    db.refresh(report)
+    return _report_out(report)
+
+
+@router.delete("/reports/{report_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_ai_report(
+    report_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Response:
+    """删除当前用户的 AI 报告。"""
+    report = _get_owned_report(db, report_id, current_user.id)
+    db.delete(report)
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

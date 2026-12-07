@@ -46,6 +46,21 @@ data class SettingsUiState(
     val isFetchingModels: Boolean = false,
     val availableModels: List<String> = emptyList(),
     val showModelPicker: Boolean = false,
+    // OCR 引擎与 AI 视觉识图
+    val ocrEngine: String = SecurePrefs.DEFAULT_OCR_ENGINE,
+    val ocrFallbackToLocal: Boolean = SecurePrefs.DEFAULT_OCR_FALLBACK_TO_LOCAL,
+    val ocrVisionSource: String = SecurePrefs.DEFAULT_OCR_VISION_SOURCE,
+    val ocrVisionPresetId: String = SecurePrefs.DEFAULT_OCR_VISION_PRESET,
+    val ocrVisionBaseUrl: String = "",
+    val ocrVisionModelName: String = "",
+    val ocrVisionApiKey: String = "",
+    val visionApiKeyVisible: Boolean = false,
+    val isTestingVisionAi: Boolean = false,
+    val visionTestMessage: String? = null,
+    val visionTestIsError: Boolean = false,
+    val isFetchingVisionModels: Boolean = false,
+    val availableVisionModels: List<String> = emptyList(),
+    val showVisionModelPicker: Boolean = false,
     // 实用偏好与预算快捷设置
     val currentMonthBudgetCents: Int? = null,
     val isSavingBudget: Boolean = false,
@@ -92,6 +107,13 @@ class SettingsViewModel(
             aiMaxTokensInput = prefs.aiMaxTokens.toString(),
             aiTemperature = prefs.aiTemperature,
             aiTemperatureInput = String.format(Locale.US, "%.1f", prefs.aiTemperature),
+            ocrEngine = prefs.ocrEngine,
+            ocrFallbackToLocal = prefs.ocrFallbackToLocal,
+            ocrVisionSource = prefs.ocrVisionSource,
+            ocrVisionPresetId = prefs.ocrVisionPreset,
+            ocrVisionBaseUrl = prefs.ocrVisionBaseUrl,
+            ocrVisionModelName = prefs.ocrVisionModelName,
+            ocrVisionApiKey = prefs.ocrVisionApiKey,
             budgetWarningPercent = prefs.budgetWarningPercent,
             defaultOcrMode = prefs.defaultOcrMode,
             defaultExpenseCategory = prefs.defaultExpenseCategory,
@@ -111,6 +133,9 @@ class SettingsViewModel(
                         aiReasoningEffort = prefs.aiReasoningEffort,
                         aiMaxTokens = prefs.aiMaxTokens,
                         aiTemperature = prefs.aiTemperature,
+                        ocrEngine = prefs.ocrEngine,
+                        ocrFallbackToLocal = prefs.ocrFallbackToLocal,
+                        ocrVisionSource = prefs.ocrVisionSource,
                         budgetWarningPercent = prefs.budgetWarningPercent,
                         defaultOcrMode = prefs.defaultOcrMode,
                         defaultExpenseCategory = prefs.defaultExpenseCategory,
@@ -417,6 +442,271 @@ class SettingsViewModel(
                     }
                 }
         }
+    }
+
+    // ---------------- OCR 引擎与 AI 视觉识图 ----------------
+
+    /** 切换 OCR 引擎（ai / local），即时落盘 */
+    fun selectOcrEngine(engine: String) {
+        val normalized = engine.trim().lowercase()
+        if (normalized != AiPresets.OCR_ENGINE_AI && normalized != AiPresets.OCR_ENGINE_LOCAL) {
+            return
+        }
+        prefs.ocrEngine = normalized
+        _uiState.update {
+            it.copy(
+                ocrEngine = prefs.ocrEngine,
+                snackbarMessage = if (normalized == AiPresets.OCR_ENGINE_AI) {
+                    "已切换为 AI 视觉识图"
+                } else {
+                    "已切换为仅本地 OCR"
+                }
+            )
+        }
+    }
+
+    /** 切换 AI 识图失败时是否自动回退本地 OCR */
+    fun toggleOcrFallbackToLocal() {
+        val next = !_uiState.value.ocrFallbackToLocal
+        prefs.ocrFallbackToLocal = next
+        _uiState.update {
+            it.copy(
+                ocrFallbackToLocal = prefs.ocrFallbackToLocal,
+                snackbarMessage = if (next) {
+                    "AI 识图失败将自动回退本地 OCR"
+                } else {
+                    "已关闭自动回退，AI 失败时直接报错"
+                }
+            )
+        }
+    }
+
+    /** 切换视觉模型来源：follow_analysis / custom */
+    fun selectOcrVisionSource(source: String) {
+        val normalized = source.trim()
+        if (normalized != AiPresets.VISION_SOURCE_FOLLOW && normalized != AiPresets.VISION_SOURCE_CUSTOM) {
+            return
+        }
+        prefs.ocrVisionSource = normalized
+        _uiState.update {
+            it.copy(
+                ocrVisionSource = prefs.ocrVisionSource,
+                availableVisionModels = emptyList(),
+                visionTestMessage = null,
+                visionTestIsError = false
+            )
+        }
+    }
+
+    /** 切换自定义视觉服务商预设：回填 URL / Model，保留已填 Key */
+    fun selectVisionPreset(presetId: String) {
+        AiPresets.applyVisionPreset(prefs, presetId)
+        _uiState.update {
+            it.copy(
+                ocrVisionPresetId = prefs.ocrVisionPreset,
+                ocrVisionBaseUrl = prefs.ocrVisionBaseUrl,
+                ocrVisionModelName = prefs.ocrVisionModelName,
+                ocrVisionApiKey = prefs.ocrVisionApiKey,
+                availableVisionModels = emptyList(),
+                visionTestMessage = null,
+                visionTestIsError = false
+            )
+        }
+    }
+
+    fun updateVisionBaseUrl(value: String) {
+        _uiState.update { it.copy(ocrVisionBaseUrl = value, visionTestMessage = null) }
+    }
+
+    fun updateVisionModelName(value: String) {
+        _uiState.update { it.copy(ocrVisionModelName = value, visionTestMessage = null) }
+    }
+
+    fun updateVisionApiKey(value: String) {
+        _uiState.update { it.copy(ocrVisionApiKey = value, visionTestMessage = null) }
+    }
+
+    fun toggleVisionApiKeyVisible() {
+        _uiState.update { it.copy(visionApiKeyVisible = !it.visionApiKeyVisible) }
+    }
+
+    /** 自动向视觉 Base URL 的 /models 拉取可用模型 */
+    fun fetchAvailableVisionModels() {
+        if (_uiState.value.isFetchingVisionModels) return
+
+        val state = _uiState.value
+        val normalized = UrlNormalizer.normalizeBaseUrl(state.ocrVisionBaseUrl).getOrNull()
+        if (normalized == null) {
+            _uiState.update {
+                it.copy(
+                    visionTestMessage = "请先填写合法的视觉模型 Base URL（http/https）",
+                    visionTestIsError = true
+                )
+            }
+            return
+        }
+
+        val cleanBaseUrl = normalized.trimEnd('/')
+        val apiKey = state.ocrVisionApiKey.trim()
+        _uiState.update {
+            it.copy(
+                ocrVisionBaseUrl = cleanBaseUrl,
+                isFetchingVisionModels = true,
+                visionTestMessage = null,
+                visionTestIsError = false
+            )
+        }
+
+        viewModelScope.launch {
+            aiRepository.fetchModels(baseUrl = cleanBaseUrl, apiKey = apiKey)
+                .onSuccess { result ->
+                    if (result.ok && result.models.isNotEmpty()) {
+                        _uiState.update {
+                            it.copy(
+                                isFetchingVisionModels = false,
+                                availableVisionModels = result.models,
+                                showVisionModelPicker = true,
+                                visionTestIsError = false,
+                                visionTestMessage = result.message.ifBlank {
+                                    "已拉取 ${result.models.size} 个模型，点击即可选用"
+                                }
+                            )
+                        }
+                    } else {
+                        _uiState.update {
+                            it.copy(
+                                isFetchingVisionModels = false,
+                                visionTestIsError = true,
+                                visionTestMessage = result.message.ifBlank {
+                                    "未拉取到可用视觉模型，请手动填写"
+                                }
+                            )
+                        }
+                    }
+                }
+                .onFailure { failure ->
+                    val raw = failure.message.orEmpty()
+                    val friendly = if (raw.contains("404")) {
+                        "拉取模型失败（404）：请确认服务端已更新最新代码，或手动填写模型 ID"
+                    } else {
+                        raw.ifBlank { "拉取视觉模型列表失败" }
+                    }
+                    _uiState.update {
+                        it.copy(
+                            isFetchingVisionModels = false,
+                            visionTestIsError = true,
+                            visionTestMessage = friendly
+                        )
+                    }
+                }
+        }
+    }
+
+    fun selectFetchedVisionModel(modelId: String) {
+        val trimmed = modelId.trim()
+        if (trimmed.isEmpty()) return
+        prefs.ocrVisionModelName = trimmed
+        _uiState.update {
+            it.copy(
+                ocrVisionModelName = trimmed,
+                showVisionModelPicker = false,
+                visionTestIsError = false,
+                visionTestMessage = "已选用视觉模型：$trimmed（别忘了点「保存视觉配置」）"
+            )
+        }
+    }
+
+    fun dismissVisionModelPicker() {
+        _uiState.update { it.copy(showVisionModelPicker = false) }
+    }
+
+    /** 校验并保存自定义视觉配置（Key 仅进本地加密存储，绝不外发到日志） */
+    fun saveVisionAiConfig() {
+        val error = persistVisionConfig()
+        if (error != null) {
+            _uiState.update { it.copy(visionTestMessage = error, visionTestIsError = true) }
+            return
+        }
+        _uiState.update {
+            it.copy(
+                visionTestMessage = "视觉识图配置已加密保存到本机",
+                visionTestIsError = false,
+                snackbarMessage = "视觉识图配置已保存"
+            )
+        }
+    }
+
+    /** 先保存合法配置，再测试视觉模型连接 */
+    fun testVisionAiConnection() {
+        if (_uiState.value.isTestingVisionAi) return
+
+        val error = persistVisionConfig()
+        if (error != null) {
+            _uiState.update { it.copy(visionTestMessage = error, visionTestIsError = true) }
+            return
+        }
+        if (prefs.ocrVisionApiKey.isBlank()) {
+            _uiState.update {
+                it.copy(visionTestMessage = "请先填写视觉模型 API Key", visionTestIsError = true)
+            }
+            return
+        }
+
+        _uiState.update {
+            it.copy(isTestingVisionAi = true, visionTestMessage = null, visionTestIsError = false)
+        }
+
+        viewModelScope.launch {
+            aiRepository.testConnection(
+                baseUrl = prefs.ocrVisionBaseUrl,
+                apiKey = prefs.ocrVisionApiKey,
+                modelName = prefs.ocrVisionModelName
+            )
+                .onSuccess { result ->
+                    _uiState.update {
+                        it.copy(
+                            isTestingVisionAi = false,
+                            visionTestIsError = !result.ok,
+                            visionTestMessage = if (result.ok) {
+                                "视觉模型连接成功（${result.latencyMs} ms）：${result.message}"
+                            } else {
+                                "视觉模型连接失败：${result.message}"
+                            }
+                        )
+                    }
+                }
+                .onFailure { failure ->
+                    _uiState.update {
+                        it.copy(
+                            isTestingVisionAi = false,
+                            visionTestIsError = true,
+                            visionTestMessage = failure.message ?: "视觉模型连接测试失败"
+                        )
+                    }
+                }
+        }
+    }
+
+    /** 校验并持久化自定义视觉配置，返回错误文案（null 表示成功） */
+    private fun persistVisionConfig(): String? {
+        val state = _uiState.value
+
+        val normalized = UrlNormalizer.normalizeBaseUrl(state.ocrVisionBaseUrl).getOrNull()
+            ?: return "视觉模型 Base URL 无效，请填写合法的 http/https 地址"
+
+        val modelName = state.ocrVisionModelName.trim()
+        if (modelName.isEmpty()) {
+            return "请填写或自动拉取视觉模型名称，例如 qwen-vl-max"
+        }
+
+        val baseUrl = normalized.trimEnd('/')
+        prefs.ocrVisionPreset = state.ocrVisionPresetId
+        prefs.ocrVisionBaseUrl = baseUrl
+        prefs.ocrVisionModelName = modelName
+        prefs.ocrVisionApiKey = state.ocrVisionApiKey.trim()
+
+        _uiState.update { it.copy(ocrVisionBaseUrl = baseUrl) }
+        return null
     }
 
     // ---------------- 预算与记账实用偏好 ----------------

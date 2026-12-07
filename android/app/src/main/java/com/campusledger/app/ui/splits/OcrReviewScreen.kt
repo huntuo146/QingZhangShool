@@ -275,6 +275,20 @@ fun OcrReviewScreen(
                     )
                 }
 
+                // 识别引擎结果提示 Banner
+                val fallbackReason = draft.fallbackReason
+                if (!fallbackReason.isNullOrBlank()) {
+                    LedgerBanner(
+                        title = fallbackReason,
+                        tone = BannerTone.Warning
+                    )
+                } else if (draft.engineUsed == "ai_vision") {
+                    LedgerBanner(
+                        title = "已由 AI 视觉模型完成识别，请核对商品与金额",
+                        tone = BannerTone.Info
+                    )
+                }
+
                 // 差额提示 Banner
                 val diff = draft.diffCents
                 if (diff != null && abs(diff) > 0) {

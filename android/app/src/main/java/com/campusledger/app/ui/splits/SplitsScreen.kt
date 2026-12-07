@@ -97,6 +97,8 @@ import com.campusledger.app.ui.components.LedgerSheetPickerHeader
 import com.campusledger.app.ui.components.LedgerTextField
 import com.campusledger.app.ui.components.MemberAvatar
 import com.campusledger.app.ui.components.SkeletonBox
+import com.campusledger.app.ui.components.SegmentedControl
+import com.campusledger.app.ui.ai.AiPresets
 import com.campusledger.app.ui.theme.LedgerShapes
 import com.campusledger.app.ui.theme.LedgerSpacing
 import com.campusledger.app.ui.theme.LedgerTheme
@@ -306,6 +308,30 @@ fun SplitsScreen(
                     group = selectedGroup,
                     onClick = { showGroupPickerSheet = true }
                 )
+
+                // 识图引擎切换（AI 视觉 / 本地 OCR）
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "识图引擎",
+                        style = LedgerTheme.typography.caption,
+                        color = colors.textSecondary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    SegmentedControl(
+                        options = listOf(
+                            AiPresets.OCR_ENGINE_AI to "AI 视觉",
+                            AiPresets.OCR_ENGINE_LOCAL to "本地 OCR"
+                        ),
+                        selected = uiState.ocrEngine,
+                        onSelect = viewModel::selectOcrEngine,
+                        height = 32.dp,
+                        modifier = Modifier.width(176.dp)
+                    )
+                }
 
                 // 三宫格发起工具块
                 Row(

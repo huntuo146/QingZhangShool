@@ -29,7 +29,10 @@ data class OcrResponse(
     @SerializedName("detected_extra_fee_cents") val detectedExtraFeeCents: Int = 0,
     @SerializedName("detected_total_cents") val detectedTotalCents: Int? = null,
     @SerializedName("diff_cents") val diffCents: Int? = null,
-    @SerializedName("raw_lines") val rawLines: List<String> = emptyList()
+    @SerializedName("raw_lines") val rawLines: List<String> = emptyList(),
+    val merchant: String? = null,
+    @SerializedName("engine_used") val engineUsed: String = "local_ocr",
+    @SerializedName("fallback_reason") val fallbackReason: String? = null
 )
 
 /** 新建分账组请求，对应 `SplitGroupCreate` */

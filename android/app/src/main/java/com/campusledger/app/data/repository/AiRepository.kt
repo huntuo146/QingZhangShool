@@ -7,6 +7,7 @@ import com.campusledger.app.data.remote.dto.AIReportOut
 import com.campusledger.app.data.remote.dto.AiAnalyzeRequest
 import com.campusledger.app.data.remote.dto.AiModelsRequest
 import com.campusledger.app.data.remote.dto.AiModelsResponse
+import com.campusledger.app.data.remote.dto.AiReportRenameRequest
 import com.campusledger.app.data.remote.dto.AiTestRequest
 import com.campusledger.app.data.remote.dto.AiTestResponse
 import com.campusledger.app.data.remote.dto.FileDesensitizePreviewOut
@@ -16,6 +17,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import retrofit2.HttpException
 
 /**
  * AI 消费顾问仓库：连接测试、月度分析、账单文件强脱敏预览与文件分析。
@@ -113,6 +115,18 @@ class AiRepository(
 
     suspend fun listReports(limit: Int = 20): Result<List<AIReportOut>> =
         safeCall { api.listAiReports(limit) }
+
+    /** 重命名报告：后端 `PATCH /api/v1/ai/reports/{id}`，空标题会 422 */
+    suspend fun renameReport(reportId: Int, title: String): Result<AIReportOut> =
+        safeCall { api.renameAiReport(reportId, AiReportRenameRequest(title = title)) }
+
+    /** 删除报告：后端 204 空响应体，必须检查 `isSuccessful` */
+    suspend fun deleteReport(reportId: Int): Result<Unit> = safeCall {
+        val response = api.deleteAiReport(reportId)
+        if (!response.isSuccessful) {
+            throw HttpException(response)
+        }
+    }
 
     // ---------------- 内部 ----------------
 

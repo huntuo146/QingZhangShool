@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.campusledger.app.core.AppPreferences
 import com.campusledger.app.core.ImageCompressor
 import com.campusledger.app.core.MoneyFormat
+import com.campusledger.app.core.SecurePrefs
 import com.campusledger.app.data.remote.dto.BillCreateRequest
 import com.campusledger.app.data.remote.dto.BillOut
 import com.campusledger.app.data.remote.dto.BillPatchRequest
@@ -17,6 +18,7 @@ import com.campusledger.app.data.remote.dto.ImportResult
 import com.campusledger.app.data.remote.dto.OcrResponse
 import com.campusledger.app.data.repository.BillRepository
 import com.campusledger.app.data.repository.SplitRepository
+import com.campusledger.app.ui.ai.AiPresets
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -50,6 +52,7 @@ data class BillsUiState(
     val isSaving: Boolean = false,
     val hideAmounts: Boolean = false,
     val defaultOcrMode: String = "auto",
+    val ocrEngine: String = SecurePrefs.DEFAULT_OCR_ENGINE,
     val defaultExpenseCategory: String = "餐饮",
     val snackbarMessage: String? = null
 ) {
@@ -81,6 +84,7 @@ class BillsViewModel(
         BillsUiState(
             hideAmounts = prefs.hideAmounts,
             defaultOcrMode = prefs.defaultOcrMode,
+            ocrEngine = prefs.ocrEngine,
             defaultExpenseCategory = prefs.defaultExpenseCategory
         )
     )
@@ -93,6 +97,7 @@ class BillsViewModel(
                     it.copy(
                         hideAmounts = prefs.hideAmounts,
                         defaultOcrMode = prefs.defaultOcrMode,
+                        ocrEngine = prefs.ocrEngine,
                         defaultExpenseCategory = prefs.defaultExpenseCategory
                     )
                 }
@@ -407,13 +412,29 @@ class BillsViewModel(
                     return@launch
                 }
 
-                splitRepository.ocrImageFile(compressedFile, effectiveMode)
+                val ocrConfig = AiPresets.resolveVisionOcrConfig(prefs)
+                splitRepository.ocrImageFile(
+                    file = compressedFile,
+                    mode = effectiveMode,
+                    engine = ocrConfig.engine,
+                    fallbackToLocal = ocrConfig.fallbackToLocal,
+                    aiBaseUrl = ocrConfig.baseUrl,
+                    aiApiKey = ocrConfig.apiKey,
+                    aiModelName = ocrConfig.modelName
+                )
                     .onSuccess { ocr ->
                         val draft = buildPersonalOcrDraft(ocr, prefs.defaultExpenseCategory)
                         _uiState.update {
                             it.copy(
                                 isRunningOcr = false,
-                                ocrDraft = draft
+                                ocrDraft = draft,
+                                snackbarMessage = when {
+                                    !ocr.fallbackReason.isNullOrBlank() ->
+                                        "${ocr.fallbackReason}，请核对金额后保存"
+                                    ocr.engineUsed == "ai_vision" ->
+                                        "已通过 AI 视觉识别完成，请核对后保存"
+                                    else -> "已通过本地 OCR 识别完成，请核对后保存"
+                                }
                             )
                         }
                     }
@@ -435,6 +456,25 @@ class BillsViewModel(
 
     fun dismissOcrDraft() {
         _uiState.update { it.copy(ocrDraft = null) }
+    }
+
+    /** 切换 OCR 引擎（ai / local），即时落盘 */
+    fun selectOcrEngine(engine: String) {
+        val normalized = engine.trim().lowercase()
+        if (normalized != AiPresets.OCR_ENGINE_AI && normalized != AiPresets.OCR_ENGINE_LOCAL) {
+            return
+        }
+        prefs.ocrEngine = normalized
+        _uiState.update {
+            it.copy(
+                ocrEngine = prefs.ocrEngine,
+                snackbarMessage = if (normalized == AiPresets.OCR_ENGINE_AI) {
+                    "已切换为 AI 视觉识图"
+                } else {
+                    "已切换为仅本地 OCR"
+                }
+            )
+        }
     }
 
     private fun buildPersonalOcrDraft(
@@ -479,7 +519,7 @@ class BillsViewModel(
             id = System.currentTimeMillis(),
             itemDesc = itemDesc.take(64),
             amountCents = totalCents,
-            merchant = "",
+            merchant = ocr.merchant?.trim()?.takeIf { it.isNotBlank() }.orEmpty(),
             note = noteParts.joinToString("；").take(120),
             category = suggestedCategory,
             detectedMode = ocr.detectedMode,

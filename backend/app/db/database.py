@@ -61,12 +61,33 @@ def get_session_factory() -> sessionmaker[Session]:
     return _default_session_factory
 
 
+def _sqlite_existing_columns(connection, table_name: str) -> set[str]:
+    """读取 SQLite 表的现有列名（PRAGMA table_info）。"""
+    rows = connection.exec_driver_sql(f"PRAGMA table_info({table_name})").fetchall()
+    return {str(row[1]) for row in rows}
+
+
+def _migrate_ai_reports_title(engine: Engine) -> None:
+    """幂等轻量列迁移：为历史 ai_reports 表补 title 列，零丢数据。"""
+    with engine.begin() as connection:
+        if engine.dialect.name != "sqlite":
+            return
+        columns = _sqlite_existing_columns(connection, "ai_reports")
+        if not columns or "title" in columns:
+            return
+        connection.exec_driver_sql(
+            "ALTER TABLE ai_reports ADD COLUMN title VARCHAR(128) "
+            "NOT NULL DEFAULT ''"
+        )
+
+
 def init_db(target_engine: Engine | None = None) -> None:
-    """创建全部数据表（幂等）。"""
+    """创建全部数据表（幂等），并对历史库做轻量列迁移。"""
     from app.db import models  # noqa: F401  导入以注册全部模型
 
     engine = target_engine if target_engine is not None else get_engine()
     Base.metadata.create_all(bind=engine)
+    _migrate_ai_reports_title(engine)
 
 
 def get_db() -> Iterator[Session]:

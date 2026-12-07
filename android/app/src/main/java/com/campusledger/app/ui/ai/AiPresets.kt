@@ -42,6 +42,12 @@ object AiPresets {
     const val EFFORT_HIGH = "high"
     const val EFFORT_MAX = "max"
 
+    // OCR 引擎与视觉模型来源
+    const val OCR_ENGINE_AI = "ai"
+    const val OCR_ENGINE_LOCAL = "local"
+    const val VISION_SOURCE_FOLLOW = "follow_analysis"
+    const val VISION_SOURCE_CUSTOM = "custom"
+
     val reasoningEfforts: List<Pair<String, String>> = listOf(
         EFFORT_LOW to "低",
         EFFORT_MEDIUM to "中",
@@ -259,7 +265,93 @@ object AiPresets {
         )
     }
 
+    // ---------------- AI 视觉识图（OCR）配置 ----------------
+
+    /**
+     * 解析当前应使用的视觉识图配置。
+     *
+     * - 有效引擎为 `local`：直接走本地 RapidOCR，凭据一律为 null（绝不外发）；
+     * - 有效引擎为 `ai`：`custom` 读自定义视觉配置，`follow_analysis` 跟随 AI 消费分析模型。
+     */
+    fun resolveVisionOcrConfig(
+        prefs: AppPreferences,
+        overrideEngine: String? = null
+    ): VisionOcrConfig {
+        val engine = (overrideEngine ?: prefs.ocrEngine).trim().lowercase()
+            .takeIf { it == OCR_ENGINE_AI || it == OCR_ENGINE_LOCAL }
+            ?: OCR_ENGINE_LOCAL
+        val fallbackToLocal = prefs.ocrFallbackToLocal
+
+        if (engine == OCR_ENGINE_LOCAL) {
+            return VisionOcrConfig(
+                engine = OCR_ENGINE_LOCAL,
+                fallbackToLocal = fallbackToLocal,
+                baseUrl = null,
+                apiKey = null,
+                modelName = null
+            )
+        }
+
+        val source = prefs.ocrVisionSource.trim()
+        val rawBaseUrl: String
+        val rawApiKey: String
+        val rawModelName: String
+        if (source == VISION_SOURCE_CUSTOM) {
+            rawBaseUrl = prefs.ocrVisionBaseUrl
+            rawApiKey = prefs.ocrVisionApiKey
+            rawModelName = prefs.ocrVisionModelName
+        } else {
+            rawBaseUrl = prefs.aiBaseUrl
+            rawApiKey = prefs.aiApiKey
+            rawModelName = prefs.aiModelName
+        }
+
+        return VisionOcrConfig(
+            engine = OCR_ENGINE_AI,
+            fallbackToLocal = fallbackToLocal,
+            baseUrl = normalizeVisionBaseUrl(rawBaseUrl),
+            apiKey = rawApiKey.trim().takeIf { it.isNotEmpty() },
+            modelName = rawModelName.trim().takeIf { it.isNotEmpty() }
+        )
+    }
+
+    /**
+     * 切换自定义视觉服务商预设：写入 `ocrVisionPreset`，非 `custom` 预设回填
+     * `ocrVisionBaseUrl` / `ocrVisionModelName`，**保留**用户已填的 `ocrVisionApiKey`。
+     */
+    fun applyVisionPreset(prefs: AppPreferences, presetId: String): AiProviderPreset {
+        val preset = findById(presetId)
+        prefs.ocrVisionPreset = preset.id
+        if (preset.id != ID_CUSTOM) {
+            prefs.ocrVisionBaseUrl = preset.defaultBaseUrl
+            prefs.ocrVisionModelName = preset.defaultModel
+        }
+        return preset
+    }
+
+    /** 设置页展示用的 OCR 引擎摘要文案 */
+    fun ocrEngineSummary(prefs: AppPreferences): String {
+        val config = resolveVisionOcrConfig(prefs)
+        if (config.engine != OCR_ENGINE_AI) {
+            return "仅本地 OCR"
+        }
+        if (prefs.ocrVisionSource.trim() == VISION_SOURCE_CUSTOM) {
+            val preset = findById(prefs.ocrVisionPreset)
+            val model = config.modelName?.takeIf { it.isNotBlank() }
+                ?: preset.displayName
+            return "AI 视觉（自定义 · $model）"
+        }
+        return "AI 视觉（跟随分析模型）"
+    }
+
     // ---------------- 内部 ----------------
+
+    /** 视觉 Base URL 规范化：优先走 [UrlNormalizer]，并去掉尾部斜杠 */
+    private fun normalizeVisionBaseUrl(raw: String): String? {
+        val normalized = UrlNormalizer.normalizeBaseUrl(raw).getOrNull()
+            ?: raw.trim()
+        return normalized.trimEnd('/').takeIf { it.isNotEmpty() }
+    }
 
     /** 校验 API Key 非空 + 模型名非空，返回统一错误 */
     private fun resolveOnlineCredentials(prefs: AppPreferences): AiAnalyzePlan {

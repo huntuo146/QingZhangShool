@@ -294,7 +294,8 @@ fun AppNavHost(
                     viewModel = viewModel<SplitsViewModel>(
                         factory = SplitsViewModel.Factory(
                             container.splitRepository,
-                            container.billRepository
+                            container.billRepository,
+                            container.prefs
                         )
                     ),
                     onShowSnackbar = { message ->

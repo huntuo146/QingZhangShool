@@ -7,6 +7,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.campusledger.app.core.ImageCompressor
 import com.campusledger.app.core.MoneyFormat
+import com.campusledger.app.core.AppPreferences
+import com.campusledger.app.core.SecurePrefs
 import com.campusledger.app.data.remote.dto.GroupSettlementOut
 import com.campusledger.app.data.remote.dto.OcrResponse
 import com.campusledger.app.data.remote.dto.SplitBillOut
@@ -16,6 +18,7 @@ import com.campusledger.app.data.remote.dto.SplitSettlementCreate
 import com.campusledger.app.data.remote.dto.TransferItemOut
 import com.campusledger.app.data.repository.BillRepository
 import com.campusledger.app.data.repository.SplitRepository
+import com.campusledger.app.ui.ai.AiPresets
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -52,7 +55,11 @@ data class OcrReviewDraft(
     val discountYuan: String = "",
     val detectedTotalCents: Int? = null,
     val diffCents: Int? = null,
-    val rawLines: List<String> = emptyList()
+    val rawLines: List<String> = emptyList(),
+    /** 实际使用的识别引擎：ai_vision / local_ocr */
+    val engineUsed: String? = null,
+    /** AI 识图失败自动回退本地 OCR 时的脱敏原因 */
+    val fallbackReason: String? = null
 ) {
     /** 附加费与优惠输入格式错误提示；非空时必须阻断提交 */
     val extraFeeError: String?
@@ -93,6 +100,7 @@ data class SplitsUiState(
     val isLoadingDetail: Boolean = false,
     val isRunningOcr: Boolean = false,
     val isSubmitting: Boolean = false,
+    val ocrEngine: String = SecurePrefs.DEFAULT_OCR_ENGINE,
     val errorMessage: String? = null,
     val snackbarMessage: String? = null,
     val reviewDraft: OcrReviewDraft? = null
@@ -108,10 +116,11 @@ data class SplitsUiState(
  */
 class SplitsViewModel(
     private val splitRepository: SplitRepository,
-    private val billRepository: BillRepository
+    private val billRepository: BillRepository,
+    private val prefs: AppPreferences
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(SplitsUiState())
+    private val _uiState = MutableStateFlow(SplitsUiState(ocrEngine = prefs.ocrEngine))
     val uiState: StateFlow<SplitsUiState> = _uiState.asStateFlow()
 
     /** 拍照产生的原始临时文件（非压缩图），关闭微调页时删除 */
@@ -120,6 +129,11 @@ class SplitsViewModel(
     private var localIdCounter: Long = 0L
 
     init {
+        viewModelScope.launch {
+            prefs.preferencesVersion.collect {
+                _uiState.update { it.copy(ocrEngine = prefs.ocrEngine) }
+            }
+        }
         viewModelScope.launch {
             billRepository.dataVersion.drop(1).collect {
                 refreshAll()
@@ -327,11 +341,20 @@ class SplitsViewModel(
         _uiState.update { it.copy(isRunningOcr = true, snackbarMessage = null) }
 
         viewModelScope.launch {
+            val ocrConfig = AiPresets.resolveVisionOcrConfig(prefs)
             val result: Result<OcrResponse> = withContext(Dispatchers.IO) {
                 try {
                     // 压缩后的临时图由 SplitRepository 在 finally 中删除
                     val compressed = ImageCompressor.compressForOcr(context, uri)
-                    splitRepository.ocrImageFile(compressed, mode)
+                    splitRepository.ocrImageFile(
+                        file = compressed,
+                        mode = mode,
+                        engine = ocrConfig.engine,
+                        fallbackToLocal = ocrConfig.fallbackToLocal,
+                        aiBaseUrl = ocrConfig.baseUrl,
+                        aiApiKey = ocrConfig.apiKey,
+                        aiModelName = ocrConfig.modelName
+                    )
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -344,7 +367,14 @@ class SplitsViewModel(
                     _uiState.update {
                         it.copy(
                             isRunningOcr = false,
-                            reviewDraft = buildDraft(ocr = ocr, mode = mode, sourceUri = uri)
+                            reviewDraft = buildDraft(ocr = ocr, mode = mode, sourceUri = uri),
+                            snackbarMessage = when {
+                                !ocr.fallbackReason.isNullOrBlank() ->
+                                    "${ocr.fallbackReason}，请核对后保存"
+                                ocr.engineUsed == "ai_vision" ->
+                                    "已通过 AI 视觉识别完成，请核对后保存"
+                                else -> "已通过本地 OCR 识别完成，请核对后保存"
+                            }
                         )
                     }
                 }
@@ -630,11 +660,12 @@ class SplitsViewModel(
         val discountCents = ocr.detectedDiscounts.sumOf { it.amountCents }.takeIf { it > 0 }
             ?: ocr.detectedExtraFeeCents.takeIf { it < 0 }?.let { -it }
 
-        val defaultTitle = when (ocr.detectedMode) {
-            OCR_MODE_TAKEOUT -> "外卖拼单"
-            OCR_MODE_RECEIPT -> "小票分账"
-            else -> "宿舍分账"
-        }
+        val defaultTitle = ocr.merchant?.trim()?.takeIf { it.isNotBlank() }
+            ?: when (ocr.detectedMode) {
+                OCR_MODE_TAKEOUT -> "外卖拼单"
+                OCR_MODE_RECEIPT -> "小票分账"
+                else -> "宿舍分账"
+            }
 
         return OcrReviewDraft(
             mode = mode,
@@ -647,8 +678,29 @@ class SplitsViewModel(
             discountYuan = discountCents?.let { MoneyFormat.formatCents(it, withSymbol = false) }.orEmpty(),
             detectedTotalCents = ocr.detectedTotalCents,
             diffCents = ocr.diffCents,
-            rawLines = ocr.rawLines
+            rawLines = ocr.rawLines,
+            engineUsed = ocr.engineUsed,
+            fallbackReason = ocr.fallbackReason
         )
+    }
+
+    /** 切换 OCR 引擎（ai / local），即时落盘 */
+    fun selectOcrEngine(engine: String) {
+        val normalized = engine.trim().lowercase()
+        if (normalized != AiPresets.OCR_ENGINE_AI && normalized != AiPresets.OCR_ENGINE_LOCAL) {
+            return
+        }
+        prefs.ocrEngine = normalized
+        _uiState.update {
+            it.copy(
+                ocrEngine = prefs.ocrEngine,
+                snackbarMessage = if (normalized == AiPresets.OCR_ENGINE_AI) {
+                    "已切换为 AI 视觉识图"
+                } else {
+                    "已切换为仅本地 OCR"
+                }
+            )
+        }
     }
 
     private fun currentMembers(): List<String> = _uiState.value.selectedGroup?.members.orEmpty()
@@ -674,13 +726,14 @@ class SplitsViewModel(
 
         fun Factory(
             splitRepository: SplitRepository,
-            billRepository: BillRepository
+            billRepository: BillRepository,
+            prefs: AppPreferences
         ): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
                     if (modelClass.isAssignableFrom(SplitsViewModel::class.java)) {
-                        return SplitsViewModel(splitRepository, billRepository) as T
+                        return SplitsViewModel(splitRepository, billRepository, prefs) as T
                     }
                     throw IllegalArgumentException("未知的 ViewModel 类型: ${modelClass.name}")
                 }

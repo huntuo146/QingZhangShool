@@ -498,6 +498,76 @@ def test_offline_fallback_and_report_history(
     assert bob_reports.json() == []
 
 
+def test_ai_report_rename_and_delete(
+    client: TestClient,
+    auth_headers: dict[str, str],
+    second_user_headers: dict[str, str],
+) -> None:
+    """AI 报告重命名/删除：默认标题、422 校验、越权 404 与 204 删除。"""
+    created = client.post(
+        "/api/v1/ai/analyze",
+        headers=auth_headers,
+        json={"use_offline_fallback": True, "persona": "rational"},
+    )
+    assert created.status_code == 200, created.text
+    report = created.json()
+    report_id = int(report["id"])
+    assert isinstance(report["title"], str) and report["title"].strip()
+    assert report["title"].endswith("消费复盘")
+
+    renamed = client.patch(
+        f"/api/v1/ai/reports/{report_id}",
+        headers=auth_headers,
+        json={"title": "  12 月食堂复盘  "},
+    )
+    assert renamed.status_code == 200, renamed.text
+    assert renamed.json()["title"] == "12 月食堂复盘"
+
+    blank = client.patch(
+        f"/api/v1/ai/reports/{report_id}",
+        headers=auth_headers,
+        json={"title": "   "},
+    )
+    assert blank.status_code == 422
+
+    empty = client.patch(
+        f"/api/v1/ai/reports/{report_id}",
+        headers=auth_headers,
+        json={"title": ""},
+    )
+    assert empty.status_code == 422
+
+    cross_patch = client.patch(
+        f"/api/v1/ai/reports/{report_id}",
+        headers=second_user_headers,
+        json={"title": "越权改名"},
+    )
+    assert cross_patch.status_code == 404
+
+    cross_delete = client.delete(
+        f"/api/v1/ai/reports/{report_id}", headers=second_user_headers
+    )
+    assert cross_delete.status_code == 404
+
+    still_there = client.get("/api/v1/ai/reports", headers=auth_headers)
+    assert still_there.status_code == 200
+    assert any(item["id"] == report_id for item in still_there.json())
+
+    deleted = client.delete(
+        f"/api/v1/ai/reports/{report_id}", headers=auth_headers
+    )
+    assert deleted.status_code == 204
+
+    after = client.get("/api/v1/ai/reports", headers=auth_headers)
+    assert after.status_code == 200
+    assert all(item["id"] != report_id for item in after.json())
+
+    missing = client.delete(
+        f"/api/v1/ai/reports/{report_id}", headers=auth_headers
+    )
+    assert missing.status_code == 404
+
+
 
 def test_ai_models_fetch_and_ssrf_and_sanitization(
     client: TestClient,

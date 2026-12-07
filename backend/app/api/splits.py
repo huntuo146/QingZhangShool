@@ -6,10 +6,21 @@ import json
 from datetime import datetime, timezone
 from typing import Literal
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    Response,
+    UploadFile,
+    status,
+)
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.security import get_current_user
 from app.db.database import get_db
 from app.db.models import SplitBill, SplitGroup, SplitItem, SplitSettlement, User
@@ -26,8 +37,10 @@ from app.schemas.splits import (
     SplitSettlementCreate,
     SplitSettlementOut,
 )
+from app.services.ai_service import _sanitize_secret
 from app.services.ocr_service import run_ocr_on_image
 from app.services.split_service import calculate_bill_shares, compute_group_settlement
+from app.services.vision_ocr_service import run_ai_vision_ocr
 
 MAX_IMAGE_BYTES = 10 * 1024 * 1024
 
@@ -169,9 +182,14 @@ def _group_out(db: Session, group: SplitGroup) -> SplitGroupOut:
 async def ocr_bill_image(
     file: UploadFile = File(...),
     mode: Literal["auto", "receipt", "takeout"] = Query(default="auto"),
+    engine: Literal["ai", "local"] = Form(default="local"),
+    fallback_to_local: bool = Form(default=True),
+    ai_base_url: str | None = Form(default=None),
+    ai_api_key: str | None = Form(default=None),
+    ai_model_name: str | None = Form(default=None),
     current_user: User = Depends(get_current_user),
 ) -> OcrResponse:
-    """上传小票/外卖截图并返回结构化 OCR 结果。"""
+    """上传小票/外卖截图并返回结构化 OCR 结果（本地 RapidOCR 或 AI 视觉）。"""
     del current_user
     content = await file.read(MAX_IMAGE_BYTES + 1)
     if len(content) > MAX_IMAGE_BYTES:
@@ -179,9 +197,76 @@ async def ocr_bill_image(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="图片大小超过 10MB 上限",
         )
+    filename = file.filename or ""
+
+    if engine == "local":
+        return await _run_local_ocr(content, filename, mode)
+
+    key = (ai_api_key or "").strip()
+    model = (ai_model_name or "").strip()
+    base = (ai_base_url or "").strip()
+
+    if not base or not key or not model:
+        if not fallback_to_local:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="AI 视觉识别需要提供 ai_base_url、ai_api_key 与 ai_model_name",
+            )
+        local_result = await _run_local_ocr(content, filename, mode)
+        return local_result.model_copy(
+            update={
+                "engine_used": "local_ocr",
+                "fallback_reason": "未配置 AI 视觉模型凭据，已自动回退本地 OCR",
+            }
+        )
 
     try:
-        return await run_ocr_on_image(content, file.filename or "", mode)
+        return await run_ai_vision_ocr(
+            content,
+            filename,
+            mode,
+            base_url=base,
+            api_key=key,
+            model_name=model,
+            allow_private=get_settings().allow_private_ai_endpoints,
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=_sanitize_secret(str(exc), key),
+        ) from exc
+    except (RuntimeError, TimeoutError) as exc:
+        if not fallback_to_local:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail=_sanitize_secret(f"AI 视觉识别失败：{exc}", key),
+            ) from exc
+        sanitized_err = _sanitize_secret(str(exc), key)
+        try:
+            local_result = await _run_local_ocr(content, filename, mode)
+        except ValueError as local_exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=str(local_exc),
+            ) from local_exc
+        return local_result.model_copy(
+            update={
+                "engine_used": "local_ocr",
+                "fallback_reason": (
+                    f"AI 视觉识别失败（{sanitized_err}），已自动回退本地 OCR"
+                ),
+            }
+        )
+
+
+async def _run_local_ocr(
+    content: bytes,
+    filename: str,
+    mode: Literal["auto", "receipt", "takeout"],
+) -> OcrResponse:
+    """本地 RapidOCR 通道（原有行为，附带 engine_used 标记）。"""
+    try:
+        result = await run_ocr_on_image(content, filename, mode)
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -197,6 +282,7 @@ async def ocr_bill_image(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail=f"OCR 服务异常：{exc}",
         ) from exc
+    return result.model_copy(update={"engine_used": "local_ocr"})
 
 
 @router.get("/groups", response_model=list[SplitGroupOut])

@@ -144,6 +144,7 @@ class AIReport(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
     year_month: Mapped[str] = mapped_column(String(32), nullable=False)
+    title: Mapped[str] = mapped_column(String(128), default="", nullable=False)
     source_type: Mapped[str] = mapped_column(String(32), default="monthly_db", nullable=False)
     model_name: Mapped[str] = mapped_column(String(128), nullable=False)
     persona: Mapped[str] = mapped_column(String(32), nullable=False)

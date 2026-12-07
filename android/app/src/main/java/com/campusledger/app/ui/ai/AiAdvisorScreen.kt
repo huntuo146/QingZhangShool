@@ -42,10 +42,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.QueryStats
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -127,6 +130,8 @@ fun AiAdvisorScreen(
 
     var sourceMode by remember { mutableStateOf(AnalyzeSourceMode.MONTHLY) }
     var showHistorySheet by remember { mutableStateOf(false) }
+    var renamingReport by remember { mutableStateOf<AIReportOut?>(null) }
+    var deletingReport by remember { mutableStateOf<AIReportOut?>(null) }
 
     LaunchedEffect(Unit) { viewModel.refreshConfigSnapshot() }
 
@@ -402,7 +407,9 @@ fun AiAdvisorScreen(
                         },
                         onRegenerate = {
                             viewModel.analyzeMonthly(forceOfflineFallback = !uiState.hasApiKey)
-                        }
+                        },
+                        onRename = { renamingReport = report },
+                        onDelete = { deletingReport = report }
                     )
                 }
             }
@@ -468,7 +475,7 @@ fun AiAdvisorScreen(
                                     ) {
                                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                             Text(
-                                                text = "${item.yearMonth} 消费复盘",
+                                                text = item.displayTitle,
                                                 style = LedgerTheme.typography.listTitle,
                                                 color = if (item.id == uiState.selectedReport?.id) colors.brand else colors.textPrimary
                                             )
@@ -478,12 +485,36 @@ fun AiAdvisorScreen(
                                                 color = colors.textSecondary
                                             )
                                         }
-                                        Icon(
-                                            imageVector = Icons.Rounded.ChevronRight,
-                                            contentDescription = null,
-                                            tint = colors.textTertiary,
-                                            modifier = Modifier.size(18.dp)
-                                        )
+                                        Box(modifier = Modifier.size(36.dp), contentAlignment = Alignment.Center) {
+                                            IconButton(
+                                                onClick = {
+                                                    renamingReport = item
+                                                    showHistorySheet = false
+                                                }
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Edit,
+                                                    contentDescription = "重命名报告",
+                                                    tint = colors.textSecondary,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                        }
+                                        Box(modifier = Modifier.size(36.dp), contentAlignment = Alignment.Center) {
+                                            IconButton(
+                                                onClick = {
+                                                    deletingReport = item
+                                                    showHistorySheet = false
+                                                }
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.DeleteOutline,
+                                                    contentDescription = "删除报告",
+                                                    tint = colors.danger,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                        }
                                     }
                                     if (idx < uiState.reports.lastIndex) {
                                         LedgerHairlineDivider(startIndent = 16.dp)
@@ -495,6 +526,90 @@ fun AiAdvisorScreen(
                 }
             }
         }
+    }
+    // 重命名报告 Dialog
+    renamingReport?.let { report ->
+        var renameInput by remember(report.id) { mutableStateOf(report.displayTitle) }
+        val trimmedInput = renameInput.trim()
+        AlertDialog(
+            onDismissRequest = { renamingReport = null },
+            containerColor = colors.sheet,
+            shape = LedgerShapes.dialog,
+            title = {
+                Text(
+                    text = "重命名报告",
+                    style = LedgerTheme.typography.barTitle,
+                    color = colors.textPrimary
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    LedgerTextField(
+                        value = renameInput,
+                        onValueChange = { if (it.length <= 64) renameInput = it },
+                        label = "报告标题",
+                        placeholder = "例如：12 月食堂复盘",
+                        helperText = "1–64 个字符，保存后可在历史报告中看到"
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = trimmedInput.isNotEmpty(),
+                    onClick = {
+                        viewModel.renameReport(report.id, trimmedInput) {
+                            renamingReport = null
+                        }
+                    }
+                ) {
+                    Text("保存", style = LedgerTheme.typography.label, color = colors.brand)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { renamingReport = null }) {
+                    Text("取消", style = LedgerTheme.typography.body, color = colors.textSecondary)
+                }
+            }
+        )
+    }
+
+    // 删除报告确认 Dialog
+    deletingReport?.let { report ->
+        AlertDialog(
+            onDismissRequest = { deletingReport = null },
+            containerColor = colors.sheet,
+            shape = LedgerShapes.dialog,
+            title = {
+                Text(
+                    text = "删除报告",
+                    style = LedgerTheme.typography.barTitle,
+                    color = colors.textPrimary
+                )
+            },
+            text = {
+                Text(
+                    text = "删除后无法恢复该条消费复盘，确定删除「${report.displayTitle}」？",
+                    style = LedgerTheme.typography.bodySmall,
+                    color = colors.textSecondary
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.deleteReport(report.id) {
+                            deletingReport = null
+                        }
+                    }
+                ) {
+                    Text("删除", style = LedgerTheme.typography.label, color = colors.danger)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deletingReport = null }) {
+                    Text("取消", style = LedgerTheme.typography.body, color = colors.textSecondary)
+                }
+            }
+        )
     }
 }
 
@@ -550,18 +665,47 @@ private fun EditorialReportSection(
     report: AIReportOut,
     privacyMode: Boolean,
     onCopyFull: () -> Unit,
-    onRegenerate: () -> Unit
+    onRegenerate: () -> Unit,
+    onRename: () -> Unit,
+    onDelete: () -> Unit
 ) {
     val colors = LedgerTheme.colors
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Text(
-            text = "${report.yearMonth} 消费复盘",
-            style = LedgerTheme.typography.cardAmount,
-            color = colors.textPrimary
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = report.displayTitle,
+                style = LedgerTheme.typography.cardAmount,
+                color = colors.textPrimary,
+                modifier = Modifier.weight(1f)
+            )
+            Box(modifier = Modifier.size(36.dp), contentAlignment = Alignment.Center) {
+                IconButton(onClick = onRename) {
+                    Icon(
+                        imageVector = Icons.Rounded.Edit,
+                        contentDescription = "重命名报告",
+                        tint = colors.textSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+            Box(modifier = Modifier.size(36.dp), contentAlignment = Alignment.Center) {
+                IconButton(onClick = onDelete) {
+                    Icon(
+                        imageVector = Icons.Rounded.DeleteOutline,
+                        contentDescription = "删除报告",
+                        tint = colors.danger,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
         Text(
             text = "${AiPresets.personaLabel(report.persona)}   ${report.modelName}   ${report.createdAt.take(16).replace("T", " ")}",
             style = LedgerTheme.typography.caption,

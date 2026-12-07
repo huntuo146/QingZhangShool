@@ -35,6 +35,9 @@ class OcrResponse(BaseModel):
     detected_total_cents: int | None
     diff_cents: int | None
     raw_lines: list[str]
+    merchant: str | None = None
+    engine_used: Literal["ai_vision", "local_ocr"] = "local_ocr"
+    fallback_reason: str | None = None
 
 class SplitGroupCreate(BaseModel):
     """新建分账组请求。"""

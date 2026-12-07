@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class AiTestRequest(BaseModel):
@@ -97,6 +97,7 @@ class AIReportOut(BaseModel):
 
     id: int
     year_month: str
+    title: str = ""
     source_type: Literal["monthly_db", "exported_file"]
     model_name: str
     persona: str
@@ -105,3 +106,19 @@ class AIReportOut(BaseModel):
     summary: dict[str, Any]
     report_markdown: str
     created_at: datetime
+
+
+class AiReportRenameRequest(BaseModel):
+    """AI 报告重命名请求。"""
+
+    title: str = Field(min_length=1, max_length=64)
+
+    @field_validator("title", mode="before")
+    @classmethod
+    def _strip_title(cls, value: object) -> object:
+        if isinstance(value, str):
+            stripped = value.strip()
+            if not stripped:
+                raise ValueError("报告标题不能为空白字符")
+            return stripped
+        return value

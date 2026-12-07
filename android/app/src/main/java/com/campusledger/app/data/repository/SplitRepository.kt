@@ -14,9 +14,18 @@ import com.campusledger.app.data.remote.dto.SplitSettlementOut
 import kotlinx.coroutines.CancellationException
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.asRequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
 import retrofit2.HttpException
 import java.io.File
+
+/** FastAPI `Form(...)` 字段需用 text/plain 的 [RequestBody] 提交，避免 Gson 套上多余引号。 */
+private object FormBody {
+    private val TEXT_PLAIN = "text/plain; charset=utf-8".toMediaType()
+
+    fun of(value: String): RequestBody = value.toRequestBody(TEXT_PLAIN)
+}
 
 /**
  * 分账 / OCR 仓库。
@@ -32,14 +41,41 @@ class SplitRepository(
 
     // ---------------- OCR ----------------
 
-    suspend fun ocrImageFile(file: File, mode: String = "auto"): Result<OcrResponse> =
+    /**
+     * 账单图片 OCR。
+     *
+     * - [engine] = "local" 时只走本地 RapidOCR，**绝不**发送任何 `ai_*` 凭据；
+     * - [engine] = "ai" 时才透传视觉模型地址 / 密钥 / 模型名，
+     *   [fallbackToLocal] 控制 AI 失败时后端是否自动兜底本地 OCR。
+     */
+    suspend fun ocrImageFile(
+        file: File,
+        mode: String = "auto",
+        engine: String = "local",
+        fallbackToLocal: Boolean = true,
+        aiBaseUrl: String? = null,
+        aiApiKey: String? = null,
+        aiModelName: String? = null
+    ): Result<OcrResponse> =
         try {
             val part = MultipartBody.Part.createFormData(
                 "file",
                 file.name,
                 file.asRequestBody(IMAGE_JPEG)
             )
-            Result.success(api.ocrSplitImage(part, mode))
+            val useAi = engine.trim().lowercase() == "ai"
+            val engineBody = FormBody.of(if (useAi) "ai" else "local")
+            Result.success(
+                api.ocrSplitImage(
+                    file = part,
+                    mode = mode,
+                    engine = engineBody,
+                    fallbackToLocal = FormBody.of(if (fallbackToLocal) "true" else "false"),
+                    aiBaseUrl = if (useAi) aiBaseUrl?.trim().orEmpty().ifBlank { null }?.let(FormBody::of) else null,
+                    aiApiKey = if (useAi) aiApiKey?.trim().orEmpty().ifBlank { null }?.let(FormBody::of) else null,
+                    aiModelName = if (useAi) aiModelName?.trim().orEmpty().ifBlank { null }?.let(FormBody::of) else null
+                )
+            )
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

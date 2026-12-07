@@ -33,6 +33,7 @@ data class AiUiState(
     val isAnalyzing: Boolean = false,
     val isDesensitizingFile: Boolean = false,
     val isLoadingReports: Boolean = false,
+    val isMutatingReport: Boolean = false,
     val reports: List<AIReportOut> = emptyList(),
     val selectedReport: AIReportOut? = null,
     val pendingFilePreview: PendingBillFile? = null,
@@ -149,6 +150,86 @@ class AiViewModel(
 
     fun selectReport(report: AIReportOut) {
         _uiState.update { it.copy(selectedReport = report) }
+    }
+
+    /** 重命名历史报告：标题 1–64 字符，成功后同步列表与当前选中项 */
+    fun renameReport(reportId: Int, newTitle: String, onSuccess: () -> Unit = {}) {
+        if (_uiState.value.isMutatingReport) return
+
+        val trimmed = newTitle.trim()
+        if (trimmed.isEmpty()) {
+            _uiState.update { it.copy(snackbarMessage = "报告标题不能为空") }
+            return
+        }
+        if (trimmed.length > 64) {
+            _uiState.update { it.copy(snackbarMessage = "报告标题不能超过 64 个字符") }
+            return
+        }
+
+        _uiState.update { it.copy(isMutatingReport = true, errorMessage = null) }
+        viewModelScope.launch {
+            aiRepository.renameReport(reportId, trimmed)
+                .onSuccess { updated ->
+                    _uiState.update { state ->
+                        state.copy(
+                            isMutatingReport = false,
+                            reports = state.reports.map { report ->
+                                if (report.id == updated.id) updated else report
+                            },
+                            selectedReport = if (state.selectedReport?.id == updated.id) {
+                                updated
+                            } else {
+                                state.selectedReport
+                            },
+                            snackbarMessage = "报告已重命名"
+                        )
+                    }
+                    onSuccess()
+                }
+                .onFailure { error ->
+                    _uiState.update {
+                        it.copy(
+                            isMutatingReport = false,
+                            errorMessage = error.message ?: "重命名报告失败"
+                        )
+                    }
+                }
+        }
+    }
+
+    /** 删除历史报告：删除后自动切换选中项到剩余第一条 */
+    fun deleteReport(reportId: Int, onSuccess: () -> Unit = {}) {
+        if (_uiState.value.isMutatingReport) return
+
+        _uiState.update { it.copy(isMutatingReport = true, errorMessage = null) }
+        viewModelScope.launch {
+            aiRepository.deleteReport(reportId)
+                .onSuccess {
+                    _uiState.update { state ->
+                        val remaining = state.reports.filterNot { it.id == reportId }
+                        val nextSelected = if (state.selectedReport?.id == reportId) {
+                            remaining.firstOrNull()
+                        } else {
+                            state.selectedReport
+                        }
+                        state.copy(
+                            isMutatingReport = false,
+                            reports = remaining,
+                            selectedReport = nextSelected,
+                            snackbarMessage = "历史报告已删除"
+                        )
+                    }
+                    onSuccess()
+                }
+                .onFailure { error ->
+                    _uiState.update {
+                        it.copy(
+                            isMutatingReport = false,
+                            errorMessage = error.message ?: "删除报告失败"
+                        )
+                    }
+                }
+        }
     }
 
     // ---------------- 月度分析 ----------------

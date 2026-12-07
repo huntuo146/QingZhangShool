@@ -17,6 +17,7 @@ import com.campusledger.app.data.remote.dto.AIReportOut
 import com.campusledger.app.data.remote.dto.AiAnalyzeRequest
 import com.campusledger.app.data.remote.dto.AiModelsRequest
 import com.campusledger.app.data.remote.dto.AiModelsResponse
+import com.campusledger.app.data.remote.dto.AiReportRenameRequest
 import com.campusledger.app.data.remote.dto.AiTestRequest
 import com.campusledger.app.data.remote.dto.AiTestResponse
 import com.campusledger.app.data.remote.dto.FileDesensitizePreviewOut
@@ -141,7 +142,12 @@ interface ApiService {
     @POST("api/v1/splits/ocr")
     suspend fun ocrSplitImage(
         @Part file: MultipartBody.Part,
-        @Query("mode") mode: String = "auto"
+        @Query("mode") mode: String = "auto",
+        @Part("engine") engine: RequestBody? = null,
+        @Part("fallback_to_local") fallbackToLocal: RequestBody? = null,
+        @Part("ai_base_url") aiBaseUrl: RequestBody? = null,
+        @Part("ai_api_key") aiApiKey: RequestBody? = null,
+        @Part("ai_model_name") aiModelName: RequestBody? = null
     ): OcrResponse
 
     @GET("api/v1/splits/groups")
@@ -218,4 +224,13 @@ interface ApiService {
 
     @GET("api/v1/ai/reports")
     suspend fun listAiReports(@Query("limit") limit: Int = 20): List<AIReportOut>
+
+    @PATCH("api/v1/ai/reports/{id}")
+    suspend fun renameAiReport(
+        @Path("id") reportId: Int,
+        @Body body: AiReportRenameRequest
+    ): AIReportOut
+
+    @DELETE("api/v1/ai/reports/{id}")
+    suspend fun deleteAiReport(@Path("id") reportId: Int): Response<Unit>
 }

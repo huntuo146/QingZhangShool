@@ -126,6 +126,7 @@ fun SettingsScreen(
 
     var aiConfigExpanded by remember { mutableStateOf(false) }
     var aiParamsExpanded by remember { mutableStateOf(false) }
+    var ocrEngineExpanded by remember { mutableStateOf(false) }
     var showBudgetSheet by remember { mutableStateOf(false) }
     var showOcrModeSheet by remember { mutableStateOf(false) }
     var showCategorySheet by remember { mutableStateOf(false) }
@@ -527,6 +528,225 @@ fun SettingsScreen(
 
                 LedgerHairlineDivider(startIndent = 16.dp)
 
+                // 折叠式账单识图引擎（AI 视觉识图 / 本地 RapidOCR）
+                SettingsRow(
+                    title = "账单识图引擎",
+                    subtitle = when {
+                        uiState.ocrEngine == AiPresets.OCR_ENGINE_LOCAL ->
+                            "仅本地 OCR（离线快速解析）"
+                        uiState.ocrVisionSource == AiPresets.VISION_SOURCE_CUSTOM ->
+                            "AI 视觉（自定义 · ${uiState.ocrVisionModelName.ifBlank { "未设模型" }}）"
+                        else ->
+                            "AI 视觉（跟随分析模型 · ${uiState.aiModelName.ifBlank { "未设模型" }}）"
+                    },
+                    trailing = {
+                        Icon(
+                            imageVector = if (ocrEngineExpanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = if (ocrEngineExpanded) "收起" else "展开",
+                            tint = colors.textTertiary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    },
+                    onClick = { ocrEngineExpanded = !ocrEngineExpanded }
+                )
+
+                AnimatedVisibility(
+                    visible = ocrEngineExpanded,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s16)
+                    ) {
+                        LedgerHairlineDivider()
+
+                        // 1) 识图引擎选择
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = "识图引擎",
+                                style = LedgerTheme.typography.groupHeader,
+                                color = colors.textSecondary
+                            )
+                            SegmentedControl(
+                                options = listOf(
+                                    AiPresets.OCR_ENGINE_AI to "AI 视觉识别",
+                                    AiPresets.OCR_ENGINE_LOCAL to "本地 OCR"
+                                ),
+                                selected = uiState.ocrEngine,
+                                onSelect = viewModel::selectOcrEngine,
+                                height = 38.dp,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+
+                        AnimatedVisibility(
+                            visible = uiState.ocrEngine == AiPresets.OCR_ENGINE_AI,
+                            enter = expandVertically() + fadeIn(),
+                            exit = shrinkVertically() + fadeOut()
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s16)) {
+                                // 2) 本地 OCR 自动兜底
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Text(
+                                            text = "本地 OCR 自动兜底",
+                                            style = LedgerTheme.typography.body,
+                                            color = colors.textPrimary
+                                        )
+                                        Text(
+                                            text = "AI 视觉未配 Key、不支持图片或请求失败时自动兜底本地 OCR",
+                                            style = LedgerTheme.typography.caption,
+                                            color = colors.textSecondary
+                                        )
+                                    }
+                                    LedgerSwitch(
+                                        checked = uiState.ocrFallbackToLocal,
+                                        onCheckedChange = { viewModel.toggleOcrFallbackToLocal() }
+                                    )
+                                }
+
+                                // 3) 视觉模型来源
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(
+                                        text = "视觉模型来源",
+                                        style = LedgerTheme.typography.groupHeader,
+                                        color = colors.textSecondary
+                                    )
+                                    SegmentedControl(
+                                        options = listOf(
+                                            AiPresets.VISION_SOURCE_FOLLOW to "跟随分析模型",
+                                            AiPresets.VISION_SOURCE_CUSTOM to "自定义视觉 API"
+                                        ),
+                                        selected = uiState.ocrVisionSource,
+                                        onSelect = viewModel::selectOcrVisionSource,
+                                        height = 38.dp,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+
+                                if (uiState.ocrVisionSource == AiPresets.VISION_SOURCE_FOLLOW) {
+                                    Text(
+                                        text = "当前跟随上方模型：${uiState.aiModelName.ifBlank { "未配置" }}" +
+                                            "（需所选模型支持图片输入，否则自动兜底本地 OCR）",
+                                        style = LedgerTheme.typography.caption,
+                                        color = colors.textTertiary
+                                    )
+                                }
+
+                                // 4) 自定义视觉模型配置
+                                AnimatedVisibility(
+                                    visible = uiState.ocrVisionSource == AiPresets.VISION_SOURCE_CUSTOM,
+                                    enter = expandVertically() + fadeIn(),
+                                    exit = shrinkVertically() + fadeOut()
+                                ) {
+                                    val visionPreset = AiPresets.findById(uiState.ocrVisionPresetId)
+                                    Column(verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s16)) {
+                                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Text(
+                                                text = "视觉服务商",
+                                                style = LedgerTheme.typography.groupHeader,
+                                                color = colors.textSecondary
+                                            )
+                                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                items(AiPresets.all, key = { it.id }) { preset ->
+                                                    FilterPill(
+                                                        label = preset.displayName,
+                                                        selected = uiState.ocrVisionPresetId == preset.id,
+                                                        onClick = { viewModel.selectVisionPreset(preset.id) }
+                                                    )
+                                                }
+                                            }
+                                            if (visionPreset.hint.isNotBlank()) {
+                                                Text(
+                                                    text = visionPreset.hint,
+                                                    style = LedgerTheme.typography.caption,
+                                                    color = colors.textTertiary
+                                                )
+                                            }
+                                        }
+
+                                        LedgerTextField(
+                                            value = uiState.ocrVisionBaseUrl,
+                                            onValueChange = viewModel::updateVisionBaseUrl,
+                                            label = "视觉 Base URL",
+                                            placeholder = "https://api.deepseek.com/v1",
+                                            enabled = !uiState.isTestingVisionAi && !uiState.isFetchingVisionModels
+                                        )
+
+                                        LedgerTextField(
+                                            value = uiState.ocrVisionApiKey,
+                                            onValueChange = viewModel::updateVisionApiKey,
+                                            label = "视觉 API Key",
+                                            placeholder = "sk-...",
+                                            isPassword = true,
+                                            passwordVisible = uiState.visionApiKeyVisible,
+                                            onTogglePasswordVisible = viewModel::toggleVisionApiKeyVisible,
+                                            enabled = !uiState.isTestingVisionAi && !uiState.isFetchingVisionModels
+                                        )
+
+                                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            LedgerTextField(
+                                                value = uiState.ocrVisionModelName,
+                                                onValueChange = viewModel::updateVisionModelName,
+                                                label = "视觉模型 ID",
+                                                placeholder = "如 qwen-vl-max / gpt-4o-mini / gemini-2.5-flash",
+                                                enabled = !uiState.isTestingVisionAi && !uiState.isFetchingVisionModels
+                                            )
+                                            LedgerOutlineButton(
+                                                text = if (uiState.isFetchingVisionModels) "正在拉取可用模型…" else "自动拉取视觉模型列表",
+                                                leadingIcon = Icons.Rounded.CloudDownload,
+                                                loading = uiState.isFetchingVisionModels,
+                                                enabled = !uiState.isTestingVisionAi,
+                                                onClick = viewModel::fetchAvailableVisionModels,
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
+                                        }
+
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(LedgerSpacing.s12)
+                                        ) {
+                                            LedgerOutlineButton(
+                                                text = "测试连接",
+                                                loading = uiState.isTestingVisionAi,
+                                                enabled = !uiState.isFetchingVisionModels,
+                                                onClick = viewModel::testVisionAiConnection,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            LedgerPrimaryButton(
+                                                text = "保存视觉配置",
+                                                enabled = !uiState.isTestingVisionAi && !uiState.isFetchingVisionModels,
+                                                height = 44.dp,
+                                                onClick = viewModel::saveVisionAiConfig,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
+
+                                        uiState.visionTestMessage?.let { message ->
+                                            LedgerBanner(
+                                                title = message,
+                                                tone = if (uiState.visionTestIsError) BannerTone.Danger else BannerTone.Success
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                LedgerHairlineDivider(startIndent = 16.dp)
+
                 SettingsRow(
                     title = "发送前隐私脱敏",
                     trailing = {
@@ -748,6 +968,16 @@ fun SettingsScreen(
             currentModel = uiState.aiModelName,
             onSelect = viewModel::selectFetchedModel,
             onDismiss = viewModel::dismissModelPicker
+        )
+    }
+
+    // 视觉模型搜索选择 Sheet（复用 4.6.3 组件）
+    if (uiState.showVisionModelPicker) {
+        ModelPickerSheet(
+            models = uiState.availableVisionModels,
+            currentModel = uiState.ocrVisionModelName,
+            onSelect = viewModel::selectFetchedVisionModel,
+            onDismiss = viewModel::dismissVisionModelPicker
         )
     }
 

@@ -86,6 +86,7 @@ data class FileDesensitizePreviewOut(
 data class AIReportOut(
     val id: Int = 0,
     @SerializedName("year_month") val yearMonth: String = "",
+    val title: String = "",
     @SerializedName("source_type") val sourceType: String = "monthly_db",
     @SerializedName("model_name") val modelName: String = "",
     val persona: String = "rational",
@@ -94,4 +95,13 @@ data class AIReportOut(
     val summary: Map<String, Any?> = emptyMap(),
     @SerializedName("report_markdown") val reportMarkdown: String = "",
     @SerializedName("created_at") val createdAt: String = ""
+) {
+    /** 列表展示用标题：空标题自动回退为「YYYY-MM 消费复盘」 */
+    val displayTitle: String
+        get() = title.trim().ifBlank { "$yearMonth 消费复盘" }
+}
+
+/** AI 报告重命名请求，对应 `AiReportRenameRequest` */
+data class AiReportRenameRequest(
+    val title: String = ""
 )

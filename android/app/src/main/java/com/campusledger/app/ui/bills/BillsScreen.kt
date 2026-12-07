@@ -72,6 +72,7 @@ import com.campusledger.app.core.AppPermissions
 import com.campusledger.app.core.BillFileValidator
 import com.campusledger.app.data.remote.dto.BillOut
 import com.campusledger.app.data.remote.dto.ImportResult
+import com.campusledger.app.ui.ai.AiPresets
 import com.campusledger.app.ui.components.AddBillFab
 import com.campusledger.app.ui.components.BannerTone
 import com.campusledger.app.ui.components.CategoryIcon
@@ -632,6 +633,26 @@ fun BillsScreen(
                     text = "无需创建分账组，自动识别金额与商品明细并预填到个人账单。",
                     style = LedgerTheme.typography.bodySmall,
                     color = colors.textSecondary
+                )
+                // 识图引擎切换（AI 视觉 / 本地 OCR）
+                SegmentedControl(
+                    options = listOf(
+                        AiPresets.OCR_ENGINE_AI to "AI 视觉识别",
+                        AiPresets.OCR_ENGINE_LOCAL to "本地 OCR"
+                    ),
+                    selected = uiState.ocrEngine,
+                    onSelect = viewModel::selectOcrEngine,
+                    height = 36.dp,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text(
+                    text = if (uiState.ocrEngine == AiPresets.OCR_ENGINE_AI) {
+                        "优先由 AI 视觉模型直读，未配置或异常时自动兜底本地 OCR"
+                    } else {
+                        "仅使用本地 OCR 引擎离线识别，不上传给第三方 AI 模型"
+                    },
+                    style = LedgerTheme.typography.caption,
+                    color = colors.textTertiary
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),

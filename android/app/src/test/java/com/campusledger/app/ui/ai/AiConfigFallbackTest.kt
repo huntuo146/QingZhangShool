@@ -1,6 +1,7 @@
 package com.campusledger.app.ui.ai
 
 import com.campusledger.app.core.AppPreferences
+import com.campusledger.app.data.remote.dto.AIReportOut
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -183,6 +184,62 @@ class AiConfigFallbackTest {
         assertTrue(ready.useOfflineFallback)
     }
 
+    @Test
+    fun resolveVisionOcrConfigFollowsAnalysisAndSupportsCustomAndLocal() {
+        val prefs = InMemoryAppPreferences(
+            aiApiKey = "sk-analysis-key",
+            aiBaseUrl = "https://api.deepseek.com/v1/",
+            aiModelName = "deepseek-chat",
+            ocrVisionApiKey = "sk-vision-key",
+            ocrVisionBaseUrl = "https://dashscope.aliyuncs.com/compatible-mode/v1/",
+            ocrVisionModelName = "qwen-vl-max"
+        )
+
+        // 默认：AI 引擎 + 跟随分析模型，复用分析凭据并去掉尾部斜杠
+        val follow = AiPresets.resolveVisionOcrConfig(prefs)
+        assertEquals(AiPresets.OCR_ENGINE_AI, follow.engine)
+        assertTrue(follow.fallbackToLocal)
+        assertEquals("https://api.deepseek.com/v1", follow.baseUrl)
+        assertEquals("sk-analysis-key", follow.apiKey)
+        assertEquals("deepseek-chat", follow.modelName)
+
+        // 自定义：使用独立的视觉凭据
+        prefs.ocrVisionSource = AiPresets.VISION_SOURCE_CUSTOM
+        val custom = AiPresets.resolveVisionOcrConfig(prefs)
+        assertEquals(AiPresets.OCR_ENGINE_AI, custom.engine)
+        assertEquals("https://dashscope.aliyuncs.com/compatible-mode/v1", custom.baseUrl)
+        assertEquals("sk-vision-key", custom.apiKey)
+        assertEquals("qwen-vl-max", custom.modelName)
+
+        // 本地：一律返回全 null 凭据，绝不外发 Key
+        prefs.ocrEngine = AiPresets.OCR_ENGINE_LOCAL
+        prefs.ocrFallbackToLocal = false
+        val local = AiPresets.resolveVisionOcrConfig(prefs)
+        assertEquals(AiPresets.OCR_ENGINE_LOCAL, local.engine)
+        assertTrue(!local.fallbackToLocal)
+        assertNull(local.baseUrl)
+        assertNull(local.apiKey)
+        assertNull(local.modelName)
+
+        // 覆盖参数同样生效
+        prefs.ocrEngine = AiPresets.OCR_ENGINE_AI
+        val overridden = AiPresets.resolveVisionOcrConfig(prefs, overrideEngine = AiPresets.OCR_ENGINE_LOCAL)
+        assertEquals(AiPresets.OCR_ENGINE_LOCAL, overridden.engine)
+        assertNull(overridden.apiKey)
+    }
+
+    @Test
+    fun reportDisplayTitleFallsBackToYearMonth() {
+        val renamed = AIReportOut(id = 1, yearMonth = "2024-05", title = " 12 月食堂复盘 ")
+        assertEquals("12 月食堂复盘", renamed.displayTitle)
+
+        val blank = AIReportOut(id = 2, yearMonth = "2024-05", title = "   ")
+        assertEquals("2024-05 消费复盘", blank.displayTitle)
+
+        val empty = AIReportOut(id = 3, yearMonth = "2026-12", title = "")
+        assertEquals("2026-12 消费复盘", empty.displayTitle)
+    }
+
     /** 内存版 [AppPreferences] */
     private class InMemoryAppPreferences(
         override var token: String? = null,
@@ -197,7 +254,14 @@ class AiConfigFallbackTest {
         override var aiEnableThinking: Boolean = true,
         override var aiReasoningEffort: String = AiPresets.EFFORT_MEDIUM,
         override var aiMaxTokens: Int = 8192,
-        override var aiTemperature: Float = 0.7f
+        override var aiTemperature: Float = 0.7f,
+        override var ocrEngine: String = AiPresets.OCR_ENGINE_AI,
+        override var ocrFallbackToLocal: Boolean = true,
+        override var ocrVisionSource: String = AiPresets.VISION_SOURCE_FOLLOW,
+        override var ocrVisionPreset: String = AiPresets.ID_DEEPSEEK,
+        override var ocrVisionBaseUrl: String = "https://api.deepseek.com/v1",
+        override var ocrVisionApiKey: String = "",
+        override var ocrVisionModelName: String = ""
     ) : AppPreferences {
         override fun clearSession() {
             token = null
