@@ -397,3 +397,12 @@ sealed class AiFileAnalyzeConfig {
     data class MissingApiKey(val message: String) : AiFileAnalyzeConfig()
     data class InvalidConfig(val message: String) : AiFileAnalyzeConfig()
 }
+
+/** 账单图片 AI 视觉识图解析后的运行时配置 */
+data class VisionOcrConfig(
+    val engine: String,
+    val fallbackToLocal: Boolean,
+    val baseUrl: String?,
+    val apiKey: String?,
+    val modelName: String?
+)
