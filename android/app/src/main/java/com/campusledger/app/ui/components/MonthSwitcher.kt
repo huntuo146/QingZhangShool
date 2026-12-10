@@ -52,10 +52,35 @@ import com.campusledger.app.ui.theme.LedgerSpacing
 import com.campusledger.app.ui.theme.LedgerTheme
 import java.time.YearMonth
 
+const val MIN_SELECTABLE_YEAR: Int = 1970
+const val MAX_SELECTABLE_YEAR: Int = 2099
+val MIN_SELECTABLE_MONTH: YearMonth = YearMonth.of(MIN_SELECTABLE_YEAR, 1)
+val MAX_SELECTABLE_MONTH: YearMonth = YearMonth.of(MAX_SELECTABLE_YEAR, 12)
+
+internal fun clampSelectableMonth(
+    month: YearMonth,
+    minMonth: YearMonth = MIN_SELECTABLE_MONTH,
+    maxMonth: YearMonth = MAX_SELECTABLE_MONTH
+): YearMonth = when {
+    month.isBefore(minMonth) -> minMonth
+    month.isAfter(maxMonth) -> maxMonth
+    else -> month
+}
+
+internal fun canStepToPrevMonth(
+    selectedMonth: YearMonth,
+    minMonth: YearMonth = MIN_SELECTABLE_MONTH
+): Boolean = selectedMonth.isAfter(minMonth)
+
+internal fun canStepToNextMonth(
+    selectedMonth: YearMonth,
+    maxMonth: YearMonth = MAX_SELECTABLE_MONTH
+): Boolean = selectedMonth.isBefore(maxMonth)
+
 /**
  * 2.0 月份切换栏（Spec 3.3）：
  * `‹  2026年12月 ▾  ›` + 非当前月右侧显示「回到本月」
- * 点击年月弹出 12 宫格月份选择 Sheet。
+ * 点击年月弹出 12 宫格月份选择 Sheet，年份上限默认支持至 2099 年 12 月。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -64,12 +89,15 @@ fun MonthSwitcherBar(
     onPrevMonth: () -> Unit,
     onNextMonth: () -> Unit,
     onSelectMonth: (YearMonth) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    maxMonth: YearMonth = MAX_SELECTABLE_MONTH
 ) {
     val colors = LedgerTheme.colors
-    val currentMonth = remember { YearMonth.now() }
+    val currentMonth = YearMonth.now()
+    val effectiveMaxMonth = if (currentMonth.isAfter(maxMonth)) currentMonth else maxMonth
     val isCurrentMonth = selectedMonth == currentMonth
-    val canGoNext = selectedMonth.isBefore(currentMonth)
+    val canGoPrev = canStepToPrevMonth(selectedMonth)
+    val canGoNext = canStepToNextMonth(selectedMonth, effectiveMaxMonth)
     var showPicker by remember { mutableStateOf(false) }
 
     Row(
@@ -80,12 +108,13 @@ fun MonthSwitcherBar(
     ) {
         IconButton(
             onClick = onPrevMonth,
+            enabled = canGoPrev,
             modifier = Modifier.size(40.dp)
         ) {
             Icon(
                 imageVector = Icons.Rounded.ChevronLeft,
                 contentDescription = "上个月",
-                tint = colors.textSecondary,
+                tint = if (canGoPrev) colors.textSecondary else colors.textDisabled,
                 modifier = Modifier.size(20.dp)
             )
         }
@@ -143,7 +172,7 @@ fun MonthSwitcherBar(
     if (showPicker) {
         MonthPickerSheet(
             selectedMonth = selectedMonth,
-            maxMonth = currentMonth,
+            maxMonth = effectiveMaxMonth,
             onSelect = { ym ->
                 showPicker = false
                 onSelectMonth(ym)
@@ -162,7 +191,9 @@ private fun MonthPickerSheet(
     onDismiss: () -> Unit
 ) {
     val colors = LedgerTheme.colors
-    var displayYear by remember(selectedMonth) { mutableIntStateOf(selectedMonth.year) }
+    var displayYear by remember(selectedMonth) {
+        mutableIntStateOf(selectedMonth.year.coerceIn(MIN_SELECTABLE_YEAR, maxMonth.year))
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -185,11 +216,14 @@ private fun MonthPickerSheet(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                IconButton(onClick = { displayYear -= 1 }) {
+                IconButton(
+                    onClick = { displayYear -= 1 },
+                    enabled = displayYear > MIN_SELECTABLE_YEAR
+                ) {
                     Icon(
                         imageVector = Icons.Rounded.ChevronLeft,
                         contentDescription = "上一年",
-                        tint = colors.textSecondary
+                        tint = if (displayYear > MIN_SELECTABLE_YEAR) colors.textSecondary else colors.textDisabled
                     )
                 }
                 Text(
@@ -219,7 +253,7 @@ private fun MonthPickerSheet(
                             val monthNum = row * 4 + col
                             val candidate = YearMonth.of(displayYear, monthNum)
                             val isSelected = candidate == selectedMonth
-                            val isFuture = candidate.isAfter(maxMonth)
+                            val isOutOfRange = candidate.isAfter(maxMonth) || candidate.isBefore(MIN_SELECTABLE_MONTH)
 
                             Box(
                                 modifier = Modifier
@@ -232,7 +266,7 @@ private fun MonthPickerSheet(
                                             else -> colors.fieldFill
                                         }
                                     )
-                                    .clickable(enabled = !isFuture) { onSelect(candidate) },
+                                    .clickable(enabled = !isOutOfRange) { onSelect(candidate) },
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
@@ -243,7 +277,7 @@ private fun MonthPickerSheet(
                                     ),
                                     color = when {
                                         isSelected -> colors.onInverseSurface
-                                        isFuture -> colors.textDisabled
+                                        isOutOfRange -> colors.textDisabled
                                         else -> colors.textPrimary
                                     }
                                 )

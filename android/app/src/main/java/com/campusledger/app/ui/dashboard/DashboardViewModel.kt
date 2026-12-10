@@ -9,6 +9,7 @@ import com.campusledger.app.data.remote.dto.CategoriesResponse
 import com.campusledger.app.data.remote.dto.MonthlyAnalyticsOut
 import com.campusledger.app.data.repository.AuthRepository
 import com.campusledger.app.data.repository.BillRepository
+import com.campusledger.app.ui.components.clampSelectableMonth
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -94,18 +95,23 @@ class DashboardViewModel(
     // ---------------- 月份与刷新 ----------------
 
     fun prevMonth() {
-        _uiState.update { it.copy(selectedMonth = it.selectedMonth.minusMonths(1)) }
+        val target = clampSelectableMonth(_uiState.value.selectedMonth.minusMonths(1))
+        if (target == _uiState.value.selectedMonth) return
+        _uiState.update { it.copy(selectedMonth = target) }
         refresh()
     }
 
     fun nextMonth() {
-        _uiState.update { it.copy(selectedMonth = it.selectedMonth.plusMonths(1)) }
+        val target = clampSelectableMonth(_uiState.value.selectedMonth.plusMonths(1))
+        if (target == _uiState.value.selectedMonth) return
+        _uiState.update { it.copy(selectedMonth = target) }
         refresh()
     }
 
     fun selectMonth(month: YearMonth) {
-        if (_uiState.value.selectedMonth == month) return
-        _uiState.update { it.copy(selectedMonth = month) }
+        val target = clampSelectableMonth(month)
+        if (_uiState.value.selectedMonth == target) return
+        _uiState.update { it.copy(selectedMonth = target) }
         refresh()
     }
 

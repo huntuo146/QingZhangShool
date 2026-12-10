@@ -7,6 +7,7 @@ import com.campusledger.app.core.AppPreferences
 import com.campusledger.app.data.remote.dto.AIReportOut
 import com.campusledger.app.data.remote.dto.FileDesensitizePreviewOut
 import com.campusledger.app.data.repository.AiRepository
+import com.campusledger.app.ui.components.clampSelectableMonth
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -96,15 +97,21 @@ class AiViewModel(
     // ---------------- 月份 / 人设 ----------------
 
     fun prevMonth() {
-        _uiState.update { it.copy(selectedMonth = it.selectedMonth.minusMonths(1)) }
+        val target = clampSelectableMonth(_uiState.value.selectedMonth.minusMonths(1))
+        if (_uiState.value.selectedMonth == target) return
+        _uiState.update { it.copy(selectedMonth = target) }
     }
 
     fun nextMonth() {
-        _uiState.update { it.copy(selectedMonth = it.selectedMonth.plusMonths(1)) }
+        val target = clampSelectableMonth(_uiState.value.selectedMonth.plusMonths(1))
+        if (_uiState.value.selectedMonth == target) return
+        _uiState.update { it.copy(selectedMonth = target) }
     }
 
     fun selectMonth(month: YearMonth) {
-        _uiState.update { it.copy(selectedMonth = month) }
+        val target = clampSelectableMonth(month)
+        if (_uiState.value.selectedMonth == target) return
+        _uiState.update { it.copy(selectedMonth = target) }
     }
 
     fun selectPersona(persona: String) {
