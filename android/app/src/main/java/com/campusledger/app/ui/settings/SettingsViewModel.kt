@@ -10,7 +10,10 @@ import com.campusledger.app.data.repository.AiRepository
 import com.campusledger.app.data.repository.AuthRepository
 import com.campusledger.app.data.repository.BillRepository
 import com.campusledger.app.ui.ai.AiPresets
+import com.campusledger.app.ui.auth.AuthValidators
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -27,6 +30,10 @@ import java.util.Locale
 data class SettingsUiState(
     // 账号
     val username: String = "",
+    val userEmail: String? = null,
+    val emailVerified: Boolean = false,
+    val isSendingEmailCode: Boolean = false,
+    val emailCodeCooldownSeconds: Int = 0,
     // AI 配置与自动拉取模型
     val presetId: String = AiPresets.ID_DEEPSEEK,
     val aiBaseUrl: String = "",
@@ -104,6 +111,8 @@ class SettingsViewModel(
     private val _uiState = MutableStateFlow(
         SettingsUiState(
             username = authRepository.currentUsername().orEmpty(),
+            userEmail = authRepository.currentEmail(),
+            emailVerified = authRepository.isEmailVerified(),
             presetId = prefs.aiProviderPreset,
             aiBaseUrl = prefs.aiBaseUrl,
             aiModelName = prefs.aiModelName,
@@ -136,6 +145,8 @@ class SettingsViewModel(
 
     val uiState: StateFlow<SettingsUiState> = _uiState.asStateFlow()
 
+    private var emailCooldownJob: Job? = null
+
     init {
         viewModelScope.launch {
             prefs.preferencesVersion.collect {
@@ -167,6 +178,7 @@ class SettingsViewModel(
             }
         }
         viewModelScope.launch { loadCurrentMonthBudget() }
+        viewModelScope.launch { refreshAccountProfile() }
     }
 
     // ---------------- AI 预设、输入与自动拉取模型 ----------------
@@ -883,15 +895,158 @@ class SettingsViewModel(
     // ---------------- 账号安全 ----------------
 
     /** 修改密码：前端校验新密码长度与两次一致，成功后保持登录态（后端签发新 token） */
+    /** 刷新当前账号信息（同步绑定邮箱与验证状态） */
+    fun refreshAccountProfile() {
+        viewModelScope.launch {
+            authRepository.fetchMe().onSuccess { user ->
+                _uiState.update {
+                    it.copy(
+                        username = user.username.ifBlank { it.username },
+                        userEmail = user.email?.trim()?.takeIf { e -> e.isNotEmpty() },
+                        emailVerified = user.emailVerified
+                    )
+                }
+            }
+        }
+    }
+
+    /** 发送绑定/更换邮箱验证码 */
+    fun sendBindEmailCode(email: String) {
+        val state = _uiState.value
+        if (state.isSendingEmailCode || state.emailCodeCooldownSeconds > 0) return
+        val cleaned = email.trim()
+        if (!AuthValidators.isValidEmail(cleaned)) {
+            _uiState.update { it.copy(snackbarMessage = "请输入有效的电子邮箱地址") }
+            return
+        }
+        _uiState.update { it.copy(isSendingEmailCode = true) }
+        viewModelScope.launch {
+            authRepository.sendEmailCode(purpose = "bind_email", email = cleaned)
+                .onSuccess { resp ->
+                    startEmailCooldown(resp.cooldownSeconds.coerceAtLeast(10))
+                    val target = resp.maskedEmail.ifBlank { AuthValidators.maskEmail(cleaned) }
+                    _uiState.update {
+                        it.copy(
+                            isSendingEmailCode = false,
+                            snackbarMessage = "验证码已发送至 $target，请查收邮件"
+                        )
+                    }
+                }
+                .onFailure { failure ->
+                    _uiState.update {
+                        it.copy(
+                            isSendingEmailCode = false,
+                            snackbarMessage = failure.message ?: "验证码发送失败"
+                        )
+                    }
+                }
+        }
+    }
+
+    /** 老账号绑定或更换验证邮箱 */
+    fun bindEmail(
+        email: String,
+        emailCode: String,
+        password: String,
+        onSuccess: () -> Unit
+    ) {
+        if (_uiState.value.isAccountWorking) return
+        val cleanedEmail = email.trim()
+        val cleanedCode = emailCode.trim()
+        val error = when {
+            !AuthValidators.isValidEmail(cleanedEmail) -> "请输入有效的电子邮箱地址"
+            !AuthValidators.isValidSixDigitCode(cleanedCode) -> "请输入 6 位数字邮箱验证码"
+            password.isEmpty() -> "请输入当前登录密码"
+            else -> null
+        }
+        if (error != null) {
+            _uiState.update { it.copy(snackbarMessage = error) }
+            return
+        }
+
+        _uiState.update { it.copy(isAccountWorking = true) }
+        viewModelScope.launch {
+            authRepository.bindEmail(cleanedEmail, cleanedCode, password)
+                .onSuccess { user ->
+                    _uiState.update {
+                        it.copy(
+                            isAccountWorking = false,
+                            userEmail = user.email?.trim()?.takeIf { e -> e.isNotEmpty() },
+                            emailVerified = user.emailVerified,
+                            snackbarMessage = "验证邮箱已绑定"
+                        )
+                    }
+                    onSuccess()
+                }
+                .onFailure { failure ->
+                    _uiState.update {
+                        it.copy(
+                            isAccountWorking = false,
+                            snackbarMessage = failure.message ?: "绑定邮箱失败"
+                        )
+                    }
+                }
+        }
+    }
+
+    /** 向当前已验证邮箱发送修改密码验证码 */
+    fun sendChangePasswordEmailCode() {
+        val state = _uiState.value
+        if (state.isSendingEmailCode || state.emailCodeCooldownSeconds > 0) return
+        if (state.userEmail.isNullOrBlank() || !state.emailVerified) {
+            _uiState.update { it.copy(snackbarMessage = "请先绑定并验证邮箱后再修改密码") }
+            return
+        }
+        _uiState.update { it.copy(isSendingEmailCode = true) }
+        viewModelScope.launch {
+            authRepository.sendEmailCode(purpose = "change_password")
+                .onSuccess { resp ->
+                    startEmailCooldown(resp.cooldownSeconds.coerceAtLeast(10))
+                    val target = resp.maskedEmail.ifBlank { AuthValidators.maskEmail(state.userEmail) }
+                    _uiState.update {
+                        it.copy(
+                            isSendingEmailCode = false,
+                            snackbarMessage = "验证码已发送至 $target，请查收邮件"
+                        )
+                    }
+                }
+                .onFailure { failure ->
+                    _uiState.update {
+                        it.copy(
+                            isSendingEmailCode = false,
+                            snackbarMessage = failure.message ?: "验证码发送失败"
+                        )
+                    }
+                }
+        }
+    }
+
+    private fun startEmailCooldown(seconds: Int) {
+        emailCooldownJob?.cancel()
+        emailCooldownJob = viewModelScope.launch {
+            for (remaining in seconds downTo 1) {
+                _uiState.update { it.copy(emailCodeCooldownSeconds = remaining) }
+                delay(1000L)
+            }
+            _uiState.update { it.copy(emailCodeCooldownSeconds = 0) }
+        }
+    }
+
+    /** 修改密码（强制校验已绑定邮箱验证码）：成功后后端返回新令牌并保持当前登录态 */
     fun changePassword(
         oldPassword: String,
         newPassword: String,
         confirmPassword: String,
+        emailCode: String,
         onSuccess: () -> Unit
     ) {
         if (_uiState.value.isAccountWorking) return
+        val cleanedCode = emailCode.trim()
         val error = when {
+            _uiState.value.userEmail.isNullOrBlank() || !_uiState.value.emailVerified ->
+                "请先绑定验证邮箱后再修改密码"
             oldPassword.isEmpty() -> "请输入旧密码"
+            !AuthValidators.isValidSixDigitCode(cleanedCode) -> "请输入 6 位数字邮箱验证码"
             newPassword.length < 6 -> "新密码长度至少为 6 位"
             newPassword.length > 128 -> "新密码长度不能超过 128 位"
             newPassword != confirmPassword -> "两次输入的新密码不一致"
@@ -905,7 +1060,7 @@ class SettingsViewModel(
 
         _uiState.update { it.copy(isAccountWorking = true) }
         viewModelScope.launch {
-            authRepository.changePassword(oldPassword, newPassword)
+            authRepository.changePassword(oldPassword, newPassword, cleanedCode)
                 .onSuccess {
                     _uiState.update {
                         it.copy(isAccountWorking = false, snackbarMessage = "密码已修改")

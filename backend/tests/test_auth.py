@@ -16,6 +16,7 @@ from app.db.models import (
     Budget,
     CategoryBudget,
     CustomCategory,
+    EmailVerificationCode,
     MerchantCategoryRule,
     RecurringRule,
     SavingsGoal,
@@ -41,6 +42,7 @@ EXPECTED_TABLES = {
     "category_budgets",
     "recurring_rules",
     "savings_goals",
+    "email_verification_codes",
 }
 
 CASCADE_MODELS = (
@@ -56,6 +58,7 @@ CASCADE_MODELS = (
     CategoryBudget,
     RecurringRule,
     SavingsGoal,
+    EmailVerificationCode,
 )
 
 
@@ -68,23 +71,44 @@ def test_health_returns_ok(client: TestClient) -> None:
 
 
 def test_register_returns_token_and_user(client: TestClient) -> None:
-    response = client.post(
-        "/api/v1/auth/register",
-        json={"username": "  alice  ", "password": "secret123"},
+    from tests.conftest import register_user_with_email
+
+    response = register_user_with_email(
+        client,
+        username="  alice  ",
+        password="secret123",
+        email="Alice@Example.EDU.cn",
     )
     assert response.status_code == 201
     body = response.json()
     assert body["token_type"] == "bearer"
     assert body["access_token"]
     assert body["user"]["username"] == "alice"
+    assert body["user"]["email"] == "alice@example.edu.cn"
+    assert body["user"]["email_verified"] is True
     assert body["user"]["id"] > 0
     assert isinstance(body["user"]["created_at"], str)
 
 
 def test_register_duplicate_username_returns_409(client: TestClient) -> None:
-    payload = {"username": "alice", "password": "secret123"}
-    assert client.post("/api/v1/auth/register", json=payload).status_code == 201
-    duplicate = client.post("/api/v1/auth/register", json=payload)
+    from tests.conftest import issue_test_email_code, register_user_with_email
+
+    assert (
+        register_user_with_email(
+            client, username="alice", password="secret123", email="alice1@example.edu.cn"
+        ).status_code
+        == 201
+    )
+    code2 = issue_test_email_code(client, purpose="register", email="alice2@example.edu.cn")
+    duplicate = client.post(
+        "/api/v1/auth/register",
+        json={
+            "username": "alice",
+            "password": "secret123",
+            "email": "alice2@example.edu.cn",
+            "email_code": code2,
+        },
+    )
     assert duplicate.status_code == 409
     assert duplicate.json()["detail"] == "用户名已被注册"
 
@@ -92,10 +116,12 @@ def test_register_duplicate_username_returns_409(client: TestClient) -> None:
 @pytest.mark.parametrize(
     "payload",
     [
-        {"username": "ab", "password": "secret123"},
-        {"username": "abc", "password": "12345"},
-        {"username": "   ", "password": "secret123"},
-        {"username": "a" * 33, "password": "secret123"},
+        {"username": "ab", "password": "secret123", "email": "a@example.com", "email_code": "123456"},
+        {"username": "abc", "password": "12345", "email": "a@example.com", "email_code": "123456"},
+        {"username": "   ", "password": "secret123", "email": "a@example.com", "email_code": "123456"},
+        {"username": "a" * 33, "password": "secret123", "email": "a@example.com", "email_code": "123456"},
+        {"username": "alice", "password": "secret123"},
+        {"username": "alice", "password": "secret123", "email": "a@example.com", "email_code": "123"},
     ],
 )
 def test_register_rejects_invalid_payload(
@@ -108,9 +134,10 @@ def test_register_rejects_invalid_payload(
 def test_password_hash_uses_stdlib_pbkdf2_format(
     client: TestClient, db_session: Session
 ) -> None:
-    response = client.post(
-        "/api/v1/auth/register",
-        json={"username": "hashuser", "password": "secret123"},
+    from tests.conftest import register_user_with_email
+
+    response = register_user_with_email(
+        client, username="hashuser", password="secret123", email="hash@example.edu.cn"
     )
     assert response.status_code == 201
 
@@ -124,19 +151,41 @@ def test_password_hash_uses_stdlib_pbkdf2_format(
 
 
 def test_login_with_correct_password_returns_token(client: TestClient) -> None:
-    payload = {"username": "alice", "password": "secret123"}
-    assert client.post("/api/v1/auth/register", json=payload).status_code == 201
+    from tests.conftest import register_user_with_email
 
-    response = client.post("/api/v1/auth/login", json=payload)
+    assert (
+        register_user_with_email(
+            client, username="alice", password="secret123", email="alice@example.edu.cn"
+        ).status_code
+        == 201
+    )
+
+    response = client.post(
+        "/api/v1/auth/login",
+        json={"username": "alice", "password": "secret123"},
+    )
     assert response.status_code == 200
     body = response.json()
     assert body["access_token"]
     assert body["user"]["username"] == "alice"
 
+    email_login = client.post(
+        "/api/v1/auth/login",
+        json={"username": "ALICE@example.edu.cn", "password": "secret123"},
+    )
+    assert email_login.status_code == 200
+    assert email_login.json()["user"]["username"] == "alice"
+
 
 def test_login_with_wrong_password_returns_401(client: TestClient) -> None:
-    credentials = {"username": "alice", "password": "secret123"}
-    assert client.post("/api/v1/auth/register", json=credentials).status_code == 201
+    from tests.conftest import register_user_with_email
+
+    assert (
+        register_user_with_email(
+            client, username="alice", password="secret123", email="alice@example.edu.cn"
+        ).status_code
+        == 201
+    )
 
     response = client.post(
         "/api/v1/auth/login",
@@ -184,10 +233,10 @@ def test_me_with_tampered_signature_returns_401(
     assert response.status_code == 401
 
 
-def test_schema_contains_exactly_thirteen_tables(db_engine: Engine) -> None:
+def test_schema_contains_exactly_fourteen_tables(db_engine: Engine) -> None:
     table_names = set(inspect(db_engine).get_table_names())
     assert table_names == EXPECTED_TABLES
-    assert len(table_names) == 13
+    assert len(table_names) == 14
 
 
 def test_deleting_user_cascades_to_all_related_rows(db_session: Session) -> None:
@@ -241,6 +290,13 @@ def test_deleting_user_cascades_to_all_related_rows(db_session: Session) -> None
                 user_id=user.id,
                 name="相机",
                 target_cents=300000,
+            ),
+            EmailVerificationCode(
+                user_id=user.id,
+                email="cascade@example.edu.cn",
+                purpose="change_password",
+                code_hash="salt$digest",
+                expires_at=now,
             ),
         ]
     )

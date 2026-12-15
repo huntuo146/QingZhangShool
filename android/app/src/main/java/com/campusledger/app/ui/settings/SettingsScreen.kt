@@ -83,6 +83,7 @@ import com.campusledger.app.core.AppPermissions.findActivity
 import com.campusledger.app.core.DailyReminderScheduler
 import com.campusledger.app.core.LedgerNotifier
 import com.campusledger.app.ui.ai.AiPresets
+import com.campusledger.app.ui.auth.AuthValidators
 import com.campusledger.app.ui.components.BannerTone
 import com.campusledger.app.ui.components.BudgetSettingSheet
 import com.campusledger.app.ui.components.FilterPill
@@ -146,6 +147,7 @@ fun SettingsScreen(
     var showClearCacheConfirm by remember { mutableStateOf(false) }
     var showClearDemoConfirm by remember { mutableStateOf(false) }
     var showLogoutConfirm by remember { mutableStateOf(false) }
+    var showBindEmailDialog by remember { mutableStateOf(false) }
     var showChangePasswordDialog by remember { mutableStateOf(false) }
     var showDeleteAccountDialog by remember { mutableStateOf(false) }
     var showPermissionSheet by remember { mutableStateOf(false) }
@@ -1133,9 +1135,14 @@ fun SettingsScreen(
             // ==================== 5. 账号 ====================
             GroupSectionHeader(text = "账号")
             LedgerCardList {
+                val maskedUserEmail = AuthValidators.maskEmail(uiState.userEmail)
                 SettingsRow(
                     title = uiState.username.ifBlank { "未登录" },
-                    subtitle = "已登录",
+                    subtitle = if (uiState.emailVerified && maskedUserEmail.isNotBlank()) {
+                        "已验证邮箱 · $maskedUserEmail"
+                    } else {
+                        "已登录 · 尚未绑定验证邮箱"
+                    },
                     leading = {
                         MemberAvatar(
                             name = uiState.username.ifBlank { "U" },
@@ -1145,13 +1152,30 @@ fun SettingsScreen(
                 )
                 LedgerHairlineDivider(startIndent = 16.dp)
                 SettingsRow(
+                    title = "验证邮箱",
+                    subtitle = if (uiState.emailVerified && maskedUserEmail.isNotBlank()) {
+                        maskedUserEmail
+                    } else {
+                        "用于修改密码与忘记密码找回"
+                    },
+                    trailingValue = if (uiState.emailVerified) "更换" else "去绑定",
+                    trailingValueColor = if (uiState.emailVerified) colors.textSecondary else colors.brand,
+                    showChevron = true,
+                    onClick = { showBindEmailDialog = true }
+                )
+                LedgerHairlineDivider(startIndent = 16.dp)
+                SettingsRow(
                     title = "版本",
                     trailingValue = BuildConfig.VERSION_NAME
                 )
                 LedgerHairlineDivider(startIndent = 16.dp)
                 SettingsRow(
                     title = "修改密码",
-                    subtitle = "修改成功后保持当前登录态",
+                    subtitle = if (uiState.emailVerified) {
+                        "通过绑定邮箱验证码验证后修改，保持当前登录态"
+                    } else {
+                        "请先绑定验证邮箱后再修改密码"
+                    },
                     showChevron = true,
                     onClick = { showChangePasswordDialog = true }
                 )
@@ -1339,54 +1363,91 @@ fun SettingsScreen(
         )
     }
 
-    if (showChangePasswordDialog) {
-        var oldPassword by remember { mutableStateOf("") }
-        var newPassword by remember { mutableStateOf("") }
-        var confirmPassword by remember { mutableStateOf("") }
+    if (showBindEmailDialog) {
+        var emailInput by remember { mutableStateOf(uiState.userEmail.orEmpty()) }
+        var emailCode by remember { mutableStateOf("") }
+        var currentPassword by remember { mutableStateOf("") }
         var localError by remember { mutableStateOf<String?>(null) }
+        val canSendCode = !uiState.isSendingEmailCode &&
+            uiState.emailCodeCooldownSeconds <= 0 &&
+            !uiState.isAccountWorking
+
         AlertDialog(
             onDismissRequest = {
-                if (!uiState.isAccountWorking) showChangePasswordDialog = false
+                if (!uiState.isAccountWorking) showBindEmailDialog = false
             },
             containerColor = colors.sheet,
             shape = LedgerShapes.dialog,
             title = {
-                Text("修改密码", style = LedgerTheme.typography.barTitle, color = colors.textPrimary)
+                Text(
+                    text = if (uiState.emailVerified) "更换验证邮箱" else "绑定验证邮箱",
+                    style = LedgerTheme.typography.barTitle,
+                    color = colors.textPrimary
+                )
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    LedgerTextField(
-                        value = oldPassword,
-                        onValueChange = {
-                            oldPassword = it
-                            localError = null
-                        },
-                        label = "旧密码",
-                        placeholder = "请输入当前密码",
-                        isPassword = true,
-                        enabled = !uiState.isAccountWorking
+                    Text(
+                        text = "绑定后可用于修改密码安全验证、忘记密码重置以及邮箱登录。",
+                        style = LedgerTheme.typography.bodySmall,
+                        color = colors.textSecondary
                     )
                     LedgerTextField(
-                        value = newPassword,
+                        value = emailInput,
                         onValueChange = {
-                            newPassword = it
+                            emailInput = it
                             localError = null
                         },
-                        label = "新密码",
-                        placeholder = "至少 6 位",
+                        label = "电子邮箱",
+                        placeholder = "请输入常用邮箱地址",
+                        enabled = !uiState.isAccountWorking,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email)
+                    )
+                    LedgerTextField(
+                        value = emailCode,
+                        onValueChange = {
+                            emailCode = AuthValidators.sanitizeCodeInput(it)
+                            localError = null
+                        },
+                        label = "邮箱验证码",
+                        placeholder = "6 位数字验证码",
+                        enabled = !uiState.isAccountWorking,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        trailing = {
+                            TextButton(
+                                enabled = canSendCode,
+                                onClick = {
+                                    if (!AuthValidators.isValidEmail(emailInput)) {
+                                        localError = "请输入有效的电子邮箱地址"
+                                    } else {
+                                        localError = null
+                                        viewModel.sendBindEmailCode(emailInput)
+                                    }
+                                },
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                            ) {
+                                Text(
+                                    text = when {
+                                        uiState.isSendingEmailCode -> "发送中…"
+                                        uiState.emailCodeCooldownSeconds > 0 -> "${uiState.emailCodeCooldownSeconds}s"
+                                        else -> "获取验证码"
+                                    },
+                                    style = LedgerTheme.typography.label,
+                                    color = if (canSendCode) colors.brand else colors.textTertiary
+                                )
+                            }
+                        }
+                    )
+                    LedgerTextField(
+                        value = currentPassword,
+                        onValueChange = {
+                            currentPassword = it
+                            localError = null
+                        },
+                        label = "当前登录密码",
+                        placeholder = "请输入登录密码确认本人操作",
                         isPassword = true,
                         errorText = localError,
-                        enabled = !uiState.isAccountWorking
-                    )
-                    LedgerTextField(
-                        value = confirmPassword,
-                        onValueChange = {
-                            confirmPassword = it
-                            localError = null
-                        },
-                        label = "确认新密码",
-                        placeholder = "再次输入新密码",
-                        isPassword = true,
                         enabled = !uiState.isAccountWorking
                     )
                 }
@@ -1396,33 +1457,196 @@ fun SettingsScreen(
                     enabled = !uiState.isAccountWorking,
                     onClick = {
                         val error = when {
-                            oldPassword.isEmpty() -> "请输入旧密码"
-                            newPassword.length < 6 -> "新密码长度至少为 6 位"
-                            newPassword != confirmPassword -> "两次输入的新密码不一致"
-                            newPassword == oldPassword -> "新密码不能与旧密码相同"
+                            !AuthValidators.isValidEmail(emailInput) -> "请输入有效的电子邮箱地址"
+                            !AuthValidators.isValidSixDigitCode(emailCode) -> "请输入 6 位数字邮箱验证码"
+                            currentPassword.isEmpty() -> "请输入当前登录密码"
                             else -> null
                         }
                         if (error != null) {
                             localError = error
                         } else {
-                            viewModel.changePassword(oldPassword, newPassword, confirmPassword) {
-                                showChangePasswordDialog = false
+                            viewModel.bindEmail(emailInput, emailCode, currentPassword) {
+                                showBindEmailDialog = false
                             }
                         }
                     }
                 ) {
-                    Text("确认修改", style = LedgerTheme.typography.label, color = colors.brand)
+                    Text("确认绑定", style = LedgerTheme.typography.label, color = colors.brand)
                 }
             },
             dismissButton = {
                 TextButton(
                     enabled = !uiState.isAccountWorking,
-                    onClick = { showChangePasswordDialog = false }
+                    onClick = { showBindEmailDialog = false }
                 ) {
                     Text("取消", style = LedgerTheme.typography.body, color = colors.textSecondary)
                 }
             }
         )
+    }
+
+    if (showChangePasswordDialog) {
+        if (!uiState.emailVerified || uiState.userEmail.isNullOrBlank()) {
+            AlertDialog(
+                onDismissRequest = { showChangePasswordDialog = false },
+                containerColor = colors.sheet,
+                shape = LedgerShapes.dialog,
+                title = {
+                    Text("请先绑定验证邮箱", style = LedgerTheme.typography.barTitle, color = colors.textPrimary)
+                },
+                text = {
+                    Text(
+                        text = "为保障账号安全，修改密码前必须先绑定并验证个人邮箱。",
+                        style = LedgerTheme.typography.bodySmall,
+                        color = colors.textSecondary
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            showChangePasswordDialog = false
+                            showBindEmailDialog = true
+                        }
+                    ) {
+                        Text("去绑定邮箱", style = LedgerTheme.typography.label, color = colors.brand)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showChangePasswordDialog = false }) {
+                        Text("稍后再说", style = LedgerTheme.typography.body, color = colors.textSecondary)
+                    }
+                }
+            )
+        } else {
+            var oldPassword by remember { mutableStateOf("") }
+            var emailCode by remember { mutableStateOf("") }
+            var newPassword by remember { mutableStateOf("") }
+            var confirmPassword by remember { mutableStateOf("") }
+            var localError by remember { mutableStateOf<String?>(null) }
+            val maskedTarget = AuthValidators.maskEmail(uiState.userEmail)
+            val canSendCode = !uiState.isSendingEmailCode &&
+                uiState.emailCodeCooldownSeconds <= 0 &&
+                !uiState.isAccountWorking
+
+            AlertDialog(
+                onDismissRequest = {
+                    if (!uiState.isAccountWorking) showChangePasswordDialog = false
+                },
+                containerColor = colors.sheet,
+                shape = LedgerShapes.dialog,
+                title = {
+                    Text("修改密码", style = LedgerTheme.typography.barTitle, color = colors.textPrimary)
+                },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            text = "验证码将发送至已绑定邮箱：$maskedTarget",
+                            style = LedgerTheme.typography.caption,
+                            color = colors.textSecondary
+                        )
+                        LedgerTextField(
+                            value = oldPassword,
+                            onValueChange = {
+                                oldPassword = it
+                                localError = null
+                            },
+                            label = "旧密码",
+                            placeholder = "请输入当前密码",
+                            isPassword = true,
+                            enabled = !uiState.isAccountWorking
+                        )
+                        LedgerTextField(
+                            value = emailCode,
+                            onValueChange = {
+                                emailCode = AuthValidators.sanitizeCodeInput(it)
+                                localError = null
+                            },
+                            label = "邮箱验证码",
+                            placeholder = "6 位数字验证码",
+                            enabled = !uiState.isAccountWorking,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            trailing = {
+                                TextButton(
+                                    enabled = canSendCode,
+                                    onClick = { viewModel.sendChangePasswordEmailCode() },
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                                ) {
+                                    Text(
+                                        text = when {
+                                            uiState.isSendingEmailCode -> "发送中…"
+                                            uiState.emailCodeCooldownSeconds > 0 -> "${uiState.emailCodeCooldownSeconds}s"
+                                            else -> "获取验证码"
+                                        },
+                                        style = LedgerTheme.typography.label,
+                                        color = if (canSendCode) colors.brand else colors.textTertiary
+                                    )
+                                }
+                            }
+                        )
+                        LedgerTextField(
+                            value = newPassword,
+                            onValueChange = {
+                                newPassword = it
+                                localError = null
+                            },
+                            label = "新密码",
+                            placeholder = "至少 6 位",
+                            isPassword = true,
+                            errorText = localError,
+                            enabled = !uiState.isAccountWorking
+                        )
+                        LedgerTextField(
+                            value = confirmPassword,
+                            onValueChange = {
+                                confirmPassword = it
+                                localError = null
+                            },
+                            label = "确认新密码",
+                            placeholder = "再次输入新密码",
+                            isPassword = true,
+                            enabled = !uiState.isAccountWorking
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        enabled = !uiState.isAccountWorking,
+                        onClick = {
+                            val error = when {
+                                oldPassword.isEmpty() -> "请输入旧密码"
+                                !AuthValidators.isValidSixDigitCode(emailCode) -> "请输入 6 位数字邮箱验证码"
+                                newPassword.length < 6 -> "新密码长度至少为 6 位"
+                                newPassword != confirmPassword -> "两次输入的新密码不一致"
+                                newPassword == oldPassword -> "新密码不能与旧密码相同"
+                                else -> null
+                            }
+                            if (error != null) {
+                                localError = error
+                            } else {
+                                viewModel.changePassword(
+                                    oldPassword = oldPassword,
+                                    newPassword = newPassword,
+                                    confirmPassword = confirmPassword,
+                                    emailCode = emailCode
+                                ) {
+                                    showChangePasswordDialog = false
+                                }
+                            }
+                        }
+                    ) {
+                        Text("确认修改", style = LedgerTheme.typography.label, color = colors.brand)
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        enabled = !uiState.isAccountWorking,
+                        onClick = { showChangePasswordDialog = false }
+                    ) {
+                        Text("取消", style = LedgerTheme.typography.body, color = colors.textSecondary)
+                    }
+                }
+            )
+        }
     }
 
     if (showDeleteAccountDialog) {

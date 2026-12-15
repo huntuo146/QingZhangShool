@@ -83,14 +83,29 @@ def test_init_db_migrates_legacy_columns_without_data_loss(
         init_db(engine)
 
         table_names = set(inspect(engine).get_table_names())
-        assert {"transactions", "split_bills", "category_budgets", "recurring_rules", "savings_goals"} <= table_names
+        assert {
+            "transactions",
+            "split_bills",
+            "category_budgets",
+            "recurring_rules",
+            "savings_goals",
+            "email_verification_codes",
+        } <= table_names
 
+        user_columns = {column["name"] for column in inspect(engine).get_columns("users")}
+        assert {"email", "email_verified"} <= user_columns
         tx_columns = {column["name"] for column in inspect(engine).get_columns("transactions")}
         assert "tags_json" in tx_columns
         split_columns = {column["name"] for column in inspect(engine).get_columns("split_bills")}
         assert "synced_transaction_id" in split_columns
 
         with engine.connect() as db_connection:
+            user_row = db_connection.execute(
+                text("SELECT username, email, email_verified FROM users WHERE id = 1")
+            ).one()
+            assert user_row[0] == "legacy"
+            assert user_row[1] is None
+            assert user_row[2] == 0
             tx_row = db_connection.execute(
                 text(
                     "SELECT merchant, amount_cents, tags_json "

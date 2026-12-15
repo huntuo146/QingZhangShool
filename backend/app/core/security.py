@@ -124,3 +124,13 @@ def get_current_user(
             headers=AUTH_ERROR_HEADERS,
         )
     return user
+
+
+def get_optional_current_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    db: Session = Depends(get_db),
+) -> User | None:
+    """可选鉴权依赖：未携带 Bearer 令牌时返回 None，携带无效令牌仍返回 401。"""
+    if credentials is None or not credentials.credentials:
+        return None
+    return get_current_user(credentials=credentials, db=db)

@@ -23,6 +23,16 @@ interface AppPreferences {
     /** 当前登录用户名，未登录为 null */
     var username: String?
 
+    /** 当前登录用户绑定邮箱，未绑定为 null */
+    var userEmail: String?
+        get() = null
+        set(_) {}
+
+    /** 当前账号邮箱是否已完成验证 */
+    var emailVerified: Boolean
+        get() = false
+        set(_) {}
+
     /** 后端根地址，永远以 "/" 结尾；未配置时回退 BuildConfig.DEFAULT_API_BASE_URL */
     var serverBaseUrl: String
 
@@ -258,6 +268,14 @@ class SecurePrefs(
     override var username: String?
         get() = readString(KEY_USERNAME)
         set(value) = writeString(KEY_USERNAME, value)
+
+    override var userEmail: String?
+        get() = readString(KEY_USER_EMAIL)
+        set(value) = writeString(KEY_USER_EMAIL, value)
+
+    override var emailVerified: Boolean
+        get() = readBoolean(KEY_EMAIL_VERIFIED, false)
+        set(value) = writeBoolean(KEY_EMAIL_VERIFIED, value)
 
     // ---------------- 服务器地址 ----------------
 
@@ -557,6 +575,8 @@ class SecurePrefs(
             prefs.edit()
                 .remove(KEY_TOKEN)
                 .remove(KEY_USERNAME)
+                .remove(KEY_USER_EMAIL)
+                .remove(KEY_EMAIL_VERIFIED)
                 .apply()
         }
     }
@@ -654,6 +674,8 @@ class SecurePrefs(
 
         private const val KEY_TOKEN = "auth_token"
         private const val KEY_USERNAME = "auth_username"
+        private const val KEY_USER_EMAIL = "auth_user_email"
+        private const val KEY_EMAIL_VERIFIED = "auth_email_verified"
         private const val KEY_SERVER_BASE_URL = "server_base_url"
         private const val KEY_AI_PROVIDER_PRESET = "ai_provider_preset"
         private const val KEY_AI_BASE_URL = "ai_base_url"

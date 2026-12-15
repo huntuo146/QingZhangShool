@@ -6,6 +6,9 @@ services:
       - "127.0.0.1:8000:8000"
     volumes:
       - ./data:/app/data
+    env_file:
+      - path: ./.env
+        required: false
     environment:
       DB_PATH: /app/data/campus_ledger.db
       ALLOW_PRIVATE_AI_ENDPOINTS: "false"

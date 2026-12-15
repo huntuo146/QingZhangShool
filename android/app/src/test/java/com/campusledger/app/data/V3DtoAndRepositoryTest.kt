@@ -731,7 +731,7 @@ class V3DtoAndRepositoryTest {
             }
             """.trimIndent()
         )
-        val changeResult = authRepository.changePassword("oldpass", "newpass1")
+        val changeResult = authRepository.changePassword("oldpass", "newpass1", "123456")
         assertTrue(changeResult.isSuccess)
         assertEquals("tok_new", changeResult.getOrThrow().accessToken)
         assertEquals("tok_new", prefs.token)
@@ -743,9 +743,10 @@ class V3DtoAndRepositoryTest {
         val changeBody = requestJson(changeRequest)
         assertEquals("oldpass", changeBody.get("old_password").asString)
         assertEquals("newpass1", changeBody.get("new_password").asString)
+        assertEquals("123456", changeBody.get("email_code").asString)
 
         enqueueJson("""{"detail":"旧密码不正确"}""", code = 400)
-        val failure = authRepository.changePassword("wrong", "newpass2")
+        val failure = authRepository.changePassword("wrong", "newpass2", "123456")
         assertTrue(failure.isFailure)
         assertTrue(
             "错误文案应透传后端 detail，实际：${failure.exceptionOrNull()?.message}",

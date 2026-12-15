@@ -3,29 +3,46 @@ package com.campusledger.app.ui.auth
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.campusledger.app.data.remote.dto.AuthSecurityConfigOut
 import com.campusledger.app.data.repository.AuthRepository
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/** 登录 / 注册模式 */
-enum class AuthMode { LOGIN, REGISTER }
+/** 认证页模式：登录 / 注册 / 忘记密码重置 */
+enum class AuthMode { LOGIN, REGISTER, RESET_PASSWORD }
+
+/** 等待人机验证通过后自动续跑的操作 */
+enum class PendingAuthAction {
+    LOGIN,
+    REGISTER,
+    RESET_PASSWORD,
+    SEND_REGISTER_CODE,
+    SEND_RESET_CODE
+}
 
 /**
  * 认证页 UI 状态（不可变，统一由 [AuthViewModel] 通过 copy 更新）。
- *
- * [authSucceeded] 是一次性信号：界面消费后需调用 [AuthViewModel.consumeAuthSuccess] 复位，
- * 避免旋转屏幕或重组时重复跳转。
  */
 data class AuthUiState(
     val mode: AuthMode = AuthMode.LOGIN,
     val username: String = "",
+    val email: String = "",
+    val emailCode: String = "",
     val password: String = "",
     val passwordVisible: Boolean = false,
     val isSubmitting: Boolean = false,
+    val isSendingCode: Boolean = false,
+    val codeCooldownSeconds: Int = 0,
+    val infoMessage: String? = null,
     val errorMessage: String? = null,
+    val securityConfig: AuthSecurityConfigOut = AuthSecurityConfigOut(),
+    val activeCaptchaScene: String? = null,
+    val pendingAction: PendingAuthAction? = null,
     val serverSectionExpanded: Boolean = false,
     val serverUrlInput: String = "",
     val isTestingHealth: Boolean = false,
@@ -35,12 +52,17 @@ data class AuthUiState(
 ) {
     val canSubmit: Boolean
         get() = !isSubmitting
+
+    val canSendCode: Boolean
+        get() = !isSendingCode && codeCooldownSeconds <= 0 && !isSubmitting
 }
 
 /**
- * 认证页 ViewModel：表单状态、表单校验、服务器地址保存与 /health 连通测试。
- *
- * 不引入 Hilt，用 [Factory] 手动注入 [AuthRepository]，与 AppContainer 保持一致。
+ * 认证页 ViewModel：
+ * - 登录（用户名或已验证邮箱）
+ * - 强制邮箱验证注册（Resend 6 位验证码 + 60 秒冷却倒计时）
+ * - 忘记密码（邮箱验证码重置密码）
+ * - 预留阿里云 ESA / 验证码 2.0 / Webhook 人机验证自动拉起与令牌透传
  */
 class AuthViewModel(
     private val authRepository: AuthRepository
@@ -55,10 +77,15 @@ class AuthViewModel(
 
     val uiState: StateFlow<AuthUiState> = _uiState.asStateFlow()
 
+    private var cooldownJob: Job? = null
+
     init {
-        // 登录页曝光后在后台静默预热 TCP/TLS 连接与 ESA 会话 Cookie，用户输完密码点登录直接复用长连接
+        // 登录页曝光后在后台静默预热连接并拉取安全配置（邮箱验证与 ESA 人机验证策略）
         viewModelScope.launch {
             runCatching { authRepository.checkHealth() }
+            authRepository.fetchSecurityConfig().onSuccess { config ->
+                _uiState.update { it.copy(securityConfig = config) }
+            }
         }
     }
 
@@ -66,6 +93,15 @@ class AuthViewModel(
 
     fun updateUsername(value: String) {
         _uiState.update { it.copy(username = value, errorMessage = null) }
+    }
+
+    fun updateEmail(value: String) {
+        _uiState.update { it.copy(email = value, errorMessage = null) }
+    }
+
+    fun updateEmailCode(value: String) {
+        val sanitized = AuthValidators.sanitizeCodeInput(value)
+        _uiState.update { it.copy(emailCode = sanitized, errorMessage = null) }
     }
 
     fun updatePassword(value: String) {
@@ -81,7 +117,9 @@ class AuthViewModel(
             it.copy(
                 mode = mode,
                 password = "",
+                emailCode = "",
                 errorMessage = null,
+                infoMessage = null,
                 authSucceeded = false
             )
         }
@@ -90,6 +128,282 @@ class AuthViewModel(
     /** 消费一次性登录成功信号，防止重复跳转 */
     fun consumeAuthSuccess() {
         _uiState.update { it.copy(authSucceeded = false) }
+    }
+
+    // ---------------- 人机验证回调 ----------------
+
+    fun onCaptchaVerified(token: String) {
+        val state = _uiState.value
+        val scene = state.activeCaptchaScene
+        val action = state.pendingAction
+        _uiState.update { it.copy(activeCaptchaScene = null, pendingAction = null) }
+        when (action) {
+            PendingAuthAction.LOGIN -> executeLogin(captchaToken = token, captchaScene = scene)
+            PendingAuthAction.REGISTER -> executeRegister(captchaToken = token, captchaScene = scene)
+            PendingAuthAction.RESET_PASSWORD -> executeResetPassword(captchaToken = token, captchaScene = scene)
+            PendingAuthAction.SEND_REGISTER_CODE -> executeSendCode(
+                purpose = "register",
+                captchaToken = token,
+                captchaScene = scene
+            )
+            PendingAuthAction.SEND_RESET_CODE -> executeSendCode(
+                purpose = "reset_password",
+                captchaToken = token,
+                captchaScene = scene
+            )
+            null -> Unit
+        }
+    }
+
+    fun dismissCaptchaChallenge() {
+        _uiState.update { it.copy(activeCaptchaScene = null, pendingAction = null) }
+    }
+
+    // ---------------- 发送邮箱验证码 ----------------
+
+    fun requestEmailCode() {
+        val state = _uiState.value
+        if (!state.canSendCode) return
+
+        val email = state.email.trim()
+        if (!AuthValidators.isValidEmail(email)) {
+            _uiState.update { it.copy(errorMessage = "请输入有效的电子邮箱地址") }
+            return
+        }
+
+        val action = if (state.mode == AuthMode.RESET_PASSWORD) {
+            PendingAuthAction.SEND_RESET_CODE
+        } else {
+            PendingAuthAction.SEND_REGISTER_CODE
+        }
+        val purpose = if (state.mode == AuthMode.RESET_PASSWORD) "reset_password" else "register"
+
+        if (state.securityConfig.captcha.requiresInteractiveChallenge("send_code")) {
+            _uiState.update {
+                it.copy(
+                    activeCaptchaScene = "send_code",
+                    pendingAction = action,
+                    errorMessage = null
+                )
+            }
+            return
+        }
+
+        executeSendCode(purpose = purpose, captchaToken = null, captchaScene = null)
+    }
+
+    private fun executeSendCode(
+        purpose: String,
+        captchaToken: String?,
+        captchaScene: String?
+    ) {
+        val email = _uiState.value.email.trim()
+        _uiState.update { it.copy(isSendingCode = true, errorMessage = null) }
+
+        viewModelScope.launch {
+            authRepository.sendEmailCode(
+                purpose = purpose,
+                email = email,
+                captchaToken = captchaToken,
+                captchaScene = captchaScene
+            ).onSuccess { resp ->
+                val cooldown = resp.cooldownSeconds.coerceAtLeast(10)
+                startCooldown(cooldown)
+                val target = resp.maskedEmail.ifBlank { AuthValidators.maskEmail(email) }
+                _uiState.update {
+                    it.copy(
+                        isSendingCode = false,
+                        errorMessage = null,
+                        infoMessage = "验证码已发送至 $target，请在 10 分钟内查收邮件"
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isSendingCode = false,
+                        errorMessage = err.message ?: "验证码发送失败，请稍后重试"
+                    )
+                }
+            }
+        }
+    }
+
+    private fun startCooldown(seconds: Int) {
+        cooldownJob?.cancel()
+        cooldownJob = viewModelScope.launch {
+            for (remaining in seconds downTo 1) {
+                _uiState.update { it.copy(codeCooldownSeconds = remaining) }
+                delay(1000L)
+            }
+            _uiState.update { it.copy(codeCooldownSeconds = 0) }
+        }
+    }
+
+    // ---------------- 登录 / 注册 / 忘记密码提交 ----------------
+
+    fun submit() {
+        val state = _uiState.value
+        if (state.isSubmitting) return
+
+        when (state.mode) {
+            AuthMode.LOGIN -> {
+                val err = validateLogin(state.username.trim(), state.password)
+                if (err != null) {
+                    _uiState.update { it.copy(errorMessage = err) }
+                    return
+                }
+                if (state.securityConfig.captcha.requiresInteractiveChallenge("login")) {
+                    _uiState.update {
+                        it.copy(
+                            activeCaptchaScene = "login",
+                            pendingAction = PendingAuthAction.LOGIN,
+                            errorMessage = null
+                        )
+                    }
+                    return
+                }
+                executeLogin(captchaToken = null, captchaScene = null)
+            }
+
+            AuthMode.REGISTER -> {
+                val err = validateRegister(
+                    username = state.username.trim(),
+                    email = state.email.trim(),
+                    emailCode = state.emailCode.trim(),
+                    password = state.password
+                )
+                if (err != null) {
+                    _uiState.update { it.copy(errorMessage = err) }
+                    return
+                }
+                if (state.securityConfig.captcha.requiresInteractiveChallenge("register")) {
+                    _uiState.update {
+                        it.copy(
+                            activeCaptchaScene = "register",
+                            pendingAction = PendingAuthAction.REGISTER,
+                            errorMessage = null
+                        )
+                    }
+                    return
+                }
+                executeRegister(captchaToken = null, captchaScene = null)
+            }
+
+            AuthMode.RESET_PASSWORD -> {
+                val err = validateResetPassword(
+                    email = state.email.trim(),
+                    emailCode = state.emailCode.trim(),
+                    newPassword = state.password
+                )
+                if (err != null) {
+                    _uiState.update { it.copy(errorMessage = err) }
+                    return
+                }
+                if (state.securityConfig.captcha.requiresInteractiveChallenge("reset_password")) {
+                    _uiState.update {
+                        it.copy(
+                            activeCaptchaScene = "reset_password",
+                            pendingAction = PendingAuthAction.RESET_PASSWORD,
+                            errorMessage = null
+                        )
+                    }
+                    return
+                }
+                executeResetPassword(captchaToken = null, captchaScene = null)
+            }
+        }
+    }
+
+    private fun executeLogin(captchaToken: String?, captchaScene: String?) {
+        val state = _uiState.value
+        _uiState.update { it.copy(isSubmitting = true, errorMessage = null) }
+        viewModelScope.launch {
+            authRepository.login(
+                username = state.username.trim(),
+                password = state.password,
+                captchaToken = captchaToken,
+                captchaScene = captchaScene
+            ).onSuccess {
+                _uiState.update {
+                    it.copy(
+                        isSubmitting = false,
+                        errorMessage = null,
+                        authSucceeded = true
+                    )
+                }
+            }.onFailure { error ->
+                _uiState.update {
+                    it.copy(
+                        isSubmitting = false,
+                        errorMessage = error.message ?: "登录失败，请稍后重试"
+                    )
+                }
+            }
+        }
+    }
+
+    private fun executeRegister(captchaToken: String?, captchaScene: String?) {
+        val state = _uiState.value
+        _uiState.update { it.copy(isSubmitting = true, errorMessage = null) }
+        viewModelScope.launch {
+            authRepository.register(
+                username = state.username.trim(),
+                password = state.password,
+                email = state.email.trim(),
+                emailCode = state.emailCode.trim(),
+                captchaToken = captchaToken,
+                captchaScene = captchaScene
+            ).onSuccess {
+                _uiState.update {
+                    it.copy(
+                        isSubmitting = false,
+                        errorMessage = null,
+                        authSucceeded = true
+                    )
+                }
+            }.onFailure { error ->
+                _uiState.update {
+                    it.copy(
+                        isSubmitting = false,
+                        errorMessage = error.message ?: "注册失败，请稍后重试"
+                    )
+                }
+            }
+        }
+    }
+
+    private fun executeResetPassword(captchaToken: String?, captchaScene: String?) {
+        val state = _uiState.value
+        val resetEmail = state.email.trim()
+        _uiState.update { it.copy(isSubmitting = true, errorMessage = null) }
+        viewModelScope.launch {
+            authRepository.resetPassword(
+                email = resetEmail,
+                emailCode = state.emailCode.trim(),
+                newPassword = state.password,
+                captchaToken = captchaToken,
+                captchaScene = captchaScene
+            ).onSuccess { resp ->
+                _uiState.update {
+                    it.copy(
+                        isSubmitting = false,
+                        mode = AuthMode.LOGIN,
+                        username = resetEmail,
+                        password = "",
+                        emailCode = "",
+                        errorMessage = null,
+                        infoMessage = resp.message.ifBlank { "密码已重置，请使用新密码登录" }
+                    )
+                }
+            }.onFailure { error ->
+                _uiState.update {
+                    it.copy(
+                        isSubmitting = false,
+                        errorMessage = error.message ?: "重置密码失败，请稍后重试"
+                    )
+                }
+            }
+        }
     }
 
     // ---------------- 服务器配置面板 ----------------
@@ -159,6 +473,9 @@ class AuthViewModel(
                             healthMessage = "连接成功！status=${health.status}，version=${health.version}"
                         )
                     }
+                    authRepository.fetchSecurityConfig().onSuccess { config ->
+                        _uiState.update { it.copy(securityConfig = config) }
+                    }
                 }
                 .onFailure { error ->
                     _uiState.update {
@@ -172,65 +489,45 @@ class AuthViewModel(
         }
     }
 
-    // ---------------- 登录 / 注册 ----------------
+    // ---------------- 本地表单校验 ----------------
 
-    fun submit() {
-        val state = _uiState.value
-        if (state.isSubmitting) return
-
-        val username = state.username.trim()
-        val password = state.password
-
-        val validationError = validate(username, password)
-        if (validationError != null) {
-            _uiState.update { it.copy(errorMessage = validationError) }
-            return
-        }
-
-        _uiState.update { it.copy(isSubmitting = true, errorMessage = null) }
-
-        viewModelScope.launch {
-            val result = when (state.mode) {
-                AuthMode.LOGIN -> authRepository.login(username, password)
-                AuthMode.REGISTER -> authRepository.register(username, password)
-            }
-
-            result
-                .onSuccess {
-                    _uiState.update {
-                        it.copy(
-                            isSubmitting = false,
-                            errorMessage = null,
-                            password = "",
-                            authSucceeded = true
-                        )
-                    }
-                }
-                .onFailure { error ->
-                    _uiState.update {
-                        it.copy(
-                            isSubmitting = false,
-                            authSucceeded = false,
-                            errorMessage = error.message ?: "操作失败，请稍后重试"
-                        )
-                    }
-                }
-        }
+    private fun validateLogin(identifier: String, password: String): String? = when {
+        identifier.length < 3 -> "请输入用户名或已验证邮箱"
+        identifier.length > 254 -> "账号长度过长"
+        password.length < 6 -> "密码长度至少为 6 位"
+        password.length > 128 -> "密码长度不能超过 128 位"
+        else -> null
     }
 
-    // ---------------- 内部 ----------------
+    private fun validateRegister(
+        username: String,
+        email: String,
+        emailCode: String,
+        password: String
+    ): String? = when {
+        username.length < 3 -> "用户名至少 3 个字符"
+        username.length > 32 -> "用户名不能超过 32 个字符"
+        '@' in username -> "用户名不能包含 @ 符号"
+        !AuthValidators.isValidEmail(email) -> "请输入有效的电子邮箱地址"
+        !AuthValidators.isValidSixDigitCode(emailCode) -> "请输入 6 位数字邮箱验证码"
+        password.length < 6 -> "密码长度至少为 6 位"
+        password.length > 128 -> "密码长度不能超过 128 位"
+        else -> null
+    }
 
-    private fun validate(username: String, password: String): String? = when {
-        username.length !in USERNAME_LENGTH -> "用户名需为 ${USERNAME_LENGTH.first}–${USERNAME_LENGTH.last} 个字符（去空格后）"
-        password.length !in PASSWORD_LENGTH -> "密码需为 ${PASSWORD_LENGTH.first}–${PASSWORD_LENGTH.last} 个字符"
+    private fun validateResetPassword(
+        email: String,
+        emailCode: String,
+        newPassword: String
+    ): String? = when {
+        !AuthValidators.isValidEmail(email) -> "请输入账号绑定的电子邮箱"
+        !AuthValidators.isValidSixDigitCode(emailCode) -> "请输入 6 位数字邮箱验证码"
+        newPassword.length < 6 -> "新密码长度至少为 6 位"
+        newPassword.length > 128 -> "新密码长度不能超过 128 位"
         else -> null
     }
 
     companion object {
-        private val USERNAME_LENGTH = 3..32
-        private val PASSWORD_LENGTH = 6..128
-
-        /** 轻量工厂：`viewModel(factory = AuthViewModel.Factory(container.authRepository))` */
         fun Factory(authRepository: AuthRepository): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")

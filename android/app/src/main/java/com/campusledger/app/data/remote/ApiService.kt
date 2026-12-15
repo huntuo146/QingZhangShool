@@ -1,5 +1,7 @@
 package com.campusledger.app.data.remote
 
+import com.campusledger.app.data.remote.dto.AuthSecurityConfigOut
+import com.campusledger.app.data.remote.dto.BindEmailRequest
 import com.campusledger.app.data.remote.dto.BillCreateRequest
 import com.campusledger.app.data.remote.dto.BillBatchDeleteRequest
 import com.campusledger.app.data.remote.dto.BillBatchDeleteResponse
@@ -41,10 +43,15 @@ import com.campusledger.app.data.remote.dto.RecurringRuleCreate
 import com.campusledger.app.data.remote.dto.RecurringRuleListResponse
 import com.campusledger.app.data.remote.dto.RecurringRuleOut
 import com.campusledger.app.data.remote.dto.RecurringRulePatch
+import com.campusledger.app.data.remote.dto.RegisterRequest
+import com.campusledger.app.data.remote.dto.ResetPasswordRequest
+import com.campusledger.app.data.remote.dto.ResetPasswordResponse
 import com.campusledger.app.data.remote.dto.SavingsGoalContributeRequest
 import com.campusledger.app.data.remote.dto.SavingsGoalCreate
 import com.campusledger.app.data.remote.dto.SavingsGoalOut
 import com.campusledger.app.data.remote.dto.SavingsGoalPatch
+import com.campusledger.app.data.remote.dto.SendEmailCodeRequest
+import com.campusledger.app.data.remote.dto.SendEmailCodeResponse
 import com.campusledger.app.data.remote.dto.SettleAllResponse
 import com.campusledger.app.data.remote.dto.SplitBillCreate
 import com.campusledger.app.data.remote.dto.SplitBillOut
@@ -94,8 +101,14 @@ interface ApiService {
 
     // ---------------- 认证 ----------------
 
+    @GET("api/v1/auth/security-config")
+    suspend fun getAuthSecurityConfig(): AuthSecurityConfigOut
+
+    @POST("api/v1/auth/email-code/send")
+    suspend fun sendEmailCode(@Body body: SendEmailCodeRequest): SendEmailCodeResponse
+
     @POST("api/v1/auth/register")
-    suspend fun register(@Body body: CredentialsRequest): TokenResponse
+    suspend fun register(@Body body: RegisterRequest): TokenResponse
 
     @POST("api/v1/auth/login")
     suspend fun login(@Body body: CredentialsRequest): TokenResponse
@@ -103,8 +116,14 @@ interface ApiService {
     @GET("api/v1/auth/me")
     suspend fun me(): UserOut
 
+    @POST("api/v1/auth/bind-email")
+    suspend fun bindEmail(@Body body: BindEmailRequest): UserOut
+
     @POST("api/v1/auth/change-password")
     suspend fun changePassword(@Body body: ChangePasswordRequest): TokenResponse
+
+    @POST("api/v1/auth/reset-password")
+    suspend fun resetPassword(@Body body: ResetPasswordRequest): ResetPasswordResponse
 
     @POST("api/v1/auth/delete-account")
     suspend fun deleteAccount(@Body body: DeleteAccountRequest): Response<Unit>

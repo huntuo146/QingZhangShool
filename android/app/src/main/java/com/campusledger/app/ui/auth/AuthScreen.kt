@@ -3,9 +3,11 @@ package com.campusledger.app.ui.auth
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,6 +23,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -32,6 +35,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.campusledger.app.R
@@ -43,10 +47,11 @@ import com.campusledger.app.ui.components.SegmentedControl
 import com.campusledger.app.ui.theme.LedgerTheme
 
 /**
- * 2.0 极简登录 / 注册页（Spec 4.1）：
- * - 画布直排单栏左对齐（左右 24dp 边距），无卡片包裹、无调试/服务器入口
+ * 极简登录 / 邮箱验证注册 / 忘记密码页（严格对齐 Spec 4.1 与 Claude 克制单栏设计规范）：
+ * - 画布直排单栏左对齐（左右 24dp 边距），留白呼吸、无冗余卡片堆叠
  * - 56dp 圆角品牌应用图标 + 大标题 + 克制 Slogan
- * - 全宽 Segmented（登录 | 注册）+ 静态顶部标签填充式输入框 + 52dp 主按钮
+ * - 全宽 Segmented（登录 | 注册）+ 静态顶部标签填充式输入框 + 内嵌 60s 验证码倒计时 + 52dp 主按钮
+ * - 预留 ESA / 阿里云验证码 2.0 内置 WebView 弹层
  */
 @Composable
 fun AuthScreen(
@@ -76,14 +81,14 @@ fun AuthScreen(
             .padding(horizontal = 24.dp),
         horizontalAlignment = Alignment.Start
     ) {
-        Spacer(modifier = Modifier.height(60.dp))
+        Spacer(modifier = Modifier.height(52.dp))
 
         CampusLedgerLogoMark()
 
         Spacer(modifier = Modifier.height(16.dp))
 
         Text(
-            text = "轻账校园",
+            text = if (uiState.mode == AuthMode.RESET_PASSWORD) "重置登录密码" else "轻账校园",
             style = LedgerTheme.typography.pageTitle,
             color = colors.textPrimary
         )
@@ -91,55 +96,204 @@ fun AuthScreen(
         Spacer(modifier = Modifier.height(6.dp))
 
         Text(
-            text = "每一笔都清楚，月底不慌",
+            text = when (uiState.mode) {
+                AuthMode.RESET_PASSWORD -> "通过账号绑定的验证邮箱接收验证码并设置新密码"
+                AuthMode.REGISTER -> "完成邮箱验证，开启清晰克制的校园记账"
+                AuthMode.LOGIN -> "每一笔都清楚，月底不慌"
+            },
             style = LedgerTheme.typography.body,
             color = colors.textSecondary
         )
 
-        Spacer(modifier = Modifier.height(36.dp))
+        Spacer(modifier = Modifier.height(32.dp))
 
-        SegmentedControl(
-            options = listOf(AuthMode.LOGIN to "登录", AuthMode.REGISTER to "注册"),
-            selected = uiState.mode,
-            onSelect = viewModel::switchMode,
-            height = 40.dp,
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        Spacer(modifier = Modifier.height(24.dp))
+        if (uiState.mode == AuthMode.RESET_PASSWORD) {
+            Text(
+                text = "← 返回登录",
+                style = LedgerTheme.typography.label,
+                color = colors.brand,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable(enabled = !uiState.isSubmitting) {
+                        viewModel.switchMode(AuthMode.LOGIN)
+                    }
+                    .padding(vertical = 4.dp)
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+        } else {
+            SegmentedControl(
+                options = listOf(AuthMode.LOGIN to "登录", AuthMode.REGISTER to "注册"),
+                selected = uiState.mode,
+                onSelect = viewModel::switchMode,
+                height = 40.dp,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(modifier = Modifier.height(24.dp))
+        }
 
         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            LedgerTextField(
-                value = uiState.username,
-                onValueChange = viewModel::updateUsername,
-                label = "用户名",
-                placeholder = "请输入用户名",
-                helperText = if (uiState.mode == AuthMode.REGISTER) "3–32 个字符" else null,
-                enabled = !uiState.isSubmitting,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                keyboardActions = KeyboardActions(
-                    onNext = { focusManager.moveFocus(FocusDirection.Down) }
-                )
-            )
+            when (uiState.mode) {
+                AuthMode.LOGIN -> {
+                    LedgerTextField(
+                        value = uiState.username,
+                        onValueChange = viewModel::updateUsername,
+                        label = "用户名或邮箱",
+                        placeholder = "请输入用户名或已验证邮箱",
+                        enabled = !uiState.isSubmitting,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                        keyboardActions = KeyboardActions(
+                            onNext = { focusManager.moveFocus(FocusDirection.Down) }
+                        )
+                    )
 
-            LedgerTextField(
-                value = uiState.password,
-                onValueChange = viewModel::updatePassword,
-                label = "密码",
-                placeholder = "请输入密码",
-                helperText = if (uiState.mode == AuthMode.REGISTER) "至少 6 位字符" else null,
-                isPassword = true,
-                passwordVisible = uiState.passwordVisible,
-                onTogglePasswordVisible = viewModel::togglePasswordVisible,
-                enabled = !uiState.isSubmitting,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(
-                    onDone = {
-                        focusManager.clearFocus()
-                        viewModel.submit()
+                    LedgerTextField(
+                        value = uiState.password,
+                        onValueChange = viewModel::updatePassword,
+                        label = "密码",
+                        placeholder = "请输入密码",
+                        isPassword = true,
+                        passwordVisible = uiState.passwordVisible,
+                        onTogglePasswordVisible = viewModel::togglePasswordVisible,
+                        enabled = !uiState.isSubmitting,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(
+                            onDone = {
+                                focusManager.clearFocus()
+                                viewModel.submit()
+                            }
+                        )
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        Text(
+                            text = "忘记密码？",
+                            style = LedgerTheme.typography.caption,
+                            color = colors.brand,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable(enabled = !uiState.isSubmitting) {
+                                    viewModel.switchMode(AuthMode.RESET_PASSWORD)
+                                }
+                                .padding(horizontal = 4.dp, vertical = 2.dp)
+                        )
                     }
-                )
-            )
+                }
+
+                AuthMode.REGISTER -> {
+                    LedgerTextField(
+                        value = uiState.username,
+                        onValueChange = viewModel::updateUsername,
+                        label = "用户名",
+                        placeholder = "请输入用户名",
+                        helperText = "3–32 个字符，不能包含 @",
+                        enabled = !uiState.isSubmitting,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                        keyboardActions = KeyboardActions(
+                            onNext = { focusManager.moveFocus(FocusDirection.Down) }
+                        )
+                    )
+
+                    LedgerTextField(
+                        value = uiState.email,
+                        onValueChange = viewModel::updateEmail,
+                        label = "电子邮箱",
+                        placeholder = "用于接收验证码与找回密码",
+                        enabled = !uiState.isSubmitting,
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Email,
+                            imeAction = ImeAction.Next
+                        ),
+                        keyboardActions = KeyboardActions(
+                            onNext = { focusManager.moveFocus(FocusDirection.Down) }
+                        )
+                    )
+
+                    EmailCodeField(
+                        code = uiState.emailCode,
+                        onCodeChange = viewModel::updateEmailCode,
+                        canSend = uiState.canSendCode,
+                        isSending = uiState.isSendingCode,
+                        cooldownSeconds = uiState.codeCooldownSeconds,
+                        enabled = !uiState.isSubmitting,
+                        onSendClick = viewModel::requestEmailCode,
+                        onNext = { focusManager.moveFocus(FocusDirection.Down) }
+                    )
+
+                    LedgerTextField(
+                        value = uiState.password,
+                        onValueChange = viewModel::updatePassword,
+                        label = "密码",
+                        placeholder = "请设置登录密码",
+                        helperText = "至少 6 位字符",
+                        isPassword = true,
+                        passwordVisible = uiState.passwordVisible,
+                        onTogglePasswordVisible = viewModel::togglePasswordVisible,
+                        enabled = !uiState.isSubmitting,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(
+                            onDone = {
+                                focusManager.clearFocus()
+                                viewModel.submit()
+                            }
+                        )
+                    )
+                }
+
+                AuthMode.RESET_PASSWORD -> {
+                    LedgerTextField(
+                        value = uiState.email,
+                        onValueChange = viewModel::updateEmail,
+                        label = "绑定邮箱",
+                        placeholder = "请输入注册或绑定的电子邮箱",
+                        enabled = !uiState.isSubmitting,
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Email,
+                            imeAction = ImeAction.Next
+                        ),
+                        keyboardActions = KeyboardActions(
+                            onNext = { focusManager.moveFocus(FocusDirection.Down) }
+                        )
+                    )
+
+                    EmailCodeField(
+                        code = uiState.emailCode,
+                        onCodeChange = viewModel::updateEmailCode,
+                        canSend = uiState.canSendCode,
+                        isSending = uiState.isSendingCode,
+                        cooldownSeconds = uiState.codeCooldownSeconds,
+                        enabled = !uiState.isSubmitting,
+                        onSendClick = viewModel::requestEmailCode,
+                        onNext = { focusManager.moveFocus(FocusDirection.Down) }
+                    )
+
+                    LedgerTextField(
+                        value = uiState.password,
+                        onValueChange = viewModel::updatePassword,
+                        label = "新密码",
+                        placeholder = "请设置新登录密码",
+                        helperText = "至少 6 位字符",
+                        isPassword = true,
+                        passwordVisible = uiState.passwordVisible,
+                        onTogglePasswordVisible = viewModel::togglePasswordVisible,
+                        enabled = !uiState.isSubmitting,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(
+                            onDone = {
+                                focusManager.clearFocus()
+                                viewModel.submit()
+                            }
+                        )
+                    )
+                }
+            }
+        }
+
+        uiState.infoMessage?.let { message ->
+            Spacer(modifier = Modifier.height(14.dp))
+            LedgerBanner(title = message, tone = BannerTone.Info)
         }
 
         uiState.errorMessage?.let { message ->
@@ -150,7 +304,11 @@ fun AuthScreen(
         Spacer(modifier = Modifier.height(24.dp))
 
         LedgerPrimaryButton(
-            text = if (uiState.mode == AuthMode.LOGIN) "登录" else "注册并登录",
+            text = when (uiState.mode) {
+                AuthMode.LOGIN -> "登录"
+                AuthMode.REGISTER -> "验证并注册"
+                AuthMode.RESET_PASSWORD -> "重置密码"
+            },
             loading = uiState.isSubmitting,
             enabled = uiState.canSubmit,
             height = 52.dp,
@@ -163,6 +321,61 @@ fun AuthScreen(
 
         Spacer(modifier = Modifier.height(32.dp))
     }
+
+    // 预留 ESA / 阿里云验证码 2.0 交互式验证弹层
+    uiState.activeCaptchaScene?.let { scene ->
+        CaptchaChallengeSheet(
+            config = uiState.securityConfig.captcha,
+            scene = scene,
+            onSuccess = viewModel::onCaptchaVerified,
+            onDismiss = viewModel::dismissCaptchaChallenge
+        )
+    }
+}
+
+/** 极简内嵌式 6 位邮箱验证码输入框（右侧直接挂载发送/倒计时文字按钮，不破坏单栏视觉节奏） */
+@Composable
+private fun EmailCodeField(
+    code: String,
+    onCodeChange: (String) -> Unit,
+    canSend: Boolean,
+    isSending: Boolean,
+    cooldownSeconds: Int,
+    enabled: Boolean,
+    onSendClick: () -> Unit,
+    onNext: () -> Unit
+) {
+    val colors = LedgerTheme.colors
+    LedgerTextField(
+        value = code,
+        onValueChange = onCodeChange,
+        label = "邮箱验证码",
+        placeholder = "请输入 6 位数字验证码",
+        enabled = enabled,
+        keyboardOptions = KeyboardOptions(
+            keyboardType = KeyboardType.Number,
+            imeAction = ImeAction.Next
+        ),
+        keyboardActions = KeyboardActions(onNext = { onNext() }),
+        trailing = {
+            TextButton(
+                enabled = canSend,
+                onClick = onSendClick,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+            ) {
+                val label = when {
+                    isSending -> "发送中…"
+                    cooldownSeconds > 0 -> "${cooldownSeconds}s 后重发"
+                    else -> "获取验证码"
+                }
+                Text(
+                    text = label,
+                    style = LedgerTheme.typography.label,
+                    color = if (canSend) colors.brand else colors.textTertiary
+                )
+            }
+        }
+    )
 }
 
 /** 品牌应用图标（56dp 圆角方块，与桌面自适应图标保持视觉统一） */

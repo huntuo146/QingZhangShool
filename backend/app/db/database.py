@@ -109,6 +109,27 @@ def _migrate_split_bills_synced_transaction_id(engine: Engine) -> None:
         )
 
 
+def _migrate_users_email_columns(engine: Engine) -> None:
+    """幂等轻量列迁移：为历史 users 表补 email 与 email_verified 列并建唯一索引。"""
+    with engine.begin() as connection:
+        if engine.dialect.name != "sqlite":
+            return
+        columns = _sqlite_existing_columns(connection, "users")
+        if not columns:
+            return
+        if "email" not in columns:
+            connection.exec_driver_sql(
+                "ALTER TABLE users ADD COLUMN email VARCHAR(254) DEFAULT NULL"
+            )
+        if "email_verified" not in columns:
+            connection.exec_driver_sql(
+                "ALTER TABLE users ADD COLUMN email_verified BOOLEAN NOT NULL DEFAULT 0"
+            )
+        connection.exec_driver_sql(
+            "CREATE UNIQUE INDEX IF NOT EXISTS ix_users_email ON users (email)"
+        )
+
+
 def init_db(target_engine: Engine | None = None) -> None:
     """创建全部数据表（幂等），并对历史库做轻量列迁移。"""
     from app.db import models  # noqa: F401  导入以注册全部模型
@@ -118,6 +139,7 @@ def init_db(target_engine: Engine | None = None) -> None:
     _migrate_ai_reports_title(engine)
     _migrate_transactions_tags_json(engine)
     _migrate_split_bills_synced_transaction_id(engine)
+    _migrate_users_email_columns(engine)
 
 
 def get_db() -> Iterator[Session]:

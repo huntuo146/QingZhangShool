@@ -10,6 +10,11 @@
 
 # Retrofit 接口与协程返回类型
 -keep interface com.campusledger.app.data.remote.ApiService { *; }
+
+# 保留人机验证 WebView JavascriptInterface 桥接方法，避免 R8 裁剪
+-keepclassmembers class com.campusledger.app.ui.auth.CaptchaJsBridge {
+    @android.webkit.JavascriptInterface <methods>;
+}
 -keep,allowobfuscation,allowshrinking interface retrofit2.Call
 -keep,allowobfuscation,allowshrinking class retrofit2.Response
 -keep,allowobfuscation,allowshrinking class kotlin.coroutines.Continuation
