@@ -74,7 +74,7 @@ data class OcrReviewDraft(
     /** 实际使用的识别引擎：ai_vision / local_ocr */
     val engineUsed: String? = null,
     /** AI 识图失败自动回退本地 OCR 时的脱敏原因 */
-    val fallbackReason: String? = null
+    val fallbackReason: String? = null,
     /** 是否同时把本人应付金额同步计入个人账单 */
     val syncToPersonalBill: Boolean = false,
     /** 同步个人账本时“我是哪位成员” */
