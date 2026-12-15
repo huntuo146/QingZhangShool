@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import math
 import re
 import secrets
 from datetime import datetime, timedelta, timezone
@@ -14,20 +15,30 @@ from sqlalchemy.orm import Session
 
 from app.core.config import Settings
 from app.db.models import EmailVerificationCode, utc_now
-from app.services.email_service import (
-    EmailConfigError,
-    EmailDeliveryError,
-    send_verification_email,
-)
+from app.services.email_service import send_verification_email
 
-EMAIL_REGEX = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
+EMAIL_REGEX = re.compile(
+    r"^[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*"
+    r"@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$"
+)
 CODE_REGEX = re.compile(r"^\d{6}$")
 
 
 def normalize_email(raw: str) -> str:
-    """去除首尾空格并转小写，校验基础 RFC 邮箱格式。"""
-    cleaned = raw.strip().lower()
-    if len(cleaned) > 254 or not EMAIL_REGEX.match(cleaned):
+    """去除首尾空格并转小写，严格校验邮箱格式（拒绝连续点、首尾点与非法域名标签）。"""
+    cleaned = (raw or "").strip().lower()
+    if not cleaned or len(cleaned) > 254:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="请输入有效的电子邮箱地址",
+        )
+    local, separator, _domain = cleaned.partition("@")
+    if not separator or not local or len(local) > 64:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="请输入有效的电子邮箱地址",
+        )
+    if not EMAIL_REGEX.match(cleaned):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="请输入有效的电子邮箱地址",
@@ -36,17 +47,12 @@ def normalize_email(raw: str) -> str:
 
 
 def mask_email(email: str) -> str:
-    """脱敏邮箱用于前端回显，例如 `al***@qq.com`。"""
+    """脱敏邮箱用于前端回显，例如 `ab***@qq.com`。"""
     cleaned = email.strip().lower()
     if "@" not in cleaned:
         return "***"
     local, domain = cleaned.split("@", 1)
-    if len(local) <= 1:
-        masked_local = "*"
-    elif len(local) == 2:
-        masked_local = f"{local[0]}*"
-    else:
-        masked_local = f"{local[:2]}***"
+    masked_local = f"{local[:2]}***" if local else "***"
     return f"{masked_local}@{domain}"
 
 
@@ -72,8 +78,17 @@ def verify_email_code_hash(code: str, stored_hash: str) -> bool:
     return hmac.compare_digest(actual, expected)
 
 
+def hash_code(code: str, salt: str | None = None) -> str:
+    """任务契约命名：SHA-256 + 随机盐摘要，返回 `salt$digest`。"""
+    return hash_email_code(code, salt)
+
+
+def verify_code_hash(code: str, stored_hash: str) -> bool:
+    """任务契约命名：常量时间校验 `salt$digest`。"""
+    return verify_email_code_hash(code, stored_hash)
+
+
 def issue_email_code(
-    *,
     db: Session,
     email: str,
     purpose: str,
@@ -102,8 +117,9 @@ def issue_email_code(
     )
     if latest is not None:
         elapsed = (now - _ensure_aware_utc(latest.created_at)).total_seconds()
-        remaining = int(settings.email_code_cooldown_seconds - elapsed)
-        if remaining > 0:
+        remaining_seconds = settings.email_code_cooldown_seconds - elapsed
+        if remaining_seconds > 0:
+            remaining = max(1, math.ceil(remaining_seconds))
             raise HTTPException(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
                 detail=f"验证码发送过于频繁，请 {remaining} 秒后再试",
@@ -128,23 +144,13 @@ def issue_email_code(
         )
 
     code = f"{secrets.randbelow(1_000_000):06d}"
-    try:
-        send_verification_email(
-            to_email=normalized,
-            code=code,
-            purpose=purpose,
-            settings=settings,
-        )
-    except EmailConfigError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=str(exc),
-        ) from None
-    except EmailDeliveryError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=str(exc),
-        ) from None
+    # 先发信，成功后再落库，避免上游失败把用户锁进 60 秒冷却
+    send_verification_email(
+        to_email=normalized,
+        code=code,
+        purpose=purpose,
+        settings=settings,
+    )
 
     record = EmailVerificationCode(
         email=normalized,
@@ -167,7 +173,6 @@ def issue_email_code(
 
 
 def verify_and_consume_email_code(
-    *,
     db: Session,
     email: str,
     purpose: str,
@@ -177,7 +182,7 @@ def verify_and_consume_email_code(
 ) -> None:
     """校验并一次性消费最新未使用的 6 位邮箱验证码；输错累加次数达到上限即锁定失效。"""
     normalized = normalize_email(email)
-    cleaned_code = code.strip()
+    cleaned_code = (code or "").strip()
     if not CODE_REGEX.match(cleaned_code):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -218,7 +223,7 @@ def verify_and_consume_email_code(
         db.commit()
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="验证码输错次数过多已失效，请重新获取",
+            detail="验证码已失效，请重新获取",
         )
 
     if not verify_email_code_hash(cleaned_code, record.code_hash):
@@ -228,7 +233,7 @@ def verify_and_consume_email_code(
             db.commit()
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="验证码错误次数过多已失效，请重新获取",
+                detail="验证码已失效，请重新获取",
             )
         db.commit()
         remaining = settings.email_code_max_attempts - record.attempts
@@ -247,4 +252,4 @@ def verify_and_consume_email_code(
     ).all()
     for item in unused_records:
         item.used_at = now
-    db.flush()
+    db.commit()

@@ -39,6 +39,7 @@ from app.services.captcha_service import (
     get_public_security_config,
     verify_captcha,
 )
+from app.services.email_service import EmailConfigError, EmailDeliveryError
 from app.services.verification_service import (
     issue_email_code,
     normalize_email,
@@ -83,7 +84,7 @@ def send_email_code(
 ) -> SendEmailCodeResponse:
     """发送 6 位邮箱验证码（支持注册 / 绑邮箱 / 修改密码 / 忘记密码）。"""
     settings = get_settings()
-    client_ip = extract_client_ip(request, trust_proxy=settings.trust_proxy_headers)
+    client_ip = _check_auth_ip_limit(request, "send_code")
     email_ip_rate_limiter.check_and_record(
         f"send_code:{client_ip}",
         limit=settings.email_code_ip_max_requests,
@@ -92,7 +93,7 @@ def send_email_code(
     )
 
     verify_captcha(
-        scene=payload.captcha_scene or "send_code",
+        scene="send_code",
         captcha_token=payload.captcha_token,
         request=request,
         settings=settings,
@@ -133,7 +134,7 @@ def send_email_code(
         if current_user.email and current_user.email.lower() == target_email and current_user.email_verified:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="当前账号已绑定并验证该邮箱",
+                detail="当前账号已绑定该邮箱",
             )
         occupied = db.scalar(
             select(User.id).where(
@@ -161,11 +162,6 @@ def send_email_code(
                 detail="请先在账号设置中绑定验证邮箱后再修改密码",
             )
         target_email = normalize_email(current_user.email)
-        if payload.email and normalize_email(payload.email) != target_email:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="验证码只能发送至当前账号已绑定的验证邮箱",
-            )
         target_user_id = current_user.id
 
     else:  # reset_password
@@ -184,18 +180,29 @@ def send_email_code(
         if matched_user is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail="该邮箱尚未注册或未完成验证",
+                detail="该邮箱尚未注册账号",
             )
         target_user_id = matched_user.id
 
-    masked_email, cooldown_seconds, ttl_seconds = issue_email_code(
-        db=db,
-        email=target_email,
-        purpose=payload.purpose,
-        client_ip=client_ip,
-        settings=settings,
-        user_id=target_user_id,
-    )
+    try:
+        masked_email, cooldown_seconds, ttl_seconds = issue_email_code(
+            db=db,
+            email=target_email,
+            purpose=payload.purpose,
+            client_ip=client_ip,
+            settings=settings,
+            user_id=target_user_id,
+        )
+    except EmailConfigError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+        ) from None
+    except EmailDeliveryError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=str(exc),
+        ) from None
     return SendEmailCodeResponse(
         message="验证码已发送，请查收邮件",
         masked_email=masked_email,
@@ -214,7 +221,7 @@ def register(
     settings = get_settings()
     _check_auth_ip_limit(request, "register")
     verify_captcha(
-        scene=payload.captcha_scene or "register",
+        scene="register",
         captcha_token=payload.captcha_token,
         request=request,
         settings=settings,
@@ -282,7 +289,7 @@ def login(
     settings = get_settings()
     _check_auth_ip_limit(request, "login")
     verify_captcha(
-        scene=payload.captcha_scene or "login",
+        scene="login",
         captcha_token=payload.captcha_token,
         request=request,
         settings=settings,
@@ -332,6 +339,15 @@ def bind_email(
         )
 
     normalized_email = normalize_email(payload.email)
+    if (
+        current_user.email
+        and current_user.email_verified
+        and current_user.email.lower() == normalized_email
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="当前账号已绑定该邮箱",
+        )
     occupied = db.scalar(
         select(User.id).where(
             func.lower(User.email) == normalized_email,
@@ -420,7 +436,7 @@ def reset_password(
     settings = get_settings()
     _check_auth_ip_limit(request, "reset_password")
     verify_captcha(
-        scene=payload.captcha_scene or "reset_password",
+        scene="reset_password",
         captcha_token=payload.captcha_token,
         request=request,
         settings=settings,
@@ -436,7 +452,7 @@ def reset_password(
     if user is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="该邮箱尚未注册或未完成验证",
+            detail="该邮箱尚未注册账号",
         )
 
     verify_and_consume_email_code(
@@ -445,7 +461,7 @@ def reset_password(
         purpose="reset_password",
         code=payload.email_code,
         settings=settings,
-        user_id=user.id,
+        user_id=None,
     )
 
     user.password_hash = hash_password(payload.new_password)

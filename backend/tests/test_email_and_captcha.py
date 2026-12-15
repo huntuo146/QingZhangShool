@@ -6,6 +6,7 @@ from datetime import timedelta
 
 import httpx
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -13,6 +14,12 @@ from sqlalchemy.orm import Session
 from app.core.security import create_access_token, hash_password
 from app.db.models import EmailVerificationCode, User, utc_now
 from app.services import captcha_service, email_service
+from app.services.verification_service import (
+    hash_code,
+    mask_email,
+    normalize_email,
+    verify_code_hash,
+)
 from tests.conftest import issue_test_email_code, register_user_with_email
 
 
@@ -430,3 +437,143 @@ def test_aliyun_captcha_v3_signature_and_webhook_modes(
         },
     )
     assert bad_hook.status_code == 403
+
+
+def test_resend_5xx_retries_exponentially_then_succeeds_without_leaking_key(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("EMAIL_PROVIDER", "resend")
+    monkeypatch.setenv("RESEND_API_KEY", "re_secret_5xx_999")
+    monkeypatch.setenv("RESEND_API_BASE_URL", "https://edge.example.cn/resend")
+    monkeypatch.setenv("RESEND_MAX_RETRIES", "2")
+
+    state = {"calls": 0}
+    sleeps: list[float] = []
+
+    class FakeHttpxClient:
+        def __init__(self, *, timeout, proxy=None, http2=False):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            return False
+
+        def post(self, url, headers=None, json=None):
+            state["calls"] += 1
+            if state["calls"] < 3:
+                return httpx.Response(503, json={"message": "service unavailable"})
+            return httpx.Response(200, json={"id": "email_retry_ok"})
+
+    monkeypatch.setattr(email_service.httpx, "Client", FakeHttpxClient)
+    monkeypatch.setattr(email_service.time, "sleep", lambda sec: sleeps.append(sec))
+
+    resp = client.post(
+        "/api/v1/auth/email-code/send",
+        json={"purpose": "register", "email": "retry5xx@example.edu.cn"},
+    )
+    assert resp.status_code == 200, resp.text
+    assert state["calls"] == 3
+    assert sleeps == [0.4, 0.8]
+    assert "re_secret_5xx_999" not in resp.text
+
+
+def test_resend_4xx_fails_without_retry_and_never_leaks_key(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("EMAIL_PROVIDER", "resend")
+    monkeypatch.setenv("RESEND_API_KEY", "re_secret_4xx_888")
+    monkeypatch.setenv("RESEND_MAX_RETRIES", "2")
+    state = {"calls": 0}
+
+    class FakeHttpxClient:
+        def __init__(self, *, timeout, proxy=None, http2=False):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            return False
+
+        def post(self, url, headers=None, json=None):
+            state["calls"] += 1
+            return httpx.Response(401, json={"message": "invalid api key"})
+
+    monkeypatch.setattr(email_service.httpx, "Client", FakeHttpxClient)
+    resp = client.post(
+        "/api/v1/auth/email-code/send",
+        json={"purpose": "register", "email": "badrequest@example.edu.cn"},
+    )
+    assert resp.status_code == 502
+    assert state["calls"] == 1
+    assert "re_secret_4xx_888" not in resp.text
+
+
+def test_email_code_single_use_prevents_replay(
+    client: TestClient,
+) -> None:
+    assert (
+        register_user_with_email(
+            client,
+            username="replayuser",
+            password="oldpass123",
+            email="replay@example.edu.cn",
+        ).status_code
+        == 201
+    )
+    reset_code = issue_test_email_code(
+        client, purpose="reset_password", email="replay@example.edu.cn"
+    )
+    first = client.post(
+        "/api/v1/auth/reset-password",
+        json={
+            "email": "replay@example.edu.cn",
+            "email_code": reset_code,
+            "new_password": "newpass456",
+        },
+    )
+    assert first.status_code == 200, first.text
+
+    replay = client.post(
+        "/api/v1/auth/reset-password",
+        json={
+            "email": "replay@example.edu.cn",
+            "email_code": reset_code,
+            "new_password": "anotherpass789",
+        },
+    )
+    assert replay.status_code == 400
+
+
+def test_client_cannot_choose_captcha_scene_to_bypass(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CAPTCHA_PROVIDER", "esa_header")
+    monkeypatch.setenv("CAPTCHA_ESA_HEADER_VALUE", "edge-only-value")
+
+    resp = client.post(
+        "/api/v1/auth/email-code/send",
+        json={
+            "purpose": "register",
+            "email": "scene-bypass@example.edu.cn",
+            "captcha_scene": "not-configured-scene",
+        },
+    )
+    assert resp.status_code == 403
+    assert resp.json()["detail"] == "人机验证未通过，请刷新后重试"
+
+
+def test_email_normalize_mask_and_code_hash_contract() -> None:
+    assert normalize_email("  Alice@Example.EDU.cn ") == "alice@example.edu.cn"
+    assert mask_email("ab@qq.com") == "ab***@qq.com"
+    for invalid in ("", "not-an-email", "a@b", "a..b@example.com", ".a@example.com"):
+        with pytest.raises(HTTPException):
+            normalize_email(invalid)
+
+    salt = "00112233445566778899aabbccddeeff"
+    hashed = hash_code("123456", salt)
+    assert hashed.startswith(f"{salt}$")
+    assert verify_code_hash("123456", hashed) is True
+    assert verify_code_hash("123457", hashed) is False

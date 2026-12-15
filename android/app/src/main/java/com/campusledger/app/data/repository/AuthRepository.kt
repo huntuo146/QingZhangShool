@@ -230,6 +230,6 @@ class AuthRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
-            Result.failure(IllegalStateException(ApiErrorParser.parse(e), e))
+            Result.failure(IllegalStateException(ApiErrorParser.extractMessage(e), e))
         }
 }

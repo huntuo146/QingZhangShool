@@ -44,7 +44,7 @@ _CONSOLE_EMAIL_OUTBOX: list[ConsoleEmailRecord] = []
 _LAST_CONSOLE_EMAILS = _CONSOLE_EMAIL_OUTBOX
 
 _PURPOSE_LABELS: dict[str, tuple[str, str]] = {
-    "register": ("注册轻账校园账号", "你正在注册轻账校园新账号"),
+    "register": ("注册新账号", "你正在注册轻账校园新账号"),
     "change_password": ("修改登录密码", "你正在修改轻账校园账号的登录密码"),
     "bind_email": ("绑定验证邮箱", "你正在为轻账校园账号绑定验证邮箱"),
     "reset_password": ("重置登录密码", "你正在通过邮箱验证码重置轻账校园登录密码"),

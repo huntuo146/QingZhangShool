@@ -140,7 +140,13 @@ def build_aliyun_v3_headers(
     """按阿里云 OpenAPI V3 (ACS3-HMAC-SHA256) 规范构造请求 URL 与签名头。"""
     parsed = urlparse(endpoint)
     host = parsed.netloc
-    canonical_uri = parsed.path or "/"
+    raw_path = parsed.path or ""
+    if not raw_path:
+        canonical_uri = "/"
+    elif raw_path.endswith("/"):
+        canonical_uri = raw_path
+    else:
+        canonical_uri = f"{raw_path}/"
 
     sorted_items = sorted(query_params.items(), key=lambda kv: kv[0])
     canonical_query = "&".join(
@@ -196,7 +202,8 @@ def build_aliyun_v3_headers(
         "x-acs-content-sha256": body_sha256,
         "Authorization": authorization,
     }
-    url = f"{endpoint.rstrip('/')}{canonical_uri}"
+    base_url = f"{parsed.scheme}://{parsed.netloc}" if parsed.scheme and parsed.netloc else endpoint.rstrip("/")
+    url = f"{base_url}{canonical_uri}"
     if canonical_query:
         url = f"{url}?{canonical_query}"
     return url, request_headers
@@ -208,7 +215,9 @@ def _verify_esa_header(request: Request, settings: Settings) -> None:
     expected = settings.captcha_esa_header_value.strip()
 
     if expected:
-        ok = bool(actual) and hmac.compare_digest(actual, expected)
+        ok = bool(actual) and hmac.compare_digest(
+            actual.encode("utf-8"), expected.encode("utf-8")
+        )
     else:
         ok = actual.lower() in {"1", "true", "passed", "ok"}
 
@@ -340,7 +349,7 @@ def _verify_webhook(
 
 def verify_captcha(
     scene: str,
-    captcha_token: str | None = None,
+    captcha_token: str | None,
     request: Request,
     settings: Settings,
 ) -> None:

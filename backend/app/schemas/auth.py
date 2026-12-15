@@ -31,7 +31,7 @@ class RegisterRequest(CaptchaPayloadMixin):
     username: str = Field(min_length=3, max_length=32)
     password: str = Field(min_length=6, max_length=128)
     email: str = Field(min_length=5, max_length=254)
-    email_code: str = Field(min_length=6, max_length=6)
+    email_code: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
 
     @field_validator("username", "email", "email_code", mode="before")
     @classmethod
@@ -83,6 +83,9 @@ class CaptchaPublicConfigOut(BaseModel):
     scene_id: str = ""
     prefix: str = ""
     verify_url: str = ""
+    aliyun_scene_id: str = ""
+    aliyun_prefix: str = ""
+    verify_page_url: str = ""
     scenes: list[str] = Field(default_factory=list)
 
 
@@ -123,7 +126,7 @@ class BindEmailRequest(BaseModel):
     """已登录老账号绑定或更换验证邮箱（需校验当前密码与邮箱验证码）。"""
 
     email: str = Field(min_length=5, max_length=254)
-    email_code: str = Field(min_length=6, max_length=6)
+    email_code: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
     password: str = Field(min_length=1, max_length=128)
 
     @field_validator("email", "email_code", mode="before")
@@ -139,7 +142,7 @@ class ChangePasswordRequest(BaseModel):
 
     old_password: str = Field(min_length=1, max_length=128)
     new_password: str = Field(min_length=6, max_length=128)
-    email_code: str = Field(min_length=6, max_length=6)
+    email_code: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
 
     @field_validator("email_code", mode="before")
     @classmethod
@@ -153,7 +156,7 @@ class ResetPasswordRequest(CaptchaPayloadMixin):
     """忘记密码重置请求：通过已验证邮箱验证码重置登录密码。"""
 
     email: str = Field(min_length=5, max_length=254)
-    email_code: str = Field(min_length=6, max_length=6)
+    email_code: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
     new_password: str = Field(min_length=6, max_length=128)
 
     @field_validator("email", "email_code", mode="before")
