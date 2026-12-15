@@ -7,12 +7,19 @@ import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,6 +27,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -28,15 +36,22 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -63,6 +78,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
@@ -81,20 +97,27 @@ import com.campusledger.app.ui.components.LedgerBadge
 import com.campusledger.app.ui.components.LedgerBanner
 import com.campusledger.app.ui.components.LedgerCardInset
 import com.campusledger.app.ui.components.LedgerCardList
+import com.campusledger.app.ui.components.LedgerDestructiveButton
 import com.campusledger.app.ui.components.LedgerEmptyState
 import com.campusledger.app.ui.components.LedgerHairlineDivider
 import com.campusledger.app.ui.components.LedgerLargeTopBar
 import com.campusledger.app.ui.components.LedgerPrimaryButton
+import com.campusledger.app.ui.components.LedgerSecondaryButton
 import com.campusledger.app.ui.components.LedgerSheetPickerHeader
+import com.campusledger.app.ui.components.LedgerTextField
 import com.campusledger.app.ui.components.MonthSwitcherBar
 import com.campusledger.app.ui.components.SegmentedControl
 import com.campusledger.app.ui.components.SkeletonBox
 import com.campusledger.app.ui.components.TopBarRefreshButton
 import com.campusledger.app.ui.components.TransactionAmountText
+import com.campusledger.app.ui.planning.RecurringBillsSheet
+import com.campusledger.app.ui.planning.RecurringBillsUiState
+import com.campusledger.app.ui.planning.RecurringBillsViewModel
 import com.campusledger.app.ui.theme.ChartPalette
 import com.campusledger.app.ui.theme.LedgerShapes
 import com.campusledger.app.ui.theme.LedgerSpacing
 import com.campusledger.app.ui.theme.LedgerTheme
+import com.campusledger.app.widget.CampusLedgerWidgetProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -118,12 +141,19 @@ private data class DailyBillGroup(
  * - 吸顶筛选栏（全部|支出|收入 Segmented + 黑白反相分类 Pill + 筛选结果汇总）
  * - 按日分组 `LedgerCardList`（日期头 + 日合计 + 双行明细 + 左滑删除）
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@OptIn(
+    ExperimentalMaterial3Api::class,
+    ExperimentalFoundationApi::class,
+    ExperimentalLayoutApi::class
+)
 @Composable
 fun BillsScreen(
     viewModel: BillsViewModel,
     onShowSnackbar: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    recurringBillsViewModel: RecurringBillsViewModel? = null,
+    pendingAction: String? = null,
+    onPendingActionConsumed: () -> Unit = {}
 ) {
     val colors = LedgerTheme.colors
     val isPrivate = LedgerTheme.isPrivacyMode
@@ -134,6 +164,13 @@ fun BillsScreen(
     val listState = rememberLazyListState()
     val fabExpanded by remember { derivedStateOf { listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset < 48 } }
     val filterStuck by remember { derivedStateOf { listState.firstVisibleItemIndex >= 2 } }
+    val recurringState: RecurringBillsUiState? = if (recurringBillsViewModel != null) {
+        val state by recurringBillsViewModel.uiState.collectAsStateWithLifecycle()
+        state
+    } else {
+        null
+    }
+    val recurringDueCount = recurringState?.dueCount ?: 0
 
     var showAddSheet by remember { mutableStateOf(false) }
     var editingBill by remember { mutableStateOf<BillOut?>(null) }
@@ -141,6 +178,10 @@ fun BillsScreen(
     var showOcrSourceSheet by remember { mutableStateOf(false) }
     var pendingCameraFile by remember { mutableStateOf<File?>(null) }
     var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
+    var showBatchCategoryDialog by remember { mutableStateOf(false) }
+    var showBatchTagDialog by remember { mutableStateOf(false) }
+    var showBatchDeleteDialog by remember { mutableStateOf(false) }
+    var showRecurringSheet by remember { mutableStateOf(false) }
 
     val pickFileLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -246,6 +287,16 @@ fun BillsScreen(
         }
     }
 
+    LaunchedEffect(pendingAction) {
+        when (pendingAction) {
+            CampusLedgerWidgetProvider.ACTION_ADD_BILL -> showAddSheet = true
+            CampusLedgerWidgetProvider.ACTION_OCR_SPLIT -> showOcrSourceSheet = true
+        }
+        if (pendingAction != null) {
+            onPendingActionConsumed()
+        }
+    }
+
     val dailyGroups = remember(uiState.bills) { groupBillsByDay(uiState.bills) }
     val filteredExpenseCents = remember(uiState.bills) {
         uiState.bills.filter { it.direction != "income" }.sumOf { it.amountCents }
@@ -265,12 +316,38 @@ fun BillsScreen(
                 title = "账单",
                 scrollBehavior = scrollBehavior,
                 actions = {
+                    TextButton(
+                        onClick = viewModel::toggleBatchMode
+                    ) {
+                        Text(
+                            text = if (uiState.isBatchMode) "完成" else "批量管理",
+                            style = LedgerTheme.typography.chip,
+                            color = colors.brand
+                        )
+                    }
                     TopBarRefreshButton(
                         isRefreshing = uiState.isLoading,
                         onRefresh = viewModel::refresh
                     )
                 }
             )
+        },
+        bottomBar = {
+            if (uiState.isBatchMode) {
+                BatchActionBar(
+                    selectedCount = uiState.selectedBillIds.size,
+                    isWorking = uiState.isBatchWorking,
+                    onEditCategory = {
+                        if (uiState.selectedBillIds.isNotEmpty()) showBatchCategoryDialog = true
+                    },
+                    onAddTags = {
+                        if (uiState.selectedBillIds.isNotEmpty()) showBatchTagDialog = true
+                    },
+                    onDelete = {
+                        if (uiState.selectedBillIds.isNotEmpty()) showBatchDeleteDialog = true
+                    }
+                )
+            }
         }
     ) { innerPadding ->
         Box(
@@ -293,29 +370,231 @@ fun BillsScreen(
                     )
                 }
 
+                if (recurringDueCount > 0) {
+                    item(key = "recurring_due_notice") {
+                        RecurringDueNoticeBar(
+                            dueCount = recurringDueCount,
+                            isSaving = recurringState?.isSaving == true,
+                            onApplyDue = { recurringBillsViewModel?.applyDue() },
+                            onManage = { showRecurringSheet = true },
+                            modifier = Modifier
+                                .padding(horizontal = LedgerSpacing.s20)
+                                .padding(top = LedgerSpacing.s8)
+                        )
+                    }
+                }
+
+                item(key = "search_filter") {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = LedgerSpacing.s20, vertical = LedgerSpacing.s8),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        LedgerTextField(
+                            value = uiState.searchKeyword,
+                            onValueChange = viewModel::updateSearchKeyword,
+                            placeholder = "搜索商户 / 备注 / 品名",
+                            leadingIcon = Icons.Rounded.Search,
+                            trailing = if (uiState.searchKeyword.isNotEmpty()) {
+                                {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "清除搜索",
+                                        tint = colors.textTertiary,
+                                        modifier = Modifier
+                                            .size(18.dp)
+                                            .clickable(onClick = viewModel::clearSearchKeyword)
+                                    )
+                                }
+                            } else {
+                                null
+                            }
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            FilterPill(
+                                label = "筛选",
+                                selected = uiState.filterExpanded,
+                                onClick = viewModel::toggleFilterExpanded
+                            )
+                            uiState.selectedTag?.let { tag ->
+                                FilterPill(
+                                    label = "#$tag",
+                                    selected = true,
+                                    onClick = { viewModel.selectTag(null) }
+                                )
+                            }
+                            if (uiState.minAmountCents != null || uiState.maxAmountCents != null) {
+                                FilterPill(
+                                    label = amountRangeSummary(
+                                        uiState.minAmountCents,
+                                        uiState.maxAmountCents
+                                    ),
+                                    selected = true,
+                                    onClick = { viewModel.selectMinAmountPreset(null) }
+                                )
+                            }
+                            Spacer(modifier = Modifier.weight(1f))
+                            if (uiState.isFiltered) {
+                                TextButton(
+                                    onClick = viewModel::clearAllFilters,
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        text = "清除筛选",
+                                        style = LedgerTheme.typography.caption,
+                                        color = colors.brand
+                                    )
+                                }
+                            }
+                        }
+
+                        AnimatedVisibility(
+                            visible = uiState.filterExpanded,
+                            enter = expandVertically() + fadeIn(),
+                            exit = shrinkVertically() + fadeOut()
+                        ) {
+                            LedgerCardInset(contentPadding = PaddingValues(14.dp)) {
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    if (uiState.availableTags.isNotEmpty()) {
+                                        Text(
+                                            text = "按标签筛选",
+                                            style = LedgerTheme.typography.groupHeader,
+                                            color = colors.textSecondary
+                                        )
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            FilterPill(
+                                                label = "全部标签",
+                                                selected = uiState.selectedTag == null,
+                                                height = 28.dp,
+                                                onClick = { viewModel.selectTag(null) }
+                                            )
+                                            uiState.availableTags.take(20).forEach { tag ->
+                                                FilterPill(
+                                                    label = "#$tag",
+                                                    selected = uiState.selectedTag == tag,
+                                                    height = 28.dp,
+                                                    onClick = {
+                                                        viewModel.selectTag(
+                                                            if (uiState.selectedTag == tag) null else tag
+                                                        )
+                                                    }
+                                                )
+                                            }
+                                        }
+                                        LedgerHairlineDivider()
+                                    }
+
+                                    Text(
+                                        text = "金额区间",
+                                        style = LedgerTheme.typography.groupHeader,
+                                        color = colors.textSecondary
+                                    )
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        listOf<Pair<String, Long?>>(
+                                            "不限" to null,
+                                            "≥¥20" to 2000L,
+                                            "≥¥50" to 5000L,
+                                            "≥¥100" to 10000L
+                                        ).forEach { (label, minCents) ->
+                                            FilterPill(
+                                                label = label,
+                                                selected = uiState.maxAmountCents == null &&
+                                                    uiState.minAmountCents == minCents,
+                                                height = 28.dp,
+                                                onClick = { viewModel.selectMinAmountPreset(minCents) }
+                                            )
+                                        }
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        LedgerTextField(
+                                            value = uiState.minAmountInput,
+                                            onValueChange = viewModel::updateMinAmountInput,
+                                            placeholder = "最小金额(元)",
+                                            keyboardOptions = KeyboardOptions(
+                                                keyboardType = KeyboardType.Decimal
+                                            ),
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        LedgerTextField(
+                                            value = uiState.maxAmountInput,
+                                            onValueChange = viewModel::updateMaxAmountInput,
+                                            placeholder = "最大金额(元)",
+                                            keyboardOptions = KeyboardOptions(
+                                                keyboardType = KeyboardType.Decimal
+                                            ),
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 item(key = "tool_row") {
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = LedgerSpacing.s20, vertical = LedgerSpacing.s12),
-                        horizontalArrangement = Arrangement.spacedBy(LedgerSpacing.s12)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        BillToolBlock(
-                            icon = Icons.Rounded.FileUpload,
-                            title = if (uiState.isImporting) "正在导入…" else "导入账单",
-                            subtitle = "微信 / 支付宝",
-                            loading = uiState.isImporting,
-                            onClick = launchImport,
-                            modifier = Modifier.weight(1f)
-                        )
-                        BillToolBlock(
-                            icon = Icons.Rounded.DocumentScanner,
-                            title = if (uiState.isRunningOcr) "正在识别…" else "扫小票记账",
-                            subtitle = "小票 / 外卖截图",
-                            loading = uiState.isRunningOcr,
-                            onClick = { showOcrSourceSheet = true },
-                            modifier = Modifier.weight(1f)
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            FilterPill(
+                                label = if (recurringDueCount > 0) {
+                                    "周期账单 · $recurringDueCount 到期"
+                                } else {
+                                    "周期账单"
+                                },
+                                selected = false,
+                                leadingIcon = Icons.Rounded.ReceiptLong,
+                                onClick = { showRecurringSheet = true }
+                            )
+                            Spacer(modifier = Modifier.weight(1f))
+                            Text(
+                                text = "房租 / 话费 / 生活费模板",
+                                style = LedgerTheme.typography.caption,
+                                color = colors.textTertiary
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(LedgerSpacing.s12)
+                        ) {
+                            BillToolBlock(
+                                icon = Icons.Rounded.FileUpload,
+                                title = if (uiState.isImporting) "正在导入…" else "导入账单",
+                                subtitle = "微信 / 支付宝",
+                                loading = uiState.isImporting,
+                                onClick = launchImport,
+                                modifier = Modifier.weight(1f)
+                            )
+                            BillToolBlock(
+                                icon = Icons.Rounded.DocumentScanner,
+                                title = if (uiState.isRunningOcr) "正在识别…" else "扫小票记账",
+                                subtitle = "小票 / 外卖截图",
+                                loading = uiState.isRunningOcr,
+                                onClick = { showOcrSourceSheet = true },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                     }
                 }
 
@@ -339,6 +618,41 @@ fun BillsScreen(
                             .background(colors.canvas)
                     ) {
                         Spacer(modifier = Modifier.height(6.dp))
+                        if (uiState.isBatchMode) {
+                            val allSelected = uiState.bills.isNotEmpty() &&
+                                uiState.selectedBillIds.size >= uiState.bills.size
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = LedgerSpacing.s20, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "已选 ${uiState.selectedBillIds.size} 笔",
+                                    style = LedgerTheme.typography.bodySmall.copy(
+                                        fontWeight = FontWeight.SemiBold
+                                    ),
+                                    color = colors.textPrimary,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                TextButton(
+                                    onClick = {
+                                        if (allSelected) {
+                                            viewModel.clearBillSelection()
+                                        } else {
+                                            viewModel.selectAllVisibleBills()
+                                        }
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        text = if (allSelected) "取消全选" else "全选",
+                                        style = LedgerTheme.typography.caption,
+                                        color = colors.brand
+                                    )
+                                }
+                            }
+                        }
                         SegmentedControl(
                             options = listOf(null to "全部", "expense" to "支出", "income" to "收入"),
                             selected = uiState.selectedDirection,
@@ -393,10 +707,7 @@ fun BillsScreen(
                             )
                             if (uiState.isFiltered) {
                                 TextButton(
-                                    onClick = {
-                                        viewModel.selectDirection(null)
-                                        viewModel.selectCategory(null)
-                                    },
+                                    onClick = viewModel::clearAllFilters,
                                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
                                 ) {
                                     Text("清除", style = LedgerTheme.typography.caption, color = colors.brand)
@@ -434,10 +745,7 @@ fun BillsScreen(
                                 title = "没有符合条件的账单",
                                 subtitle = "试试切换收支方向或清除当前分类筛选。",
                                 secondaryActionText = "清除筛选",
-                                onSecondaryAction = {
-                                    viewModel.selectDirection(null)
-                                    viewModel.selectCategory(null)
-                                }
+                                onSecondaryAction = viewModel::clearAllFilters
                             )
                         } else {
                             LedgerEmptyState(
@@ -492,11 +800,20 @@ fun BillsScreen(
 
                             LedgerCardList {
                                 group.bills.forEachIndexed { idx, bill ->
-                                    SwipeableBillRow(
-                                        bill = bill,
-                                        onClick = { editingBill = bill },
-                                        onRequestDelete = { deletingBill = bill }
-                                    )
+                                    if (uiState.isBatchMode) {
+                                        BillRow(
+                                            bill = bill,
+                                            onClick = { viewModel.toggleBillSelection(bill.id) },
+                                            selectionMode = true,
+                                            selected = bill.id in uiState.selectedBillIds
+                                        )
+                                    } else {
+                                        SwipeableBillRow(
+                                            bill = bill,
+                                            onClick = { editingBill = bill },
+                                            onRequestDelete = { deletingBill = bill }
+                                        )
+                                    }
                                     if (idx < group.bills.lastIndex) {
                                         LedgerHairlineDivider(startIndent = 64.dp)
                                     }
@@ -507,15 +824,17 @@ fun BillsScreen(
                 }
             }
 
-            AddBillFab(
-                expanded = fabExpanded,
-                onClick = { showAddSheet = true },
-                onQuickOcr = { showOcrSourceSheet = true },
-                onQuickImport = launchImport,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = LedgerSpacing.s20, bottom = LedgerSpacing.s16)
-            )
+            if (!uiState.isBatchMode) {
+                AddBillFab(
+                    expanded = fabExpanded,
+                    onClick = { showAddSheet = true },
+                    onQuickOcr = { showOcrSourceSheet = true },
+                    onQuickImport = launchImport,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = LedgerSpacing.s20, bottom = LedgerSpacing.s16)
+                )
+            }
         }
     }
 
@@ -536,7 +855,10 @@ fun BillsScreen(
             onRequestOcr = {
                 showAddSheet = false
                 showOcrSourceSheet = true
-            }
+            },
+            availableTags = uiState.availableTags,
+            onQuickParse = { text, onResult -> viewModel.quickParse(text, onResult) },
+            onBatchCreate = { requests, onDone -> viewModel.createBillsBatch(requests, onDone) }
         )
     }
 
@@ -554,7 +876,8 @@ fun BillsScreen(
             onCreateCategory = { dir, name, onCreated ->
                 viewModel.createCustomCategory(dir, name, onCreated)
             },
-            onDeleteCategory = { id -> viewModel.deleteCustomCategory(id) }
+            onDeleteCategory = { id -> viewModel.deleteCustomCategory(id) },
+            availableTags = uiState.availableTags
         )
     }
 
@@ -576,7 +899,8 @@ fun BillsScreen(
             onCreateCategory = { dir, name, onCreated ->
                 viewModel.createCustomCategory(dir, name, onCreated)
             },
-            onDeleteCategory = { id -> viewModel.deleteCustomCategory(id) }
+            onDeleteCategory = { id -> viewModel.deleteCustomCategory(id) },
+            availableTags = uiState.availableTags
         )
     }
 
@@ -606,6 +930,177 @@ fun BillsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { deletingBill = null }) {
+                    Text("取消", style = LedgerTheme.typography.body, color = colors.textSecondary)
+                }
+            }
+        )
+    }
+
+    // 批量改分类弹窗
+    if (showBatchCategoryDialog) {
+        val categories = uiState.categories
+        val categoryOptions = (
+            categories?.expensePresets.orEmpty() +
+                categories?.incomePresets.orEmpty() +
+                categories?.customCategories.orEmpty().map { it.name }
+            ).distinct()
+        AlertDialog(
+            onDismissRequest = { showBatchCategoryDialog = false },
+            containerColor = colors.sheet,
+            shape = LedgerShapes.dialog,
+            title = {
+                Text(
+                    text = "批量改分类（${uiState.selectedBillIds.size} 笔）",
+                    style = LedgerTheme.typography.barTitle,
+                    color = colors.textPrimary
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .heightIn(max = 320.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (categoryOptions.isEmpty()) {
+                        Text(
+                            text = "暂无可选分类，请稍后重试",
+                            style = LedgerTheme.typography.bodySmall,
+                            color = colors.textSecondary
+                        )
+                    } else {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            categoryOptions.forEach { name ->
+                                FilterPill(
+                                    label = name,
+                                    selected = false,
+                                    height = 32.dp,
+                                    onClick = {
+                                        showBatchCategoryDialog = false
+                                        viewModel.batchUpdateCategory(name)
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showBatchCategoryDialog = false }) {
+                    Text("取消", style = LedgerTheme.typography.body, color = colors.textSecondary)
+                }
+            }
+        )
+    }
+
+    // 批量加标签弹窗
+    if (showBatchTagDialog) {
+        var batchTagInput by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showBatchTagDialog = false },
+            containerColor = colors.sheet,
+            shape = LedgerShapes.dialog,
+            title = {
+                Text(
+                    text = "批量加标签（${uiState.selectedBillIds.size} 笔）",
+                    style = LedgerTheme.typography.barTitle,
+                    color = colors.textPrimary
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "多个标签用逗号分隔，将追加到每笔已选账单（每笔最多 10 个标签）。",
+                        style = LedgerTheme.typography.bodySmall,
+                        color = colors.textSecondary
+                    )
+                    LedgerTextField(
+                        value = batchTagInput,
+                        onValueChange = { batchTagInput = it },
+                        label = "标签",
+                        placeholder = "例如：夜宵, AA"
+                    )
+                    if (uiState.availableTags.isNotEmpty()) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            uiState.availableTags.take(10).forEach { tag ->
+                                FilterPill(
+                                    label = "#$tag",
+                                    selected = false,
+                                    height = 28.dp,
+                                    onClick = {
+                                        val existing = batchTagInput
+                                            .split(',', '，', '、', ';', '；', ' ', '\n')
+                                            .map { it.trim().trimStart('#').trim() }
+                                            .filter { it.isNotEmpty() }
+                                        if (tag !in existing) {
+                                            batchTagInput = if (batchTagInput.isBlank()) {
+                                                tag
+                                            } else {
+                                                "${batchTagInput.trimEnd()}，$tag"
+                                            }
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = batchTagInput.isNotBlank() && !uiState.isBatchWorking,
+                    onClick = {
+                        val raw = batchTagInput
+                        showBatchTagDialog = false
+                        viewModel.batchAddTags(raw)
+                    }
+                ) {
+                    Text("添加标签", style = LedgerTheme.typography.label, color = colors.brand)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBatchTagDialog = false }) {
+                    Text("取消", style = LedgerTheme.typography.body, color = colors.textSecondary)
+                }
+            }
+        )
+    }
+
+    // 批量删除确认弹窗
+    if (showBatchDeleteDialog) {
+        AlertDialog(
+            onDismissRequest = { showBatchDeleteDialog = false },
+            containerColor = colors.sheet,
+            shape = LedgerShapes.dialog,
+            title = {
+                Text("批量删除账单", style = LedgerTheme.typography.barTitle, color = colors.textPrimary)
+            },
+            text = {
+                Text(
+                    text = "确定删除已选中的 ${uiState.selectedBillIds.size} 笔账单吗？删除后无法恢复。",
+                    style = LedgerTheme.typography.bodySmall,
+                    color = colors.textSecondary
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !uiState.isBatchWorking,
+                    onClick = {
+                        showBatchDeleteDialog = false
+                        viewModel.batchDeleteSelected()
+                    }
+                ) {
+                    Text("删除", style = LedgerTheme.typography.label, color = colors.danger)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBatchDeleteDialog = false }) {
                     Text("取消", style = LedgerTheme.typography.body, color = colors.textSecondary)
                 }
             }
@@ -692,6 +1187,78 @@ fun BillsScreen(
     // 导入结果三栏统计 Sheet（Spec 4.3.5）
     uiState.lastImportResult?.let { result ->
         ImportResultSheet(result = result, onDismiss = viewModel::dismissImportResult)
+    }
+
+    if (showRecurringSheet && recurringBillsViewModel != null) {
+        RecurringBillsSheet(
+            viewModel = recurringBillsViewModel,
+            onDismiss = { showRecurringSheet = false },
+            onShowSnackbar = onShowSnackbar
+        )
+    }
+}
+
+@Composable
+private fun RecurringDueNoticeBar(
+    dueCount: Int,
+    isSaving: Boolean,
+    onApplyDue: () -> Unit,
+    onManage: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LedgerTheme.colors
+    LedgerCardInset(
+        modifier = modifier,
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.ReceiptLong,
+                contentDescription = null,
+                tint = colors.warning,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = "有 $dueCount 笔到期固定账单",
+                    style = LedgerTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = colors.textPrimary
+                )
+                Text(
+                    text = "到期规则可一键补记到账单",
+                    style = LedgerTheme.typography.caption,
+                    color = colors.textTertiary
+                )
+            }
+            TextButton(
+                onClick = onApplyDue,
+                enabled = !isSaving,
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+            ) {
+                Text(
+                    text = "一键补记",
+                    style = LedgerTheme.typography.chip,
+                    color = if (isSaving) colors.textDisabled else colors.brand
+                )
+            }
+            TextButton(
+                onClick = onManage,
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+            ) {
+                Text(
+                    text = "管理",
+                    style = LedgerTheme.typography.chip,
+                    color = colors.textSecondary
+                )
+            }
+        }
     }
 }
 
@@ -834,7 +1401,12 @@ private fun SwipeableBillRow(
 }
 
 @Composable
-private fun BillRow(bill: BillOut, onClick: () -> Unit) {
+private fun BillRow(
+    bill: BillOut,
+    onClick: () -> Unit,
+    selectionMode: Boolean = false,
+    selected: Boolean = false
+) {
     val colors = LedgerTheme.colors
     val isIncome = bill.direction == "income"
     val primaryTitle = bill.merchant.ifBlank { bill.itemDesc.ifBlank { bill.category } }
@@ -857,10 +1429,21 @@ private fun BillRow(bill: BillOut, onClick: () -> Unit) {
             .fillMaxWidth()
             .background(colors.card)
             .clickable(onClick = onClick)
-            .height(64.dp)
-            .padding(horizontal = 16.dp),
+            .heightIn(min = 64.dp)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        if (selectionMode) {
+            Checkbox(
+                checked = selected,
+                onCheckedChange = { onClick() },
+                colors = CheckboxDefaults.colors(
+                    checkedColor = colors.brand,
+                    checkmarkColor = colors.onBrand
+                )
+            )
+            Spacer(modifier = Modifier.width(4.dp))
+        }
         CategoryIcon(category = bill.category, isIncome = isIncome)
         Spacer(modifier = Modifier.width(12.dp))
         Column(
@@ -904,6 +1487,28 @@ private fun BillRow(bill: BillOut, onClick: () -> Unit) {
                 }
                 if (sourceBadge != null) {
                     LedgerBadge(text = sourceBadge)
+                }
+            }
+            if (bill.tags.isNotEmpty()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    bill.tags.take(2).forEach { tag ->
+                        val displayTag = if (tag.length > 8) "${tag.take(8)}…" else tag
+                        LedgerBadge(
+                            text = "#$displayTag",
+                            containerColor = colors.brandContainer,
+                            contentColor = colors.onBrandContainer
+                        )
+                    }
+                    if (bill.tags.size > 2) {
+                        Text(
+                            text = "+${bill.tags.size - 2}",
+                            style = LedgerTheme.typography.caption,
+                            color = colors.textTertiary
+                        )
+                    }
                 }
             }
         }
@@ -1000,6 +1605,69 @@ private fun BillsSkeleton() {
             }
         }
     }
+}
+
+@Composable
+private fun BatchActionBar(
+    selectedCount: Int,
+    isWorking: Boolean,
+    onEditCategory: () -> Unit,
+    onAddTags: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val colors = LedgerTheme.colors
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(colors.sheet)
+            .navigationBarsPadding()
+    ) {
+        LedgerHairlineDivider()
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = LedgerSpacing.s20, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            LedgerSecondaryButton(
+                text = "改分类",
+                onClick = onEditCategory,
+                enabled = selectedCount > 0 && !isWorking,
+                height = 42.dp,
+                modifier = Modifier.weight(1f)
+            )
+            LedgerSecondaryButton(
+                text = "加标签",
+                onClick = onAddTags,
+                enabled = selectedCount > 0 && !isWorking,
+                height = 42.dp,
+                modifier = Modifier.weight(1f)
+            )
+            LedgerDestructiveButton(
+                text = "删除($selectedCount)",
+                onClick = onDelete,
+                enabled = selectedCount > 0 && !isWorking,
+                height = 42.dp,
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+}
+
+private fun amountRangeSummary(minCents: Long?, maxCents: Long?): String = when {
+    minCents != null && maxCents != null ->
+        "¥${formatYuanForFilter(minCents)}–¥${formatYuanForFilter(maxCents)}"
+    minCents != null -> "≥¥${formatYuanForFilter(minCents)}"
+    maxCents != null -> "≤¥${formatYuanForFilter(maxCents)}"
+    else -> "金额"
+}
+
+private fun formatYuanForFilter(cents: Long): String {
+    val abs = kotlin.math.abs(cents)
+    val yuan = abs / 100
+    val fen = abs % 100
+    return if (fen == 0L) yuan.toString() else "$yuan.${fen.toString().padStart(2, '0')}"
 }
 
 private fun groupBillsByDay(bills: List<BillOut>): List<DailyBillGroup> {

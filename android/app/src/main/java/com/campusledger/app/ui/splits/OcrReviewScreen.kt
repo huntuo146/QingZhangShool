@@ -64,6 +64,7 @@ import com.campusledger.app.ui.components.LedgerCardList
 import com.campusledger.app.ui.components.LedgerHairlineDivider
 import com.campusledger.app.ui.components.LedgerPrimaryButton
 import com.campusledger.app.ui.components.LedgerSubTopBar
+import com.campusledger.app.ui.components.LedgerSwitch
 import com.campusledger.app.ui.components.LedgerTextField
 import com.campusledger.app.ui.components.MemberAvatar
 import com.campusledger.app.ui.components.SegmentedControl
@@ -101,6 +102,9 @@ fun OcrReviewScreen(
     onFeeYuanChange: (String) -> Unit,
     onDiscountYuanChange: (String) -> Unit,
     onSubmit: () -> Unit,
+    onSyncToPersonalBillChange: (Boolean) -> Unit = {},
+    onSelfMemberChange: (String) -> Unit = {},
+    onPersonalCategoryChange: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val colors = LedgerTheme.colors
@@ -330,6 +334,96 @@ fun OcrReviewScreen(
                                         selected = draft.payerName == member,
                                         onClick = { onPayerChange(member) }
                                     )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 同步入个人账本（可选）
+                LedgerCardContent {
+                    Column(verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s12)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = "同时将本人应付金额计入个人账单",
+                                    style = LedgerTheme.typography.body,
+                                    color = colors.textPrimary
+                                )
+                                Text(
+                                    text = "按你在群组里的应付金额生成一笔个人支出，方便统一看总账",
+                                    style = LedgerTheme.typography.caption,
+                                    color = colors.textSecondary
+                                )
+                            }
+                            LedgerSwitch(
+                                checked = draft.syncToPersonalBill,
+                                onCheckedChange = onSyncToPersonalBillChange
+                            )
+                        }
+
+                        if (draft.syncToPersonalBill) {
+                            LedgerHairlineDivider()
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    text = "我是哪位成员",
+                                    style = LedgerTheme.typography.groupHeader,
+                                    color = colors.textSecondary
+                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    groupMembers.forEach { member ->
+                                        FilterPill(
+                                            label = member,
+                                            selected = draft.selfMemberName == member,
+                                            onClick = { onSelfMemberChange(member) }
+                                        )
+                                    }
+                                }
+                                val selfCents = valid?.previewPerPersonCents?.get(draft.selfMemberName)
+                                if (selfCents != null) {
+                                    Text(
+                                        text = "将按本人应付 ${AmountFormatter.formatAbsolute(selfCents)} 计入个人账本",
+                                        style = LedgerTheme.typography.caption,
+                                        color = colors.brand
+                                    )
+                                }
+                            }
+
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    text = "个人账单分类",
+                                    style = LedgerTheme.typography.groupHeader,
+                                    color = colors.textSecondary
+                                )
+                                val categoryOptions = if (
+                                    draft.personalCategory.isNotBlank() &&
+                                    draft.personalCategory !in SPLIT_PERSONAL_CATEGORY_PRESETS
+                                ) {
+                                    SPLIT_PERSONAL_CATEGORY_PRESETS + draft.personalCategory
+                                } else {
+                                    SPLIT_PERSONAL_CATEGORY_PRESETS
+                                }
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    categoryOptions.forEach { categoryName ->
+                                        FilterPill(
+                                            label = categoryName,
+                                            selected = draft.personalCategory == categoryName,
+                                            onClick = { onPersonalCategoryChange(categoryName) }
+                                        )
+                                    }
                                 }
                             }
                         }

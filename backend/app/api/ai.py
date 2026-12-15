@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import time
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Any, Literal
 
 from fastapi import (
@@ -30,11 +30,14 @@ from app.schemas.ai import (
     AiAnalyzeRequest,
     AiModelsRequest,
     AiModelsResponse,
+    AiPeriodAnalyzeRequest,
     AiReportRenameRequest,
     AiTestRequest,
     AiTestResponse,
     DesensitizedBillRowOut,
     FileDesensitizePreviewOut,
+    QuickParseRequest,
+    QuickParseResponse,
     RedactionStatsOut,
 )
 from app.services.ai_service import (
@@ -47,8 +50,12 @@ from app.services.ai_service import (
     validate_ai_base_url,
     validate_ai_models_url,
 )
-from app.services.analytics_service import compute_monthly_analytics
+from app.services.analytics_service import (
+    compute_monthly_analytics,
+    compute_period_analytics,
+)
 from app.services.bill_desensitizer import desensitize_bill_file
+from app.services.quick_parse_service import parse_quick_bills
 
 MAX_FILE_BYTES = 10 * 1024 * 1024
 
@@ -173,6 +180,55 @@ def _store_report(
     db.commit()
     db.refresh(report)
     return report
+
+
+def _build_period_context(
+    period: Any, desensitized: bool
+) -> dict[str, Any]:
+    """构建周期复盘 AI 上下文；脱敏时剔除商户与商品描述。"""
+    context: dict[str, Any] = {
+        "source_type": "period_db",
+        "period_type": period.period_type,
+        "period_label": period.period_label,
+        "start_month": period.start_month,
+        "end_month": period.end_month,
+        "total_expense_cents": period.total_expense_cents,
+        "total_income_cents": period.total_income_cents,
+        "net_balance_cents": period.net_balance_cents,
+        "transaction_count": period.transaction_count,
+        "monthly_series": [
+            point.model_dump() for point in period.monthly_series
+        ],
+        "category_breakdown": [
+            item.model_dump() for item in period.category_breakdown
+        ],
+        "latte_factor": period.latte_factor.model_dump(),
+        "most_expensive_day": (
+            period.most_expensive_day.model_dump()
+            if period.most_expensive_day is not None
+            else None
+        ),
+    }
+    if desensitized:
+        context["max_expense_bill"] = (
+            {
+                "date": period.max_expense_bill.occurred_at.date().isoformat(),
+                "category": period.max_expense_bill.category,
+                "amount_cents": period.max_expense_bill.amount_cents,
+            }
+            if period.max_expense_bill is not None
+            else None
+        )
+    else:
+        context["top_merchants"] = [
+            item.model_dump() for item in period.top_merchants
+        ]
+        context["max_expense_bill"] = (
+            period.max_expense_bill.model_dump(mode="json")
+            if period.max_expense_bill is not None
+            else None
+        )
+    return context
 
 
 @router.post("/test", response_model=AiTestResponse)
@@ -354,6 +410,122 @@ async def analyze_month(
         redaction_stats=None,
     )
     return _report_out(stored)
+
+
+@router.post("/analyze-period", response_model=AIReportOut)
+async def analyze_period(
+    payload: AiPeriodAnalyzeRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> AIReportOut:
+    """按年度 / 学期生成 AI 消费复盘并落库，无 Key 时自动离线简报。"""
+    period = compute_period_analytics(
+        db,
+        current_user.id,
+        payload.period_type,
+        payload.year,
+        payload.semester,
+    )
+    context = _build_period_context(period, payload.desensitized)
+
+    api_key = (payload.api_key or "").strip()
+    custom_prompt = _sanitize_secret(
+        (payload.custom_persona_prompt or "").strip()[:500], api_key
+    )
+    if payload.use_offline_fallback or not api_key:
+        model_name = "offline-rule-engine"
+        report_markdown = build_offline_fallback_report(
+            context, payload.persona, "period_db", custom_prompt
+        )
+        report_markdown = _sanitize_secret(report_markdown, api_key)
+    else:
+        base_url = (payload.base_url or "").strip()
+        model_input = (payload.model_name or "").strip()
+        if not base_url or not model_input:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="在线 AI 分析需要提供 base_url、api_key 与 model_name",
+            )
+        try:
+            chat_url = validate_ai_base_url(
+                base_url,
+                get_settings().allow_private_ai_endpoints,
+            )
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=str(exc),
+            ) from exc
+
+        messages = build_ai_messages(
+            context, payload.persona, "period_db", custom_prompt
+        )
+        try:
+            content, _ = await chat_completion(
+                chat_url,
+                api_key,
+                model_input,
+                messages,
+                max_tokens=payload.max_tokens,
+                temperature=payload.temperature,
+                enable_thinking=payload.enable_thinking,
+                reasoning_effort=payload.reasoning_effort,
+            )
+        except RuntimeError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail=_sanitize_secret(str(exc), api_key),
+            ) from exc
+        report_markdown = _sanitize_secret(content, api_key).strip()
+        if not report_markdown:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="AI 模型本次未返回正文内容，请点击重试或切换标准对话模型",
+            )
+        model_name = _sanitize_secret(model_input, api_key)
+
+    stored = _store_report(
+        db,
+        user_id=current_user.id,
+        year_month=period.period_label,
+        title=f"{period.period_label} 消费复盘",
+        source_type="period_db",
+        model_name=model_name,
+        persona=payload.persona,
+        desensitized=payload.desensitized,
+        summary=context,
+        report_markdown=report_markdown,
+        redaction_stats=None,
+    )
+    return _report_out(stored)
+
+
+@router.post("/quick-parse", response_model=QuickParseResponse)
+async def quick_parse(
+    payload: QuickParseRequest,
+    current_user: User = Depends(get_current_user),
+) -> QuickParseResponse:
+    """一句话速记：AI 解析优先，无 Key 或失败时回退本地中文规则解析。"""
+    del current_user
+    reference = (
+        date.fromisoformat(payload.reference_date)
+        if payload.reference_date
+        else None
+    )
+    try:
+        return await parse_quick_bills(
+            payload.text,
+            reference,
+            base_url=payload.base_url,
+            api_key=payload.api_key,
+            model_name=payload.model_name,
+            allow_private=get_settings().allow_private_ai_endpoints,
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=_sanitize_secret(str(exc), payload.api_key),
+        ) from exc
 
 
 @router.post("/desensitize-file", response_model=FileDesensitizePreviewOut)

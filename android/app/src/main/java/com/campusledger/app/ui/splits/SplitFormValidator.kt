@@ -49,7 +49,10 @@ object SplitFormValidator {
         groupMembers: List<String>,
         items: List<EditableSplitItem>,
         extraFeeCents: Int,
-        billDate: String? = null
+        billDate: String? = null,
+        syncToPersonalBill: Boolean = false,
+        selfMemberName: String? = null,
+        personalCategory: String? = null
     ): SplitValidationResult {
         val trimmedTitle = title.trim()
         if (trimmedTitle.isEmpty()) {
@@ -66,6 +69,20 @@ object SplitFormValidator {
         }
         if (payer !in groupMembers) {
             return SplitValidationResult.Invalid("垫付人「$payer」不在分账组成员中")
+        }
+
+        val selfMember = selfMemberName?.trim().orEmpty()
+        val personalCat = personalCategory?.trim().orEmpty()
+        if (syncToPersonalBill) {
+            if (selfMember.isEmpty()) {
+                return SplitValidationResult.Invalid("开启同步入账时请选择你在分账组中的成员身份")
+            }
+            if (selfMember !in groupMembers) {
+                return SplitValidationResult.Invalid("所选本人成员「$selfMember」不在分账组成员中")
+            }
+            if (personalCat.isEmpty()) {
+                return SplitValidationResult.Invalid("开启同步入账时请选择个人记账分类")
+            }
         }
 
         if (items.isEmpty()) {
@@ -126,7 +143,10 @@ object SplitFormValidator {
                 billDate = billDate?.trim()?.takeIf { it.isNotEmpty() },
                 payerName = payer,
                 extraFeeCents = extraFeeCents,
-                items = itemInputs
+                items = itemInputs,
+                syncToPersonalBill = syncToPersonalBill,
+                selfMemberName = if (syncToPersonalBill) selfMember else null,
+                personalCategory = if (syncToPersonalBill) personalCat else null
             ),
             totalCents = totalCents,
             previewPerPersonCents = preview

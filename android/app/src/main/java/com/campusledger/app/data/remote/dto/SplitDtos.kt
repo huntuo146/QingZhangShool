@@ -71,11 +71,14 @@ data class SplitItemOut(
 
 /** 新建分账单请求，对应 `SplitBillCreate` */
 data class SplitBillCreate(
-    val title: String = "",
+    @SerializedName("title") val title: String = "",
     @SerializedName("bill_date") val billDate: String? = null,
     @SerializedName("payer_name") val payerName: String = "",
     @SerializedName("extra_fee_cents") val extraFeeCents: Int = 0,
-    val items: List<SplitItemInput> = emptyList()
+    @SerializedName("items") val items: List<SplitItemInput> = emptyList(),
+    @SerializedName("sync_to_personal_bill") val syncToPersonalBill: Boolean = false,
+    @SerializedName("self_member_name") val selfMemberName: String? = null,
+    @SerializedName("personal_category") val personalCategory: String? = null
 )
 
 /** 分账单输出，对应 `SplitBillOut` */
@@ -91,6 +94,7 @@ data class SplitBillOut(
     @SerializedName("is_demo") val isDemo: Boolean = false,
     val items: List<SplitItemOut> = emptyList(),
     @SerializedName("per_person_cents") val perPersonCents: Map<String, Int> = emptyMap(),
+    @SerializedName("synced_transaction_id") val syncedTransactionId: Int? = null,
     @SerializedName("created_at") val createdAt: String = ""
 )
 

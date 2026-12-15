@@ -1,5 +1,6 @@
 package com.campusledger.app
 
+import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -12,6 +13,8 @@ import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.campusledger.app.ui.navigation.AppNavHost
 import com.campusledger.app.ui.theme.CampusLedgerTheme
+import com.campusledger.app.widget.CampusLedgerWidgetProvider
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
  * 唯一 Activity：挂载 [AppNavHost]，支持跟随系统 / 浅色 / 深色实时主题切换、
@@ -20,10 +23,12 @@ import com.campusledger.app.ui.theme.CampusLedgerTheme
 class MainActivity : ComponentActivity() {
 
     private lateinit var appContainer: AppContainer
+    private val pendingQuickAction = MutableStateFlow<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         appContainer = (application as CampusLedgerApp).container
+        pendingQuickAction.value = consumeQuickAction(intent)
 
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT),
@@ -31,6 +36,7 @@ class MainActivity : ComponentActivity() {
         )
         setContent {
             val prefsVersion by appContainer.prefs.preferencesVersion.collectAsStateWithLifecycle()
+            val quickAction by pendingQuickAction.collectAsStateWithLifecycle()
             val systemDark = isSystemInDarkTheme()
             val darkTheme = when (prefsVersion.let { appContainer.prefs.themeMode }) {
                 "dark" -> true
@@ -49,8 +55,28 @@ class MainActivity : ComponentActivity() {
             }
 
             CampusLedgerTheme(darkTheme = darkTheme, privacyMode = hideAmounts) {
-                AppNavHost(container = appContainer)
+                AppNavHost(
+                    container = appContainer,
+                    quickAction = quickAction,
+                    onConsumeQuickAction = { pendingQuickAction.value = null }
+                )
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        consumeQuickAction(intent)?.let { pendingQuickAction.value = it }
+    }
+
+    private fun consumeQuickAction(intent: Intent?): String? {
+        val data = intent ?: return null
+        val action = data.getStringExtra(CampusLedgerWidgetProvider.EXTRA_QUICK_ACTION) ?: return null
+        data.removeExtra(CampusLedgerWidgetProvider.EXTRA_QUICK_ACTION)
+        return action.takeIf {
+            it == CampusLedgerWidgetProvider.ACTION_ADD_BILL ||
+                it == CampusLedgerWidgetProvider.ACTION_OCR_SPLIT
         }
     }
 }

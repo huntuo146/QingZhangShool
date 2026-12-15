@@ -68,6 +68,8 @@ import com.campusledger.app.ui.dashboard.DashboardScreen
 import com.campusledger.app.ui.dashboard.DashboardViewModel
 import com.campusledger.app.ui.legal.PermissionDeniedNoticeDialog
 import com.campusledger.app.ui.legal.UserAgreementGateDialog
+import com.campusledger.app.ui.planning.RecurringBillsViewModel
+import com.campusledger.app.ui.planning.SavingsGoalsViewModel
 import com.campusledger.app.ui.settings.SettingsScreen
 import com.campusledger.app.ui.settings.SettingsViewModel
 import com.campusledger.app.ui.splits.SplitsScreen
@@ -108,7 +110,9 @@ private val MAIN_ROUTES: Set<String> = MAIN_TABS.map { it.route }.toSet()
 @Composable
 fun AppNavHost(
     container: AppContainer,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    quickAction: String? = null,
+    onConsumeQuickAction: () -> Unit = {}
 ) {
     val colors = LedgerTheme.colors
     val context = LocalContext.current
@@ -119,6 +123,7 @@ fun AppNavHost(
     var agreementAccepted by remember { mutableStateOf(container.prefs.userAgreementAccepted) }
     var deniedPermissionSpecs by remember { mutableStateOf<List<AppPermissionSpec>>(emptyList()) }
     var deniedPermanently by remember { mutableStateOf(false) }
+    var billsPendingAction by remember { mutableStateOf<String?>(null) }
 
     val initialPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
@@ -235,6 +240,14 @@ fun AppNavHost(
         return
     }
 
+    // 桌面小组件快捷动作：登录后跳到账单页并打开对应弹层
+    LaunchedEffect(quickAction) {
+        val action = quickAction ?: return@LaunchedEffect
+        navigateToTab(navController, DEST_BILLS)
+        billsPendingAction = action
+        onConsumeQuickAction()
+    }
+
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = colors.canvas,
@@ -266,8 +279,14 @@ fun AppNavHost(
                         factory = DashboardViewModel.Factory(
                             container.billRepository,
                             container.authRepository,
-                            container.prefs
+                            container.prefs,
+                            context.applicationContext,
+                            container.planningRepository,
+                            container.aiRepository
                         )
+                    ),
+                    savingsGoalsViewModel = viewModel<SavingsGoalsViewModel>(
+                        factory = SavingsGoalsViewModel.Factory(container.planningRepository)
                     ),
                     onNavigateToBills = { navigateToTab(navController, DEST_BILLS) },
                     onShowSnackbar = { message ->
@@ -281,9 +300,15 @@ fun AppNavHost(
                         factory = BillsViewModel.Factory(
                             container.billRepository,
                             container.splitRepository,
-                            container.prefs
+                            container.prefs,
+                            container.aiRepository
                         )
                     ),
+                    recurringBillsViewModel = viewModel<RecurringBillsViewModel>(
+                        factory = RecurringBillsViewModel.Factory(container.planningRepository)
+                    ),
+                    pendingAction = billsPendingAction,
+                    onPendingActionConsumed = { billsPendingAction = null },
                     onShowSnackbar = { message ->
                         scope.launch { snackbarHostState.showSnackbar(message) }
                     }
@@ -324,6 +349,9 @@ fun AppNavHost(
                             container.aiRepository,
                             container.billRepository
                         )
+                    ),
+                    recurringBillsViewModel = viewModel<RecurringBillsViewModel>(
+                        factory = RecurringBillsViewModel.Factory(container.planningRepository)
                     ),
                     onOpenAiAdvisor = { navController.navigate(DEST_AI) },
                     onLoggedOut = {

@@ -45,6 +45,24 @@
             </intent-filter>
         </activity>
 
+        <!-- 每日定时记账提醒广播（仅应用内 AlarmManager 触发） -->
+        <receiver
+            android:name=".core.DailyReminderReceiver"
+            android:exported="false" />
+
+        <!-- 轻账校园桌面小组件（原生 AppWidgetProvider，需 exported=true 供系统桌面触发 APPWIDGET_UPDATE） -->
+        <receiver
+            android:name=".widget.CampusLedgerWidgetProvider"
+            android:exported="true"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/campus_ledger_widget_info" />
+        </receiver>
+
         <!-- Task 4 拍照/选图缓存共享，先声明好避免后续改 Manifest -->
         <provider
             android:name="androidx.core.content.FileProvider"

@@ -129,8 +129,13 @@ class SplitBillCreate(BaseModel):
     payer_name: str = Field(min_length=1, max_length=64)
     extra_fee_cents: int = 0
     items: list[SplitItemInput] = Field(min_length=1)
+    sync_to_personal_bill: bool = False
+    self_member_name: str | None = Field(default=None, max_length=64)
+    personal_category: str | None = Field(default=None, max_length=64)
 
-    @field_validator("title", "payer_name", mode="before")
+    @field_validator(
+        "title", "payer_name", "self_member_name", "personal_category", mode="before"
+    )
     @classmethod
     def _strip_text_fields(cls, value: object) -> object:
         if isinstance(value, str):
@@ -152,6 +157,7 @@ class SplitBillOut(BaseModel):
     is_demo: bool
     items: list[SplitItemOut]
     per_person_cents: dict[str, int]
+    synced_transaction_id: int | None = None
     created_at: datetime
 
 

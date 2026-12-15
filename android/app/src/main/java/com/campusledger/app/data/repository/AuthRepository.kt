@@ -5,12 +5,15 @@ import com.campusledger.app.core.UrlNormalizer
 import com.campusledger.app.data.remote.ApiErrorParser
 import com.campusledger.app.data.remote.ApiService
 import com.campusledger.app.data.remote.HealthResponse
+import com.campusledger.app.data.remote.dto.ChangePasswordRequest
 import com.campusledger.app.data.remote.dto.CredentialsRequest
+import com.campusledger.app.data.remote.dto.DeleteAccountRequest
 import com.campusledger.app.data.remote.dto.DemoClearResponse
 import com.campusledger.app.data.remote.dto.DemoLoadResponse
 import com.campusledger.app.data.remote.dto.TokenResponse
 import com.campusledger.app.data.remote.dto.UserOut
 import kotlinx.coroutines.CancellationException
+import retrofit2.HttpException
 
 /**
  * 认证与服务器配置仓库。
@@ -74,6 +77,28 @@ class AuthRepository(
     suspend fun loadDemoData(): Result<DemoLoadResponse> = safeApiCall { api.loadDemoData() }
 
     suspend fun clearDemoData(): Result<DemoClearResponse> = safeApiCall { api.clearDemoData() }
+
+    /** 修改密码：成功后后端签发新 token，本地会话立即替换为新 token */
+    suspend fun changePassword(oldPassword: String, newPassword: String): Result<TokenResponse> =
+        safeApiCall {
+            api.changePassword(
+                ChangePasswordRequest(oldPassword = oldPassword, newPassword = newPassword)
+            )
+        }.map { response ->
+            persistSession(response)
+            response
+        }
+
+    /** 注销账号：校验当前密码成功后清空本地会话 */
+    suspend fun deleteAccount(password: String): Result<Unit> =
+        safeApiCall {
+            val response = api.deleteAccount(DeleteAccountRequest(password = password))
+            if (!response.isSuccessful) {
+                throw HttpException(response)
+            }
+        }.map {
+            prefs.clearSession()
+        }
 
     /** 退出登录：只清 token 与 username，保留服务器地址与 AI 配置 */
     fun logout() {

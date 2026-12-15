@@ -27,7 +27,7 @@ BOB_PASSWORD = "bob123456"
 
 @pytest.fixture()
 def db_engine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Engine]:
-    """创建独立临时 SQLite 文件并初始化全部 10 张表。"""
+    """创建独立临时 SQLite 文件并初始化全部 13 张表。"""
     db_path = tmp_path / "campus_ledger_test.db"
     monkeypatch.setenv("DB_PATH", str(db_path))
     monkeypatch.delenv("JWT_SECRET_KEY", raising=False)

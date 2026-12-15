@@ -104,8 +104,26 @@ class SplitRepository(
     suspend fun listSplitBills(groupId: Int): Result<List<SplitBillOut>> =
         readCall { api.listSplitBills(groupId) }
 
-    suspend fun createSplitBill(groupId: Int, body: SplitBillCreate): Result<SplitBillOut> =
-        writeCall { api.createSplitBill(groupId, body) }
+    /**
+     * 新建分账单。
+     *
+     * 当 [syncToPersonalBill] 为 true 时，后端会把 [selfMemberName] 的应付金额同步写入个人账本，
+     * 并在响应中回传 [SplitBillOut.syncedTransactionId]；未显式传入的字段沿用 [body] 上的值。
+     */
+    suspend fun createSplitBill(
+        groupId: Int,
+        body: SplitBillCreate,
+        syncToPersonalBill: Boolean = false,
+        selfMemberName: String? = null,
+        personalCategory: String? = null
+    ): Result<SplitBillOut> = writeCall {
+        val effective = body.copy(
+            syncToPersonalBill = syncToPersonalBill || body.syncToPersonalBill,
+            selfMemberName = selfMemberName?.trim()?.takeIf { it.isNotEmpty() } ?: body.selfMemberName,
+            personalCategory = personalCategory?.trim()?.takeIf { it.isNotEmpty() } ?: body.personalCategory
+        )
+        api.createSplitBill(groupId, effective)
+    }
 
     suspend fun deleteSplitBill(billId: Int): Result<Unit> = writeCall {
         val response = api.deleteSplitBill(billId)

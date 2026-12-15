@@ -8,6 +8,7 @@ import com.campusledger.app.data.remote.NetworkClient
 import com.campusledger.app.data.repository.AiRepository
 import com.campusledger.app.data.repository.AuthRepository
 import com.campusledger.app.data.repository.BillRepository
+import com.campusledger.app.data.repository.PlanningRepository
 import com.campusledger.app.data.repository.SplitRepository
 
 /**
@@ -35,6 +36,10 @@ class AppContainer(context: Context) {
 
     /** AI 消费顾问仓库 */
     val aiRepository: AiRepository = AiRepository(networkClient.apiService)
+
+    /** 周期账单 / 攒钱心愿单 / 期间洞察仓库 */
+    val planningRepository: PlanningRepository =
+        PlanningRepository(networkClient.apiService, billRepository)
 }
 
 /**

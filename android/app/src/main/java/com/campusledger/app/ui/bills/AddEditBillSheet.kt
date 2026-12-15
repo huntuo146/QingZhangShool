@@ -7,6 +7,8 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -48,6 +51,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -58,9 +62,12 @@ import com.campusledger.app.data.remote.dto.BillCreateRequest
 import com.campusledger.app.data.remote.dto.BillOut
 import com.campusledger.app.data.remote.dto.BillPatchRequest
 import com.campusledger.app.data.remote.dto.CategoriesResponse
+import com.campusledger.app.data.remote.dto.QuickParseItem
+import com.campusledger.app.data.remote.dto.QuickParseResponse
 import com.campusledger.app.ui.components.BannerTone
 import com.campusledger.app.ui.components.CategoryIcon
 import com.campusledger.app.ui.components.FilterPill
+import com.campusledger.app.ui.components.LedgerBadge
 import com.campusledger.app.ui.components.LedgerBanner
 import com.campusledger.app.ui.components.LedgerCardInset
 import com.campusledger.app.ui.components.LedgerHairlineDivider
@@ -68,6 +75,7 @@ import com.campusledger.app.ui.components.LedgerSheetFormHeader
 import com.campusledger.app.ui.components.LedgerSwitch
 import com.campusledger.app.ui.components.LedgerTextField
 import com.campusledger.app.ui.components.SegmentedControl
+import com.campusledger.app.ui.planning.PlanningFormatters
 import com.campusledger.app.ui.theme.LedgerShapes
 import com.campusledger.app.ui.theme.LedgerSpacing
 import com.campusledger.app.ui.theme.LedgerTheme
@@ -75,6 +83,7 @@ import java.time.LocalDate
 import kotlin.math.abs
 
 private val DATE_PATTERN = Regex("^\\d{4}-\\d{2}-\\d{2}$")
+private const val MAX_BILL_TAGS = 10
 
 private data class CategoryCell(
     val name: String,
@@ -103,7 +112,7 @@ data class PersonalOcrBillDraft(
  *
  * 注意：编辑与填单场景不受全局金额隐私遮挡影响。
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun AddEditBillSheet(
     existingBill: BillOut? = null,
@@ -117,7 +126,10 @@ fun AddEditBillSheet(
     onDeleteBill: ((billId: Int) -> Unit)? = null,
     onCreateCategory: (direction: String, name: String, onCreated: (String) -> Unit) -> Unit,
     onDeleteCategory: (categoryId: Int) -> Unit,
-    onRequestOcr: (() -> Unit)? = null
+    onRequestOcr: (() -> Unit)? = null,
+    availableTags: List<String> = emptyList(),
+    onQuickParse: ((text: String, onResult: (Result<QuickParseResponse>) -> Unit) -> Unit)? = null,
+    onBatchCreate: ((requests: List<BillCreateRequest>, onDone: (Result<Int>) -> Unit) -> Unit)? = null
 ) {
     val colors = LedgerTheme.colors
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -157,6 +169,11 @@ fun AddEditBillSheet(
                 ?: defaultExpenseCategory
         )
     }
+    var tags by remember(stateKey) {
+        mutableStateOf(existingBill?.tags.orEmpty())
+    }
+    var tagInput by remember(stateKey) { mutableStateOf("") }
+    var tagError by remember(stateKey) { mutableStateOf<String?>(null) }
 
     var rememberRule by remember(stateKey) { mutableStateOf(false) }
     var applyToHistory by remember(stateKey) { mutableStateOf(false) }
@@ -169,12 +186,145 @@ fun AddEditBillSheet(
     var newCategoryName by remember { mutableStateOf("") }
     var categoryDialogError by remember { mutableStateOf<String?>(null) }
 
+    // 一句话 AI 速记
+    var quickText by remember(stateKey) { mutableStateOf("") }
+    var quickParsing by remember(stateKey) { mutableStateOf(false) }
+    var quickError by remember(stateKey) { mutableStateOf<String?>(null) }
+    var quickResponse by remember(stateKey) { mutableStateOf<QuickParseResponse?>(null) }
+    var quickSelected by remember(stateKey) { mutableStateOf<Set<Int>>(emptySet()) }
+    var quickBatchSaving by remember(stateKey) { mutableStateOf(false) }
+
     val presets = if (direction == "income") {
         categories?.incomePresets.orEmpty()
     } else {
         categories?.expensePresets.orEmpty()
     }
     val customCategories = categories?.customCategories.orEmpty().filter { it.direction == direction }
+
+    fun commitTag(raw: String) {
+        val cleaned = raw.trim().trimStart('#').trim().take(24)
+        if (cleaned.isEmpty()) return
+        if (cleaned in tags) {
+            tagError = null
+            return
+        }
+        if (tags.size >= MAX_BILL_TAGS) {
+            tagError = "最多添加 $MAX_BILL_TAGS 个标签"
+            return
+        }
+        tags = tags + cleaned
+        tagError = null
+    }
+
+    fun onTagInputChange(raw: String) {
+        if (raw.any { it == ',' || it == '，' || it == ';' || it == '；' || it == '\n' }) {
+            val parts = raw.split(',', '，', ';', '；', '\n')
+            parts.dropLast(1).forEach { commitTag(it) }
+            tagInput = parts.lastOrNull().orEmpty().take(24)
+        } else {
+            tagInput = raw.take(24)
+        }
+        tagError = null
+    }
+
+    fun fillFromQuickDraft(item: QuickParseItem) {
+        val nextDirection = if (item.direction.trim().lowercase() == "income") "income" else "expense"
+        direction = nextDirection
+        val cents = item.amountCents.coerceAtLeast(0L)
+        amountText = if (cents > 0L) {
+            MoneyFormat.formatCents(PlanningFormatters.toIntCents(cents), withSymbol = false)
+        } else {
+            ""
+        }
+        val parsedCategory = item.category.trim()
+        category = parsedCategory.ifBlank {
+            if (nextDirection == "income") "其他收入" else defaultExpenseCategory.ifBlank { "餐饮" }
+        }
+        merchant = item.merchant.trim()
+        itemDesc = item.itemDesc.trim().ifBlank { item.merchant.trim() }.ifBlank { parsedCategory }
+        val parsedDate = item.occurredDate.take(10)
+        occurredAtText = if (parsedDate.isNotEmpty() && isValidDate(parsedDate)) {
+            parsedDate
+        } else {
+            LocalDate.now().toString()
+        }
+        note = item.note.trim()
+        tags = item.tags
+            .map { it.trim().trimStart('#').trim().take(24) }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .take(MAX_BILL_TAGS)
+        errorMessage = null
+    }
+
+    fun runQuickParse() {
+        if (quickParsing) return
+        val text = quickText.trim()
+        if (text.isEmpty()) {
+            quickError = "请先输入一句话消费描述"
+            return
+        }
+        val parser = onQuickParse
+        if (parser == null) {
+            quickError = "当前页面暂不支持一句话速记"
+            return
+        }
+        quickParsing = true
+        quickError = null
+        quickResponse = null
+        quickSelected = emptySet()
+        parser(text) { result ->
+            quickParsing = false
+            result
+                .onSuccess { response ->
+                    when {
+                        response.items.isEmpty() -> {
+                            quickError = "没有识别出账单，换种说法试试，例如「午饭 15 元」"
+                        }
+                        response.items.size == 1 -> {
+                            quickResponse = response
+                            quickSelected = setOf(0)
+                            fillFromQuickDraft(response.items.first())
+                        }
+                        else -> {
+                            quickResponse = response
+                            quickSelected = response.items.indices.toSet()
+                        }
+                    }
+                }
+                .onFailure { error ->
+                    quickError = error.message ?: "解析失败，请稍后重试"
+                }
+        }
+    }
+
+    fun submitSelectedQuickDrafts() {
+        val response = quickResponse ?: return
+        if (quickBatchSaving) return
+        val requests = response.items
+            .filterIndexed { index, _ -> index in quickSelected }
+            .map { it.toBillCreateRequest() }
+            .filter { it.amountCents > 0 }
+        if (requests.isEmpty()) {
+            quickError = "请至少勾选一笔金额大于 0 的账单"
+            return
+        }
+        val batch = onBatchCreate
+        if (batch == null) {
+            quickError = "当前页面暂不支持批量入账"
+            return
+        }
+        quickBatchSaving = true
+        quickError = null
+        batch(requests) { result ->
+            quickBatchSaving = false
+            result
+                .onSuccess { onDismiss() }
+                .onFailure { error ->
+                    quickError = error.message ?: "批量入账失败"
+                }
+        }
+    }
 
     fun submit() {
         val cents = MoneyFormat.parseYuanToCents(amountText)
@@ -206,6 +356,7 @@ fun AddEditBillSheet(
                             itemDesc = effectiveDesc,
                             category = trimmedCategory,
                             note = note.trim(),
+                            tags = tags,
                             rememberRule = rememberRule,
                             applyToHistory = applyToHistory
                         )
@@ -219,7 +370,8 @@ fun AddEditBillSheet(
                             itemDesc = effectiveDesc,
                             merchant = merchant.trim(),
                             category = trimmedCategory,
-                            note = note.trim()
+                            note = note.trim(),
+                            tags = tags
                         )
                     )
                 }
@@ -255,6 +407,151 @@ fun AddEditBillSheet(
                 onCancel = onDismiss,
                 onPrimary = ::submit
             )
+
+            // 一句话 AI 速记（仅新增账单模式展示）
+            if (!isEditing) {
+                LedgerCardInset(contentPadding = PaddingValues(14.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "一句话 AI 速记",
+                                style = LedgerTheme.typography.bodySmall.copy(
+                                    fontWeight = FontWeight.SemiBold
+                                ),
+                                color = colors.textPrimary,
+                                modifier = Modifier.weight(1f)
+                            )
+                            quickResponse?.let { response ->
+                                LedgerBadge(
+                                    text = if (response.engineUsed == "ai") {
+                                        "AI 解析"
+                                    } else {
+                                        "本地规则解析"
+                                    },
+                                    containerColor = colors.brandContainer,
+                                    contentColor = colors.onBrandContainer
+                                )
+                            }
+                        }
+                        LedgerTextField(
+                            value = quickText,
+                            onValueChange = { raw ->
+                                quickText = raw.take(200)
+                                quickError = null
+                            },
+                            placeholder = "例：刚在二食堂吃麻辣烫18.5，顺手买了瓶水3块",
+                            singleLine = false,
+                            minLines = 2,
+                            maxLines = 3,
+                            trailing = {
+                                TextButton(
+                                    enabled = !quickParsing && quickText.isNotBlank(),
+                                    onClick = { runQuickParse() },
+                                    contentPadding = PaddingValues(
+                                        horizontal = 6.dp,
+                                        vertical = 0.dp
+                                    )
+                                ) {
+                                    Text(
+                                        text = if (quickParsing) "解析中…" else "解析",
+                                        style = LedgerTheme.typography.chip,
+                                        color = if (quickParsing || quickText.isBlank()) {
+                                            colors.textDisabled
+                                        } else {
+                                            colors.brand
+                                        }
+                                    )
+                                }
+                            }
+                        )
+                        if (!quickError.isNullOrBlank()) {
+                            LedgerBanner(title = quickError.orEmpty(), tone = BannerTone.Danger)
+                        }
+                        quickResponse?.let { response ->
+                            val fallbackReason = response.fallbackReason?.trim().orEmpty()
+                            if (fallbackReason.isNotEmpty()) {
+                                Text(
+                                    text = "回退说明：$fallbackReason",
+                                    style = LedgerTheme.typography.caption,
+                                    color = colors.textTertiary
+                                )
+                            }
+                            when {
+                                response.items.size == 1 -> {
+                                    Text(
+                                        text = "已回填 1 笔账单：${quickDraftSummary(response.items.first())}，核对后点右上角「保存」即可。",
+                                        style = LedgerTheme.typography.bodySmall,
+                                        color = colors.textSecondary
+                                    )
+                                }
+
+                                response.items.size >= 2 -> {
+                                    Text(
+                                        text = "识别出 ${response.items.size} 笔草稿，可勾选后一键全部入账，或点某笔单独填入下方表单编辑。",
+                                        style = LedgerTheme.typography.bodySmall,
+                                        color = colors.textSecondary
+                                    )
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        response.items.forEachIndexed { index, item ->
+                                            val checked = index in quickSelected
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(LedgerShapes.md)
+                                                    .clickable {
+                                                        quickSelected = if (checked) {
+                                                            quickSelected - index
+                                                        } else {
+                                                            quickSelected + index
+                                                        }
+                                                        fillFromQuickDraft(item)
+                                                    }
+                                                    .padding(vertical = 2.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Checkbox(
+                                                    checked = checked,
+                                                    onCheckedChange = { next ->
+                                                        quickSelected = if (next) {
+                                                            quickSelected + index
+                                                        } else {
+                                                            quickSelected - index
+                                                        }
+                                                    },
+                                                    colors = CheckboxDefaults.colors(
+                                                        checkedColor = colors.brand,
+                                                        checkmarkColor = colors.onBrand
+                                                    )
+                                                )
+                                                Text(
+                                                    text = quickDraftSummary(item),
+                                                    style = LedgerTheme.typography.bodySmall,
+                                                    color = colors.textPrimary,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                            }
+                                        }
+                                    }
+                                    LedgerPrimaryButton(
+                                        text = "一键全部入账（${quickSelected.size} 笔）",
+                                        onClick = { submitSelectedQuickDrafts() },
+                                        enabled = quickSelected.isNotEmpty() &&
+                                            !quickBatchSaving && !isSaving,
+                                        loading = quickBatchSaving,
+                                        height = 44.dp,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
 
             // OCR 自动填单条 / 快捷入口
             if (!isEditing && ocrDraft != null) {
@@ -562,6 +859,101 @@ fun AddEditBillSheet(
                 )
             }
 
+            // 标签编辑区：逗号 / 回车添加，最多 10 个
+            Column(verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s8)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "标签",
+                        style = LedgerTheme.typography.groupHeader,
+                        color = colors.textSecondary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = "${tags.size}/$MAX_BILL_TAGS",
+                        style = LedgerTheme.typography.caption,
+                        color = colors.textTertiary
+                    )
+                }
+
+                if (tags.isNotEmpty()) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        tags.forEach { tag ->
+                            FilterPill(
+                                label = "#$tag",
+                                selected = true,
+                                height = 28.dp,
+                                onClick = {
+                                    tags = tags - tag
+                                    tagError = null
+                                }
+                            )
+                        }
+                    }
+                    Text(
+                        text = "点击已选标签可移除",
+                        style = LedgerTheme.typography.caption,
+                        color = colors.textTertiary
+                    )
+                }
+
+                LedgerTextField(
+                    value = tagInput,
+                    onValueChange = ::onTagInputChange,
+                    placeholder = "输入标签，逗号或回车添加（如：夜宵、AA）",
+                    errorText = tagError,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(
+                        onDone = {
+                            commitTag(tagInput)
+                            tagInput = ""
+                        }
+                    ),
+                    trailing = {
+                        TextButton(
+                            onClick = {
+                                commitTag(tagInput)
+                                tagInput = ""
+                            },
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                        ) {
+                            Text(
+                                text = "添加",
+                                style = LedgerTheme.typography.chip,
+                                color = colors.brand
+                            )
+                        }
+                    }
+                )
+
+                val suggestions = availableTags.filter { it !in tags }.take(12)
+                if (suggestions.isNotEmpty()) {
+                    Text(
+                        text = "已有标签",
+                        style = LedgerTheme.typography.caption,
+                        color = colors.textTertiary
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        suggestions.forEach { suggestion ->
+                            FilterPill(
+                                label = "#$suggestion",
+                                selected = false,
+                                height = 28.dp,
+                                onClick = { commitTag(suggestion) }
+                            )
+                        }
+                    }
+                }
+            }
+
             // 编辑态：商户分类规则记忆 + 历史回刷 + 删除
             if (isEditing && existingBill != null) {
                 val targetMerchant = merchant.trim().ifBlank { existingBill.merchant }
@@ -794,4 +1186,55 @@ private fun InlineDetailRow(
 private fun isValidDate(text: String): Boolean {
     if (!DATE_PATTERN.matches(text)) return false
     return runCatching { LocalDate.parse(text) }.isSuccess
+}
+
+private fun quickDraftSummary(item: QuickParseItem): String {
+    val sign = if (item.direction.trim().lowercase() == "income") "+" else "-"
+    val amount = MoneyFormat.formatCents(
+        PlanningFormatters.toIntCents(item.amountCents.coerceAtLeast(0L))
+    )
+    val title = item.merchant.trim()
+        .ifBlank { item.itemDesc.trim() }
+        .ifBlank { item.category.trim() }
+        .ifBlank { "未命名账单" }
+    val categoryPart = item.category.trim()
+        .takeIf { it.isNotEmpty() && it != title }
+        ?.let { " · $it" }
+        .orEmpty()
+    val datePart = item.occurredDate.take(10)
+        .takeIf { it.isNotEmpty() && isValidDate(it) }
+        ?.let { " · $it" }
+        .orEmpty()
+    return "$sign$amount $title$categoryPart$datePart"
+}
+
+private fun QuickParseItem.toBillCreateRequest(): BillCreateRequest {
+    val nextDirection = if (direction.trim().lowercase() == "income") "income" else "expense"
+    val dateText = occurredDate.take(10)
+    val occurredIso = if (dateText.isNotEmpty() && isValidDate(dateText)) {
+        "${dateText}T12:00:00Z"
+    } else {
+        null
+    }
+    val trimmedCategory = category.trim().ifBlank {
+        if (nextDirection == "income") "其他收入" else "其他支出"
+    }
+    val effectiveDesc = itemDesc.trim()
+        .ifBlank { merchant.trim() }
+        .ifBlank { trimmedCategory }
+    val cleanedTags = tags
+        .map { it.trim().trimStart('#').trim().take(24) }
+        .filter { it.isNotEmpty() }
+        .distinct()
+        .take(MAX_BILL_TAGS)
+    return BillCreateRequest(
+        occurredAt = occurredIso,
+        direction = nextDirection,
+        amountCents = PlanningFormatters.toIntCents(amountCents.coerceAtLeast(0L)),
+        itemDesc = effectiveDesc,
+        merchant = merchant.trim(),
+        category = trimmedCategory,
+        note = note.trim(),
+        tags = cleanedTags
+    )
 }

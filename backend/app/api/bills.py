@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import csv
+import io
+import json
 import uuid
 from datetime import datetime, timezone
 from typing import Literal
@@ -13,8 +16,19 @@ from sqlalchemy.orm import Session
 
 from app.core.security import get_current_user
 from app.db.database import get_db
-from app.db.models import Budget, CustomCategory, MerchantCategoryRule, Transaction, User
+from app.db.models import (
+    Budget,
+    CategoryBudget,
+    CustomCategory,
+    MerchantCategoryRule,
+    Transaction,
+    User,
+)
 from app.schemas.bills import (
+    BatchDeleteRequest,
+    BatchDeleteResponse,
+    BatchUpdateRequest,
+    BatchUpdateResponse,
     BillCreateRequest,
     BillListResponse,
     BillOut,
@@ -23,9 +37,13 @@ from app.schemas.bills import (
     BudgetOut,
     BudgetUpsertRequest,
     CategoriesResponse,
+    CategoryBudgetOut,
+    CategoryBudgetUpsertRequest,
     CustomCategoryCreate,
     CustomCategoryOut,
     ImportResult,
+    clean_tag,
+    normalize_tags,
 )
 from app.services.bill_parser import parse_bill_file
 from app.services.categorizer import EXPENSE_CATEGORIES, INCOME_CATEGORIES, HybridCategorizer
@@ -99,6 +117,28 @@ def _get_owned_bill(db: Session, bill_id: int, user_id: int) -> Transaction:
     if bill is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="账单不存在")
     return bill
+
+
+def _parse_bill_tags(raw: str | None) -> list[str]:
+    try:
+        parsed = json.loads(raw or "[]")
+    except (TypeError, ValueError):
+        return []
+    return normalize_tags(parsed if isinstance(parsed, list) else [])
+
+
+def _csv_safe_cell(value: object) -> str:
+    """防 CSV 公式注入：危险起始字符前加单引号。"""
+    text = "" if value is None else str(value)
+    if text[:1] in {"=", "+", "-", "@", "\t", "\r"}:
+        return "'" + text
+    return text
+
+
+def _format_amount_yuan(cents: int) -> str:
+    value = abs(int(cents))
+    sign = "-" if int(cents) < 0 else ""
+    return f"{sign}{value // 100}.{value % 100:02d}"
 
 
 def _get_owned_custom_category(
@@ -200,12 +240,16 @@ def list_bills(
     month: str | None = Query(default=None, pattern=MONTH_PATTERN),
     category: str | None = None,
     direction: Literal["expense", "income"] | None = None,
+    tag: str | None = None,
+    keyword: str | None = None,
+    min_amount_cents: int | None = Query(default=None, ge=0),
+    max_amount_cents: int | None = Query(default=None, ge=0),
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> BillListResponse:
-    """按月份 / 分类 / 方向筛选当前用户账单。"""
+    """按月份 / 分类 / 方向 / 标签 / 关键词 / 金额区间筛选当前用户账单。"""
     filters = [Transaction.user_id == current_user.id]
     if month:
         start, end = _month_bounds(month)
@@ -216,19 +260,48 @@ def list_bills(
     if direction:
         filters.append(Transaction.direction == direction)
 
-    total = int(
-        db.scalar(select(func.count()).select_from(Transaction).where(*filters)) or 0
-    )
-    bills = db.scalars(
+    bills = list(
+        db.scalars(
         select(Transaction)
         .where(*filters)
         .order_by(Transaction.occurred_at.desc(), Transaction.id.desc())
-        .offset(offset)
-        .limit(limit)
-    ).all()
+        ).all()
+    )
+
+    cleaned_tag = clean_tag(tag) if tag is not None else ""
+    if cleaned_tag:
+        bills = [
+            bill for bill in bills
+            if cleaned_tag in _parse_bill_tags(bill.tags_json)
+        ]
+    keyword_text = (keyword or "").strip().lower()
+    if keyword_text:
+        def _matches_keyword(bill: Transaction) -> bool:
+            haystack = " ".join(
+                [
+                    bill.merchant or "",
+                    bill.item_desc or "",
+                    bill.note or "",
+                    bill.category or "",
+                ]
+            ).lower()
+            return keyword_text in haystack
+
+        bills = [bill for bill in bills if _matches_keyword(bill)]
+    if min_amount_cents is not None:
+        bills = [
+            bill for bill in bills if int(bill.amount_cents) >= min_amount_cents
+        ]
+    if max_amount_cents is not None:
+        bills = [
+            bill for bill in bills if int(bill.amount_cents) <= max_amount_cents
+        ]
+
+    total = len(bills)
+    page = bills[offset : offset + limit]
     return BillListResponse(
         total=total,
-        items=[BillOut.model_validate(bill) for bill in bills],
+        items=[BillOut.model_validate(bill) for bill in page],
     )
 
 
@@ -253,6 +326,7 @@ def create_bill(
         item_desc=payload.item_desc,
         category=payload.category,
         note=payload.note,
+        tags_json=json.dumps(payload.tags, ensure_ascii=False),
         source="manual",
         dedup_hash=uuid.uuid4().hex,
         is_demo=False,
@@ -261,6 +335,152 @@ def create_bill(
     db.commit()
     db.refresh(bill)
     return BillOut.model_validate(bill)
+
+
+@router.get("/bills/tags", response_model=list[str])
+def list_bill_tags(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[str]:
+    """返回当前用户已使用标签，按使用频次降序、同频次字典序排列。"""
+    rows = db.scalars(
+        select(Transaction.tags_json).where(
+            Transaction.user_id == current_user.id
+        )
+    ).all()
+    counts: dict[str, int] = {}
+    for raw in rows:
+        for tag in _parse_bill_tags(raw):
+            counts[tag] = counts.get(tag, 0) + 1
+    return sorted(counts, key=lambda item: (-counts[item], item))
+
+
+@router.post("/bills/batch-update", response_model=BatchUpdateResponse)
+def batch_update_bills(
+    payload: BatchUpdateRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> BatchUpdateResponse:
+    """批量修改当前用户账单的分类与标签。"""
+    if (
+        payload.category is None
+        and payload.add_tags is None
+        and payload.replace_tags is None
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="至少需要提供 category、add_tags 或 replace_tags 之一",
+        )
+    bills = list(
+        db.scalars(
+            select(Transaction).where(
+                Transaction.user_id == current_user.id,
+                Transaction.id.in_(payload.bill_ids),
+            )
+        ).all()
+    )
+    for bill in bills:
+        if payload.category is not None:
+            bill.category = payload.category
+        if payload.replace_tags is not None:
+            bill.tags_json = json.dumps(
+                payload.replace_tags, ensure_ascii=False
+            )
+        elif payload.add_tags is not None:
+            merged = normalize_tags(
+                _parse_bill_tags(bill.tags_json) + payload.add_tags
+            )
+            bill.tags_json = json.dumps(merged, ensure_ascii=False)
+    db.commit()
+    return BatchUpdateResponse(updated_count=len(bills))
+
+
+@router.post("/bills/batch-delete", response_model=BatchDeleteResponse)
+def batch_delete_bills(
+    payload: BatchDeleteRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> BatchDeleteResponse:
+    """批量删除当前用户账单。"""
+    bills = list(
+        db.scalars(
+            select(Transaction).where(
+                Transaction.user_id == current_user.id,
+                Transaction.id.in_(payload.bill_ids),
+            )
+        ).all()
+    )
+    for bill in bills:
+        db.delete(bill)
+    db.commit()
+    return BatchDeleteResponse(deleted_count=len(bills))
+
+
+@router.get("/bills/export")
+def export_bills(
+    month: str | None = Query(default=None, pattern=MONTH_PATTERN),
+    include_demo: bool = Query(default=False),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Response:
+    """导出当前用户账单为 UTF-8 BOM CSV，并防公式注入。"""
+    filters = [Transaction.user_id == current_user.id]
+    if not include_demo:
+        filters.append(Transaction.is_demo.is_(False))
+    if month:
+        start, end = _month_bounds(month)
+        filters.append(Transaction.occurred_at >= start)
+        filters.append(Transaction.occurred_at < end)
+
+    bills = list(
+        db.scalars(
+            select(Transaction)
+            .where(*filters)
+            .order_by(Transaction.occurred_at.asc(), Transaction.id.asc())
+        ).all()
+    )
+
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+    writer.writerow(
+        [
+            "日期",
+            "收支方向",
+            "金额(元)",
+            "分类",
+            "商户",
+            "商品说明",
+            "标签",
+            "备注",
+            "来源",
+        ]
+    )
+    for bill in bills:
+        occurred = _ensure_utc(bill.occurred_at)
+        tags_text = ";".join(_parse_bill_tags(bill.tags_json))
+        writer.writerow(
+            [
+                _csv_safe_cell(occurred.strftime("%Y-%m-%d %H:%M:%S")),
+                _csv_safe_cell("支出" if bill.direction == "expense" else "收入"),
+                _format_amount_yuan(bill.amount_cents),
+                _csv_safe_cell(bill.category),
+                _csv_safe_cell(bill.merchant),
+                _csv_safe_cell(bill.item_desc),
+                _csv_safe_cell(tags_text),
+                _csv_safe_cell(bill.note),
+                _csv_safe_cell(bill.source),
+            ]
+        )
+
+    month_suffix = f"-{month}" if month else ""
+    filename = f"campus-ledger-bills{month_suffix}.csv"
+    return Response(
+        content=("\ufeff" + buffer.getvalue()).encode("utf-8"),
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"'
+        },
+    )
 
 
 @router.patch("/bills/{bill_id}", response_model=BillPatchResponse)
@@ -289,6 +509,8 @@ def patch_bill(
         if field == "occurred_at":
             value = _ensure_utc(value)
         setattr(bill, field, value)
+    if "tags" in updates and updates.get("tags") is not None:
+        bill.tags_json = json.dumps(updates["tags"], ensure_ascii=False)
     db.flush()
 
     merchant_value = (bill.merchant or "").strip()
@@ -501,3 +723,85 @@ def upsert_budget(
         limit_cents=budget.limit_cents,
         is_default=False,
     )
+
+
+@router.get("/budgets/categories", response_model=list[CategoryBudgetOut])
+def list_category_budgets(
+    month: str | None = Query(default=None, pattern=MONTH_PATTERN),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[CategoryBudgetOut]:
+    """查询指定月份（默认当前 UTC 月）的全部分类子预算。"""
+    year_month = month or datetime.now(timezone.utc).strftime("%Y-%m")
+    budgets = db.scalars(
+        select(CategoryBudget)
+        .where(
+            CategoryBudget.user_id == current_user.id,
+            CategoryBudget.year_month == year_month,
+        )
+        .order_by(CategoryBudget.category.asc(), CategoryBudget.id.asc())
+    ).all()
+    return [CategoryBudgetOut.model_validate(budget) for budget in budgets]
+
+
+@router.put("/budgets/categories", response_model=CategoryBudgetOut)
+def upsert_category_budget(
+    payload: CategoryBudgetUpsertRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> CategoryBudgetOut:
+    """按 (user_id, year_month, category) 幂等新增或更新分类子预算。"""
+    budget = db.scalar(
+        select(CategoryBudget).where(
+            CategoryBudget.user_id == current_user.id,
+            CategoryBudget.year_month == payload.year_month,
+            CategoryBudget.category == payload.category,
+        )
+    )
+    if budget is None:
+        budget = CategoryBudget(
+            user_id=current_user.id,
+            year_month=payload.year_month,
+            category=payload.category,
+            limit_cents=payload.limit_cents,
+        )
+        db.add(budget)
+    else:
+        budget.limit_cents = payload.limit_cents
+        budget.updated_at = datetime.now(timezone.utc)
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="分类预算保存冲突，请重试",
+        ) from exc
+    db.refresh(budget)
+    return CategoryBudgetOut.model_validate(budget)
+
+
+@router.delete(
+    "/budgets/categories/{budget_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def delete_category_budget(
+    budget_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Response:
+    """按当前用户删除一条分类子预算。"""
+    budget = db.scalar(
+        select(CategoryBudget).where(
+            CategoryBudget.id == budget_id,
+            CategoryBudget.user_id == current_user.id,
+        )
+    )
+    if budget is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="分类预算不存在",
+        )
+    db.delete(budget)
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

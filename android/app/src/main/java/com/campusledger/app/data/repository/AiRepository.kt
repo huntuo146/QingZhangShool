@@ -7,10 +7,13 @@ import com.campusledger.app.data.remote.dto.AIReportOut
 import com.campusledger.app.data.remote.dto.AiAnalyzeRequest
 import com.campusledger.app.data.remote.dto.AiModelsRequest
 import com.campusledger.app.data.remote.dto.AiModelsResponse
+import com.campusledger.app.data.remote.dto.AiPeriodAnalyzeRequest
 import com.campusledger.app.data.remote.dto.AiReportRenameRequest
 import com.campusledger.app.data.remote.dto.AiTestRequest
 import com.campusledger.app.data.remote.dto.AiTestResponse
 import com.campusledger.app.data.remote.dto.FileDesensitizePreviewOut
+import com.campusledger.app.data.remote.dto.QuickParseRequest
+import com.campusledger.app.data.remote.dto.QuickParseResponse
 import kotlinx.coroutines.CancellationException
 import okhttp3.MediaType
 import okhttp3.MediaType.Companion.toMediaType
@@ -52,6 +55,14 @@ class AiRepository(
 
     suspend fun analyzeMonthly(request: AiAnalyzeRequest): Result<AIReportOut> =
         safeCall { api.analyzeMonthly(request) }
+
+    /** 年度 / 学期 AI 周期复盘（无 Key 或失败时后端自动回退离线规则简报） */
+    suspend fun analyzePeriod(request: AiPeriodAnalyzeRequest): Result<AIReportOut> =
+        safeCall { api.analyzePeriod(request) }
+
+    /** 一句话 AI 速记解析（AI 优先，失败回退本地中文规则解析） */
+    suspend fun quickParse(request: QuickParseRequest): Result<QuickParseResponse> =
+        safeCall { api.quickParse(request) }
 
     // ---------------- 文件脱敏 / 文件分析 ----------------
 

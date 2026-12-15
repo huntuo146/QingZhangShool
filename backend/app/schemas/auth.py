@@ -45,3 +45,16 @@ class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
     user: UserOut
+
+
+class ChangePasswordRequest(BaseModel):
+    """修改密码请求：旧密码 + 6-128 位新密码。"""
+
+    old_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=6, max_length=128)
+
+
+class DeleteAccountRequest(BaseModel):
+    """注销账号请求：需要再次校验当前密码。"""
+
+    password: str = Field(min_length=1, max_length=128)

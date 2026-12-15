@@ -3,6 +3,7 @@ package com.campusledger.app.ui.ai
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -71,6 +72,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.campusledger.app.core.AmountFormatter
 import com.campusledger.app.core.BillFileValidator
@@ -100,6 +102,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
+import java.io.File
 
 private enum class AnalyzeSourceMode { MONTHLY, FILE }
 
@@ -405,6 +408,24 @@ fun AiAdvisorScreen(
                             cm?.setPrimaryClip(ClipData.newPlainText("campus_ledger_ai", report.reportMarkdown))
                             onShowSnackbar("报告全文已复制")
                         },
+                        onShare = {
+                            scope.launch {
+                                val sharedFile = withContext(Dispatchers.IO) {
+                                    runCatching {
+                                        val exportsDir = File(context.cacheDir, "exports")
+                                        if (!exportsDir.exists()) exportsDir.mkdirs()
+                                        val file = File(exportsDir, "ai_report_${report.id}.md")
+                                        file.writeText(report.reportMarkdown, Charsets.UTF_8)
+                                        file
+                                    }.getOrNull()
+                                }
+                                when {
+                                    sharedFile == null -> onShowSnackbar("生成报告分享文件失败")
+                                    !shareReportFile(context, sharedFile, report.displayTitle) ->
+                                        onShowSnackbar("未能调起系统分享")
+                                }
+                            }
+                        },
                         onRegenerate = {
                             viewModel.analyzeMonthly(forceOfflineFallback = !uiState.hasApiKey)
                         },
@@ -665,6 +686,7 @@ private fun EditorialReportSection(
     report: AIReportOut,
     privacyMode: Boolean,
     onCopyFull: () -> Unit,
+    onShare: () -> Unit,
     onRegenerate: () -> Unit,
     onRename: () -> Unit,
     onDelete: () -> Unit
@@ -842,6 +864,11 @@ private fun EditorialReportSection(
                 modifier = Modifier.weight(1f)
             )
             LedgerOutlineButton(
+                text = "分享",
+                onClick = onShare,
+                modifier = Modifier.weight(1f)
+            )
+            LedgerOutlineButton(
                 text = "重新生成",
                 onClick = onRegenerate,
                 modifier = Modifier.weight(1f)
@@ -924,3 +951,16 @@ private fun readBytesBounded(context: Context, uri: Uri, maxBytes: Long): ByteAr
         out.toByteArray()
     }
 }
+
+/** 将 AI 报告 Markdown 文件通过 FileProvider 交给系统分享面板；调起失败返回 false */
+private fun shareReportFile(context: Context, file: File, title: String): Boolean = runCatching {
+    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+        type = "text/markdown"
+        putExtra(Intent.EXTRA_STREAM, uri)
+        putExtra(Intent.EXTRA_SUBJECT, title)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    context.startActivity(Intent.createChooser(shareIntent, "分享 AI 报告"))
+    true
+}.getOrDefault(false)

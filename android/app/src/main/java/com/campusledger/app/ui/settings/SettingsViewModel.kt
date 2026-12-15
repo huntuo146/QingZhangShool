@@ -69,6 +69,14 @@ data class SettingsUiState(
     val defaultExpenseCategory: String = "餐饮",
     val themeMode: String = "system",
     val hideAmounts: Boolean = false,
+    // 提醒与通知
+    val budgetNotifyEnabled: Boolean = true,
+    val dailyReminderEnabled: Boolean = false,
+    val dailyReminderHour: Int = SecurePrefs.DEFAULT_DAILY_REMINDER_HOUR,
+    val dailyReminderMinute: Int = SecurePrefs.DEFAULT_DAILY_REMINDER_MINUTE,
+    // 数据导出与账号安全
+    val isExportingCsv: Boolean = false,
+    val isAccountWorking: Boolean = false,
     val cacheSizeText: String = "计算中…",
     val isClearingCache: Boolean = false,
     // 演示数据
@@ -118,7 +126,11 @@ class SettingsViewModel(
             defaultOcrMode = prefs.defaultOcrMode,
             defaultExpenseCategory = prefs.defaultExpenseCategory,
             themeMode = prefs.themeMode,
-            hideAmounts = prefs.hideAmounts
+            hideAmounts = prefs.hideAmounts,
+            budgetNotifyEnabled = prefs.budgetNotifyEnabled,
+            dailyReminderEnabled = prefs.dailyReminderEnabled,
+            dailyReminderHour = prefs.dailyReminderHour,
+            dailyReminderMinute = prefs.dailyReminderMinute
         )
     )
 
@@ -140,7 +152,11 @@ class SettingsViewModel(
                         defaultOcrMode = prefs.defaultOcrMode,
                         defaultExpenseCategory = prefs.defaultExpenseCategory,
                         themeMode = prefs.themeMode,
-                        hideAmounts = prefs.hideAmounts
+                        hideAmounts = prefs.hideAmounts,
+                        budgetNotifyEnabled = prefs.budgetNotifyEnabled,
+                        dailyReminderEnabled = prefs.dailyReminderEnabled,
+                        dailyReminderHour = prefs.dailyReminderHour,
+                        dailyReminderMinute = prefs.dailyReminderMinute
                     )
                 }
             }
@@ -783,6 +799,160 @@ class SettingsViewModel(
         val next = !_uiState.value.hideAmounts
         prefs.hideAmounts = next
         _uiState.update { it.copy(hideAmounts = next) }
+    }
+
+    // ---------------- 提醒与通知 ----------------
+
+    fun setBudgetNotifyEnabled(enabled: Boolean) {
+        prefs.budgetNotifyEnabled = enabled
+        _uiState.update { it.copy(budgetNotifyEnabled = enabled) }
+    }
+
+    fun setDailyReminderEnabled(enabled: Boolean) {
+        prefs.dailyReminderEnabled = enabled
+        _uiState.update { it.copy(dailyReminderEnabled = enabled) }
+    }
+
+    fun selectDailyReminderTime(hour: Int, minute: Int) {
+        prefs.dailyReminderHour = hour
+        prefs.dailyReminderMinute = minute
+        _uiState.update {
+            it.copy(
+                dailyReminderHour = prefs.dailyReminderHour,
+                dailyReminderMinute = prefs.dailyReminderMinute
+            )
+        }
+    }
+
+    // ---------------- 数据导出（CSV） ----------------
+
+    /** 导出账单 CSV 并写入 [exportsDir]，成功后回调生成的文件用于系统分享 */
+    fun exportBillsCsv(
+        month: String?,
+        scopeLabel: String,
+        exportsDir: File,
+        onExported: (File) -> Unit
+    ) {
+        if (_uiState.value.isExportingCsv) return
+        _uiState.update { it.copy(isExportingCsv = true) }
+
+        viewModelScope.launch {
+            billRepository.exportBillsCsv(month = month, includeDemo = false)
+                .onSuccess { bytes ->
+                    val writeResult = withContext(Dispatchers.IO) {
+                        runCatching {
+                            if (!exportsDir.exists()) exportsDir.mkdirs()
+                            val file = File(
+                                exportsDir,
+                                "campus_ledger_${scopeLabel}_${System.currentTimeMillis()}.csv"
+                            )
+                            file.writeBytes(bytes)
+                            file
+                        }
+                    }
+                    writeResult
+                        .onSuccess { file ->
+                            _uiState.update {
+                                it.copy(
+                                    isExportingCsv = false,
+                                    snackbarMessage = "账单 CSV 已导出（${file.name}）"
+                                )
+                            }
+                            onExported(file)
+                        }
+                        .onFailure { error ->
+                            _uiState.update {
+                                it.copy(
+                                    isExportingCsv = false,
+                                    snackbarMessage = error.message ?: "写入导出文件失败"
+                                )
+                            }
+                        }
+                }
+                .onFailure { error ->
+                    _uiState.update {
+                        it.copy(
+                            isExportingCsv = false,
+                            snackbarMessage = error.message ?: "导出账单 CSV 失败"
+                        )
+                    }
+                }
+        }
+    }
+
+    // ---------------- 账号安全 ----------------
+
+    /** 修改密码：前端校验新密码长度与两次一致，成功后保持登录态（后端签发新 token） */
+    fun changePassword(
+        oldPassword: String,
+        newPassword: String,
+        confirmPassword: String,
+        onSuccess: () -> Unit
+    ) {
+        if (_uiState.value.isAccountWorking) return
+        val error = when {
+            oldPassword.isEmpty() -> "请输入旧密码"
+            newPassword.length < 6 -> "新密码长度至少为 6 位"
+            newPassword.length > 128 -> "新密码长度不能超过 128 位"
+            newPassword != confirmPassword -> "两次输入的新密码不一致"
+            newPassword == oldPassword -> "新密码不能与旧密码相同"
+            else -> null
+        }
+        if (error != null) {
+            _uiState.update { it.copy(snackbarMessage = error) }
+            return
+        }
+
+        _uiState.update { it.copy(isAccountWorking = true) }
+        viewModelScope.launch {
+            authRepository.changePassword(oldPassword, newPassword)
+                .onSuccess {
+                    _uiState.update {
+                        it.copy(isAccountWorking = false, snackbarMessage = "密码已修改")
+                    }
+                    onSuccess()
+                }
+                .onFailure { failure ->
+                    _uiState.update {
+                        it.copy(
+                            isAccountWorking = false,
+                            snackbarMessage = failure.message ?: "修改密码失败"
+                        )
+                    }
+                }
+        }
+    }
+
+    /** 注销账号：要求输入当前登录密码，成功后会话被清空并回调返回登录页 */
+    fun deleteAccount(password: String, onDeleted: () -> Unit) {
+        if (_uiState.value.isAccountWorking) return
+        if (password.isEmpty()) {
+            _uiState.update { it.copy(snackbarMessage = "请输入当前登录密码") }
+            return
+        }
+
+        _uiState.update { it.copy(isAccountWorking = true) }
+        viewModelScope.launch {
+            authRepository.deleteAccount(password)
+                .onSuccess {
+                    _uiState.update {
+                        it.copy(
+                            isAccountWorking = false,
+                            username = "",
+                            snackbarMessage = "账号已注销"
+                        )
+                    }
+                    onDeleted()
+                }
+                .onFailure { failure ->
+                    _uiState.update {
+                        it.copy(
+                            isAccountWorking = false,
+                            snackbarMessage = failure.message ?: "注销账号失败"
+                        )
+                    }
+                }
+        }
     }
 
     fun refreshCacheSize(cacheDir: File) {

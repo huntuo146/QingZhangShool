@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime, timezone
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
@@ -56,6 +56,83 @@ class AiAnalyzeRequest(BaseModel):
     temperature: float = Field(default=0.7, ge=0.0, le=2.0)
 
 
+class AiPeriodAnalyzeRequest(BaseModel):
+    """年度 / 学期 AI 周期复盘请求。"""
+
+    period_type: Literal["year", "semester"] = "year"
+    year: int = Field(
+        default_factory=lambda: datetime.now(timezone.utc).year,
+        ge=1970,
+        le=2099,
+    )
+    semester: Literal["spring", "fall"] | None = None
+    persona: Literal["gentle", "rational", "roast", "custom"] = "rational"
+    custom_persona_prompt: str | None = Field(default=None, max_length=500)
+    desensitized: bool = True
+    use_offline_fallback: bool = False
+    base_url: str | None = Field(default=None, max_length=512)
+    api_key: str | None = Field(default=None, max_length=512)
+    model_name: str | None = Field(default=None, max_length=128)
+    enable_thinking: bool = True
+    reasoning_effort: Literal["low", "medium", "high", "max"] = "medium"
+    max_tokens: int = Field(default=8192, ge=512, le=65536)
+    temperature: float = Field(default=0.7, ge=0.0, le=2.0)
+
+
+class QuickParseRequest(BaseModel):
+    """一句话 AI 速记请求。"""
+
+    text: str = Field(min_length=1, max_length=500)
+    reference_date: str | None = Field(
+        default=None, pattern=r"^\d{4}-\d{2}-\d{2}$"
+    )
+    base_url: str | None = Field(default=None, max_length=512)
+    api_key: str | None = Field(default=None, max_length=512)
+    model_name: str | None = Field(default=None, max_length=128)
+
+    @field_validator("text", mode="before")
+    @classmethod
+    def _strip_text(cls, value: object) -> object:
+        if isinstance(value, str):
+            stripped = value.strip()
+            if not stripped:
+                raise ValueError("速记内容不能为空白")
+            return stripped
+        return value
+
+    @field_validator("reference_date")
+    @classmethod
+    def _validate_reference_date(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        try:
+            date.fromisoformat(value)
+        except ValueError as exc:
+            raise ValueError("参考日期格式必须为 YYYY-MM-DD") from exc
+        return value
+
+
+class QuickBillDraftOut(BaseModel):
+    """一句话速记解析出的账单草稿。"""
+
+    direction: Literal["expense", "income"]
+    amount_cents: int
+    category: str
+    merchant: str
+    item_desc: str
+    occurred_date: str
+    note: str = ""
+    tags: list[str] = Field(default_factory=list)
+
+
+class QuickParseResponse(BaseModel):
+    """一句话 AI 速记响应。"""
+
+    items: list[QuickBillDraftOut]
+    engine_used: Literal["ai", "local_rule"]
+    fallback_reason: str | None = None
+
+
 class RedactionStatsOut(BaseModel):
     """账单导出文件脱敏统计。"""
 
@@ -98,7 +175,7 @@ class AIReportOut(BaseModel):
     id: int
     year_month: str
     title: str = ""
-    source_type: Literal["monthly_db", "exported_file"]
+    source_type: Literal["monthly_db", "exported_file", "period_db"]
     model_name: str
     persona: str
     desensitized: bool

@@ -67,10 +67,14 @@ import com.campusledger.app.ui.components.LedgerEmptyState
 import com.campusledger.app.ui.components.LedgerHairlineDivider
 import com.campusledger.app.ui.components.LedgerLargeTopBar
 import com.campusledger.app.ui.components.MonthSwitcherBar
+import com.campusledger.app.ui.components.SegmentedControl
 import com.campusledger.app.ui.components.SkeletonBox
 import com.campusledger.app.ui.components.TopBarRefreshButton
 import com.campusledger.app.ui.components.TransactionAmountText
 import com.campusledger.app.ui.components.TrendBadge
+import com.campusledger.app.ui.planning.SavingsGoalsEntryCard
+import com.campusledger.app.ui.planning.SavingsGoalsSheet
+import com.campusledger.app.ui.planning.SavingsGoalsViewModel
 import com.campusledger.app.ui.theme.LedgerSpacing
 import com.campusledger.app.ui.theme.LedgerTheme
 import java.time.LocalDate
@@ -90,12 +94,14 @@ import kotlin.math.roundToInt
 @Composable
 fun DashboardScreen(
     viewModel: DashboardViewModel,
+    savingsGoalsViewModel: SavingsGoalsViewModel,
     onNavigateToBills: () -> Unit,
     onShowSnackbar: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = LedgerTheme.colors
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val goalsState by savingsGoalsViewModel.uiState.collectAsStateWithLifecycle()
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val scrollState = rememberScrollState()
     val fabExpanded by remember { derivedStateOf { scrollState.value < 48 } }
@@ -103,6 +109,24 @@ fun DashboardScreen(
 
     var showAddSheet by remember { mutableStateOf(false) }
     var showBudgetSheet by remember { mutableStateOf(false) }
+    var showCategoryBudgetSheet by remember { mutableStateOf(false) }
+    var showSavingsGoalsSheet by remember { mutableStateOf(false) }
+
+    val expenseCategories = remember(uiState.categories) {
+        val categories = uiState.categories
+        val merged = buildList {
+            addAll(categories?.expensePresets.orEmpty())
+            addAll(
+                categories?.customCategories.orEmpty()
+                    .filter { it.direction == "expense" }
+                    .map { it.name }
+            )
+        }
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+        merged.ifEmpty { listOf("餐饮", "外卖", "奶茶零食", "交通", "购物", "学习", "娱乐", "日用") }
+    }
 
     LaunchedEffect(uiState.snackbarMessage) {
         val message = uiState.snackbarMessage
@@ -161,134 +185,179 @@ fun DashboardScreen(
                         .padding(horizontal = LedgerSpacing.s20),
                     verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s12)
                 ) {
-                    MonthSwitcherBar(
-                        selectedMonth = uiState.selectedMonth,
-                        onPrevMonth = viewModel::prevMonth,
-                        onNextMonth = viewModel::nextMonth,
-                        onSelectMonth = viewModel::selectMonth
+                    // 三段式洞察周期切换：月度 / 学期 / 年度
+                    SegmentedControl(
+                        options = InsightMode.values().map { it to it.label },
+                        selected = uiState.insightMode,
+                        onSelect = viewModel::setInsightMode,
+                        modifier = Modifier.fillMaxWidth()
                     )
 
-                    uiState.errorMessage?.let { message ->
-                        LedgerBanner(
-                            title = message,
-                            tone = BannerTone.Danger,
-                            actionLabel = "重试",
-                            onAction = viewModel::refresh
-                        )
-                    }
-
-                    if (isInitialLoading) {
-                        DashboardSkeleton()
-                    } else if (analytics != null) {
-                        val isEmptyMonth =
-                            analytics.totalExpenseCents == 0 && analytics.totalIncomeCents == 0
-                        val isExceeded =
-                            analytics.budgetLimitCents > 0 && analytics.totalExpenseCents > analytics.budgetLimitCents
-
-                        // 1) 超支强提醒置顶
-                        if (isExceeded) {
-                            val overCents = (analytics.totalExpenseCents - analytics.budgetLimitCents).coerceAtLeast(0)
-                            val overText = if (uiState.hideAmounts) {
-                                "已超出 ${AmountFormatter.CURRENCY}${AmountFormatter.MASK}"
-                            } else {
-                                "已超出 ${AmountFormatter.formatAbsolute(overCents)}"
-                            }
-                            LedgerBanner(
-                                title = "本月预算已超出，请注意消费",
-                                subtitle = overText,
-                                tone = BannerTone.Danger,
-                                actionLabel = "调整",
-                                onAction = { showBudgetSheet = true }
-                            )
-                        }
-
-                        // 2) Hero 本月支出（直接落画布，无卡片）
-                        Spacer(modifier = Modifier.height(LedgerSpacing.s8))
-                        HeroSummarySection(
-                            analytics = analytics,
-                            isEmptyMonth = isEmptyMonth,
-                            hideAmounts = uiState.hideAmounts,
-                            onToggleHideAmounts = viewModel::toggleHideAmounts
-                        )
-                        Spacer(modifier = Modifier.height(LedgerSpacing.s16))
-
-                        if (isEmptyMonth) {
-                            // 空月引导卡
-                            LedgerCardContent {
-                                LedgerEmptyState(
-                                    icon = Icons.Rounded.ReceiptLong,
-                                    title = "这个月还没有记录",
-                                    subtitle = "导入微信或支付宝账单，或先载入模拟大学生数据看看洞察效果。",
-                                    primaryActionText = "导入账单文件",
-                                    onPrimaryAction = onNavigateToBills,
-                                    secondaryActionText = "载入模拟大学生数据",
-                                    onSecondaryAction = viewModel::loadDemoData,
-                                    primaryLoading = uiState.isLoadingDemo
-                                )
-                            }
-                        } else {
-                            // 3) 预算卡（节奏轨 Pace Rail）或快捷设预算引导卡
-                            BudgetPaceCard(
-                                analytics = analytics,
+                    when (uiState.insightMode) {
+                        InsightMode.MONTHLY -> {
+                            MonthSwitcherBar(
                                 selectedMonth = uiState.selectedMonth,
-                                warningPercent = uiState.budgetWarningPercent,
-                                onQuickSetBudget = { cents -> viewModel.saveBudget(cents) },
-                                onOpenBudgetSheet = { showBudgetSheet = true }
+                                onPrevMonth = viewModel::prevMonth,
+                                onNextMonth = viewModel::nextMonth,
+                                onSelectMonth = viewModel::selectMonth
                             )
 
-                            // 4) 月底预测卡
-                            ForecastSummaryCard(
-                                forecast = analytics.forecast,
-                                budgetLimitCents = analytics.budgetLimitCents
-                            )
-
-                            // 5) 每日支出趋势卡
-                            LedgerCardContent {
-                                DailyTrendChart(
-                                    points = analytics.dailyTrend,
-                                    selectedMonth = uiState.selectedMonth,
-                                    budgetLimitCents = analytics.budgetLimitCents
+                            uiState.errorMessage?.let { message ->
+                                LedgerBanner(
+                                    title = message,
+                                    tone = BannerTone.Danger,
+                                    actionLabel = "重试",
+                                    onAction = viewModel::refresh
                                 )
                             }
 
-                            // 6) 消费结构环图卡
-                            LedgerCardContent {
-                                Column(verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s20)) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            text = "消费结构",
-                                            style = LedgerTheme.typography.cardTitle,
-                                            color = colors.textPrimary,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        Text(
-                                            text = "共 ${analytics.categoryBreakdown.size} 类",
-                                            style = LedgerTheme.typography.caption,
-                                            color = colors.textTertiary
-                                        )
+                            if (isInitialLoading) {
+                                DashboardSkeleton()
+                            } else if (analytics != null) {
+                                val isEmptyMonth =
+                                    analytics.totalExpenseCents == 0 && analytics.totalIncomeCents == 0
+                                val isExceeded =
+                                    analytics.budgetLimitCents > 0 && analytics.totalExpenseCents > analytics.budgetLimitCents
+
+                                // 1) 超支强提醒置顶
+                                if (isExceeded) {
+                                    val overCents = (analytics.totalExpenseCents - analytics.budgetLimitCents).coerceAtLeast(0)
+                                    val overText = if (uiState.hideAmounts) {
+                                        "已超出 ${AmountFormatter.CURRENCY}${AmountFormatter.MASK}"
+                                    } else {
+                                        "已超出 ${AmountFormatter.formatAbsolute(overCents)}"
                                     }
-                                    CategoryDonutChart(
-                                        items = analytics.categoryBreakdown,
-                                        totalExpenseCents = analytics.totalExpenseCents
+                                    LedgerBanner(
+                                        title = "本月预算已超出，请注意消费",
+                                        subtitle = overText,
+                                        tone = BannerTone.Danger,
+                                        actionLabel = "调整",
+                                        onAction = { showBudgetSheet = true }
                                     )
                                 }
-                            }
 
-                            // 7) 拿铁因子卡
-                            LatteFactorSectionCard(
-                                latte = analytics.latteFactor,
-                                totalExpenseCents = analytics.totalExpenseCents,
-                                budgetLimitCents = analytics.budgetLimitCents,
-                                daysInMonth = uiState.selectedMonth.lengthOfMonth()
+                                // 2) Hero 本月支出（直接落画布，无卡片）
+                                Spacer(modifier = Modifier.height(LedgerSpacing.s8))
+                                HeroSummarySection(
+                                    analytics = analytics,
+                                    isEmptyMonth = isEmptyMonth,
+                                    hideAmounts = uiState.hideAmounts,
+                                    onToggleHideAmounts = viewModel::toggleHideAmounts
+                                )
+                                Spacer(modifier = Modifier.height(LedgerSpacing.s16))
+
+                                // 2.5) 攒钱心愿单快捷入口（概览下方）
+                                SavingsGoalsEntryCard(
+                                    goals = goalsState.goals,
+                                    onClick = { showSavingsGoalsSheet = true }
+                                )
+
+                                if (isEmptyMonth) {
+                                    // 空月引导卡
+                                    LedgerCardContent {
+                                        LedgerEmptyState(
+                                            icon = Icons.Rounded.ReceiptLong,
+                                            title = "这个月还没有记录",
+                                            subtitle = "导入微信或支付宝账单，或先载入模拟大学生数据看看洞察效果。",
+                                            primaryActionText = "导入账单文件",
+                                            onPrimaryAction = onNavigateToBills,
+                                            secondaryActionText = "载入模拟大学生数据",
+                                            onSecondaryAction = viewModel::loadDemoData,
+                                            primaryLoading = uiState.isLoadingDemo
+                                        )
+                                    }
+                                } else {
+                                    // 3) 预算卡（节奏轨 Pace Rail）或快捷设预算引导卡
+                                    BudgetPaceCard(
+                                        analytics = analytics,
+                                        selectedMonth = uiState.selectedMonth,
+                                        warningPercent = uiState.budgetWarningPercent,
+                                        onQuickSetBudget = { cents -> viewModel.saveBudget(cents) },
+                                        onOpenBudgetSheet = { showBudgetSheet = true }
+                                    )
+
+                                    // 4) 月底预测卡
+                                    ForecastSummaryCard(
+                                        forecast = analytics.forecast,
+                                        budgetLimitCents = analytics.budgetLimitCents
+                                    )
+
+                                    // 5) 每日支出趋势卡
+                                    LedgerCardContent {
+                                        DailyTrendChart(
+                                            points = analytics.dailyTrend,
+                                            selectedMonth = uiState.selectedMonth,
+                                            budgetLimitCents = analytics.budgetLimitCents
+                                        )
+                                    }
+
+                                    // 6) 消费结构环图卡
+                                    LedgerCardContent {
+                                        Column(verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s20)) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = "消费结构",
+                                                    style = LedgerTheme.typography.cardTitle,
+                                                    color = colors.textPrimary,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                Text(
+                                                    text = "共 ${analytics.categoryBreakdown.size} 类",
+                                                    style = LedgerTheme.typography.caption,
+                                                    color = colors.textTertiary
+                                                )
+                                            }
+                                            CategoryDonutChart(
+                                                items = analytics.categoryBreakdown,
+                                                totalExpenseCents = analytics.totalExpenseCents
+                                            )
+                                        }
+                                    }
+
+                                    // 6.5) 分类子预算卡（紧跟分类占比区块之后）
+                                    CategoryBudgetCard(
+                                        budgets = analytics.categoryBudgets,
+                                        onOpenManagement = { showCategoryBudgetSheet = true }
+                                    )
+
+                                    // 7) 拿铁因子卡
+                                    LatteFactorSectionCard(
+                                        latte = analytics.latteFactor,
+                                        totalExpenseCents = analytics.totalExpenseCents,
+                                        budgetLimitCents = analytics.budgetLimitCents,
+                                        daysInMonth = uiState.selectedMonth.lengthOfMonth()
+                                    )
+
+                                    // 8) 大额异常消费卡（条件出现，中性卡片）
+                                    if (analytics.anomalies.isNotEmpty()) {
+                                        LargeExpensesCard(anomalies = analytics.anomalies)
+                                    }
+                                }
+                            }
+                        }
+
+                        InsightMode.SEMESTER, InsightMode.YEAR -> {
+                            PeriodSummaryContent(
+                                mode = uiState.insightMode,
+                                year = uiState.periodYear,
+                                semester = uiState.periodSemester,
+                                analytics = uiState.periodAnalytics,
+                                isLoading = uiState.isLoadingPeriod,
+                                errorMessage = uiState.periodErrorMessage,
+                                report = uiState.periodReport,
+                                isGeneratingReport = uiState.isGeneratingPeriodReport,
+                                reportError = uiState.periodReportError,
+                                hasApiKey = uiState.periodAiHasApiKey,
+                                onPrevYear = viewModel::prevPeriodYear,
+                                onNextYear = viewModel::nextPeriodYear,
+                                onSelectSemester = viewModel::selectPeriodSemester,
+                                onRetry = viewModel::refreshPeriod,
+                                onGenerateReport = viewModel::generatePeriodReport,
+                                onShowSnackbar = onShowSnackbar
                             )
-
-                            // 8) 大额异常消费卡（条件出现，中性卡片）
-                            if (analytics.anomalies.isNotEmpty()) {
-                                LargeExpensesCard(anomalies = analytics.anomalies)
-                            }
                         }
                     }
 
@@ -325,7 +394,9 @@ fun DashboardScreen(
             },
             onDeleteCategory = { categoryId ->
                 viewModel.deleteCustomCategory(categoryId)
-            }
+            },
+            onQuickParse = { text, onResult -> viewModel.quickParse(text, onResult) },
+            onBatchCreate = { requests, onDone -> viewModel.createBillsBatch(requests, onDone) }
         )
     }
 
@@ -340,6 +411,31 @@ fun DashboardScreen(
                 viewModel.saveBudget(limitCents, warningPercent)
                 showBudgetSheet = false
             }
+        )
+    }
+
+    if (showCategoryBudgetSheet) {
+        CategoryBudgetSheet(
+            monthLabel = uiState.monthLabel,
+            budgets = uiState.categoryBudgetOuts,
+            expenseCategories = expenseCategories,
+            isLoading = uiState.isLoadingCategoryBudgets,
+            isSaving = uiState.isSavingCategoryBudget,
+            onDismiss = { showCategoryBudgetSheet = false },
+            onSave = { category, limitCents ->
+                viewModel.saveCategoryBudget(category, limitCents)
+            },
+            onDelete = { budgetId ->
+                viewModel.deleteCategoryBudget(budgetId)
+            }
+        )
+    }
+
+    if (showSavingsGoalsSheet) {
+        SavingsGoalsSheet(
+            viewModel = savingsGoalsViewModel,
+            onDismiss = { showSavingsGoalsSheet = false },
+            onShowSnackbar = onShowSnackbar
         )
     }
 }

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from datetime import datetime, timezone
 from typing import Literal
@@ -23,7 +24,14 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.security import get_current_user
 from app.db.database import get_db
-from app.db.models import SplitBill, SplitGroup, SplitItem, SplitSettlement, User
+from app.db.models import (
+    SplitBill,
+    SplitGroup,
+    SplitItem,
+    SplitSettlement,
+    Transaction,
+    User,
+)
 from app.schemas.splits import (
     GroupSettlementOut,
     OcrResponse,
@@ -141,6 +149,7 @@ def _bill_out(
             for item in items
         ],
         per_person_cents=per_person_cents,
+        synced_transaction_id=bill.synced_transaction_id,
         created_at=bill.created_at,
     )
 
@@ -380,9 +389,15 @@ def create_group_bill(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="垫付人必须是分账组成员",
         )
+    if payload.sync_to_personal_bill:
+        if not payload.self_member_name or payload.self_member_name not in members:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="同步入账时 self_member_name 必须是分账组成员",
+            )
 
     try:
-        total_cents, _ = calculate_bill_shares(
+        total_cents, per_person_cents = calculate_bill_shares(
             payload.items, payload.extra_fee_cents, members
         )
     except ValueError as exc:
@@ -391,11 +406,12 @@ def create_group_bill(
             detail=str(exc),
         ) from exc
 
+    bill_date = payload.bill_date or datetime.now(timezone.utc).date()
     bill = SplitBill(
         user_id=current_user.id,
         group_id=group.id,
         title=payload.title,
-        bill_date=payload.bill_date or datetime.now(timezone.utc).date(),
+        bill_date=bill_date,
         payer_name=payload.payer_name,
         extra_fee_cents=payload.extra_fee_cents,
         total_cents=total_cents,
@@ -416,6 +432,40 @@ def create_group_bill(
                 ),
             )
         )
+
+    if payload.sync_to_personal_bill:
+        my_share = int(per_person_cents.get(payload.self_member_name or "", 0))
+        if my_share > 0:
+            dedup_hash = hashlib.sha256(
+                f"split:{current_user.id}:{bill.id}".encode("utf-8")
+            ).hexdigest()
+            transaction = Transaction(
+                user_id=current_user.id,
+                occurred_at=datetime(
+                    bill_date.year,
+                    bill_date.month,
+                    bill_date.day,
+                    12,
+                    0,
+                    tzinfo=timezone.utc,
+                ),
+                direction="expense",
+                amount_cents=my_share,
+                category=(payload.personal_category or "").strip() or "外卖聚餐",
+                merchant=group.name,
+                item_desc=f"分账：{bill.title}",
+                note=(
+                    f"分账组「{group.name}」本人应付份额"
+                    f"（垫付人：{bill.payer_name}）"
+                ),
+                source="split_sync",
+                dedup_hash=dedup_hash,
+                tags_json='["分账"]',
+                is_demo=False,
+            )
+            db.add(transaction)
+            db.flush()
+            bill.synced_transaction_id = transaction.id
     db.commit()
     db.refresh(bill)
     items = list(

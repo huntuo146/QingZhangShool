@@ -81,6 +81,34 @@ def _migrate_ai_reports_title(engine: Engine) -> None:
         )
 
 
+def _migrate_transactions_tags_json(engine: Engine) -> None:
+    """幂等轻量列迁移：为历史 transactions 表补 tags_json 列，零丢数据。"""
+    with engine.begin() as connection:
+        if engine.dialect.name != "sqlite":
+            return
+        columns = _sqlite_existing_columns(connection, "transactions")
+        if not columns or "tags_json" in columns:
+            return
+        connection.exec_driver_sql(
+            "ALTER TABLE transactions ADD COLUMN tags_json TEXT "
+            "NOT NULL DEFAULT '[]'"
+        )
+
+
+def _migrate_split_bills_synced_transaction_id(engine: Engine) -> None:
+    """幂等轻量列迁移：为历史 split_bills 表补 synced_transaction_id 列。"""
+    with engine.begin() as connection:
+        if engine.dialect.name != "sqlite":
+            return
+        columns = _sqlite_existing_columns(connection, "split_bills")
+        if not columns or "synced_transaction_id" in columns:
+            return
+        connection.exec_driver_sql(
+            "ALTER TABLE split_bills ADD COLUMN synced_transaction_id "
+            "INTEGER DEFAULT NULL"
+        )
+
+
 def init_db(target_engine: Engine | None = None) -> None:
     """创建全部数据表（幂等），并对历史库做轻量列迁移。"""
     from app.db import models  # noqa: F401  导入以注册全部模型
@@ -88,6 +116,8 @@ def init_db(target_engine: Engine | None = None) -> None:
     engine = target_engine if target_engine is not None else get_engine()
     Base.metadata.create_all(bind=engine)
     _migrate_ai_reports_title(engine)
+    _migrate_transactions_tags_json(engine)
+    _migrate_split_bills_synced_transaction_id(engine)
 
 
 def get_db() -> Iterator[Session]:

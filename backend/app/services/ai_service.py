@@ -616,7 +616,7 @@ def build_ai_messages(
     )
     user = (
         "以下是精确统计与脱敏后的账单数据（JSON）：\n"
-        + json.dumps(context, ensure_ascii=False, indent=2)
+        + json.dumps(context, ensure_ascii=False, indent=2, default=str)
     )
     return [
         {"role": "system", "content": system},

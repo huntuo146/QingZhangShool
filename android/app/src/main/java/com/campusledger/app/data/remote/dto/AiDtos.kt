@@ -105,3 +105,49 @@ data class AIReportOut(
 data class AiReportRenameRequest(
     val title: String = ""
 )
+
+/** 年度 / 学期 AI 周期复盘请求，对应 `AiPeriodAnalyzeRequest` */
+data class AiPeriodAnalyzeRequest(
+    @SerializedName("period_type") val periodType: String = "year",
+    @SerializedName("year") val year: Int = 2026,
+    @SerializedName("semester") val semester: String? = null,
+    @SerializedName("persona") val persona: String = "rational",
+    @SerializedName("custom_persona_prompt") val customPersonaPrompt: String? = null,
+    @SerializedName("desensitized") val desensitized: Boolean = true,
+    @SerializedName("use_offline_fallback") val useOfflineFallback: Boolean = true,
+    @SerializedName("base_url") val baseUrl: String? = null,
+    @SerializedName("api_key") val apiKey: String? = null,
+    @SerializedName("model_name") val modelName: String? = null,
+    @SerializedName("enable_thinking") val enableThinking: Boolean = true,
+    @SerializedName("reasoning_effort") val reasoningEffort: String = "medium",
+    @SerializedName("max_tokens") val maxTokens: Int = 8192,
+    @SerializedName("temperature") val temperature: Float = 0.7f
+)
+
+/** 一句话 AI 速记请求，对应 `QuickParseRequest` */
+data class QuickParseRequest(
+    @SerializedName("text") val text: String = "",
+    @SerializedName("reference_date") val referenceDate: String? = null,
+    @SerializedName("base_url") val baseUrl: String? = null,
+    @SerializedName("api_key") val apiKey: String? = null,
+    @SerializedName("model_name") val modelName: String? = null
+)
+
+/** 一句话速记解析出的账单草稿，对应 `QuickBillDraftOut` */
+data class QuickParseItem(
+    @SerializedName("direction") val direction: String = "expense",
+    @SerializedName("amount_cents") val amountCents: Long = 0L,
+    @SerializedName("category") val category: String = "其他支出",
+    @SerializedName("merchant") val merchant: String = "",
+    @SerializedName("item_desc") val itemDesc: String = "",
+    @SerializedName("occurred_date") val occurredDate: String = "",
+    @SerializedName("note") val note: String = "",
+    @SerializedName("tags") val tags: List<String> = emptyList()
+)
+
+/** 一句话速记响应，对应 `QuickParseResponse` */
+data class QuickParseResponse(
+    @SerializedName("items") val items: List<QuickParseItem> = emptyList(),
+    @SerializedName("engine_used") val engineUsed: String = "local_rule",
+    @SerializedName("fallback_reason") val fallbackReason: String? = null
+)

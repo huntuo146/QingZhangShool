@@ -1,5 +1,9 @@
 package com.campusledger.app.ui.settings
 
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -13,6 +17,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -64,6 +69,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
 import kotlin.math.abs
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -74,6 +80,8 @@ import com.campusledger.app.core.AmountFormatter
 import com.campusledger.app.core.AppPermissionSpec
 import com.campusledger.app.core.AppPermissions
 import com.campusledger.app.core.AppPermissions.findActivity
+import com.campusledger.app.core.DailyReminderScheduler
+import com.campusledger.app.core.LedgerNotifier
 import com.campusledger.app.ui.ai.AiPresets
 import com.campusledger.app.ui.components.BannerTone
 import com.campusledger.app.ui.components.BudgetSettingSheet
@@ -96,9 +104,13 @@ import com.campusledger.app.ui.legal.LegalDocumentSheet
 import com.campusledger.app.ui.legal.LegalDocumentTab
 import com.campusledger.app.ui.legal.PermissionDeniedNoticeDialog
 import com.campusledger.app.ui.legal.PermissionStatusSheet
+import com.campusledger.app.ui.planning.RecurringBillsSheet
+import com.campusledger.app.ui.planning.RecurringBillsViewModel
 import com.campusledger.app.ui.theme.LedgerShapes
 import com.campusledger.app.ui.theme.LedgerSpacing
 import com.campusledger.app.ui.theme.LedgerTheme
+import com.campusledger.app.widget.CampusLedgerWidgetProvider
+import java.io.File
 import java.time.YearMonth
 
 /**
@@ -114,7 +126,8 @@ fun SettingsScreen(
     onOpenAiAdvisor: () -> Unit,
     onLoggedOut: () -> Unit,
     onShowSnackbar: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    recurringBillsViewModel: RecurringBillsViewModel? = null
 ) {
     val colors = LedgerTheme.colors
     val isPrivate = LedgerTheme.isPrivacyMode
@@ -133,8 +146,11 @@ fun SettingsScreen(
     var showClearCacheConfirm by remember { mutableStateOf(false) }
     var showClearDemoConfirm by remember { mutableStateOf(false) }
     var showLogoutConfirm by remember { mutableStateOf(false) }
+    var showChangePasswordDialog by remember { mutableStateOf(false) }
+    var showDeleteAccountDialog by remember { mutableStateOf(false) }
     var showPermissionSheet by remember { mutableStateOf(false) }
     var showLegalSheet by remember { mutableStateOf(false) }
+    var showRecurringSheet by remember { mutableStateOf(false) }
     var permissionStatuses by remember { mutableStateOf(AppPermissions.getStatuses(context)) }
     var deniedPermissionSpecs by remember { mutableStateOf<List<AppPermissionSpec>>(emptyList()) }
     var deniedPermanently by remember { mutableStateOf(false) }
@@ -155,6 +171,22 @@ fun SettingsScreen(
                 deniedPermissions = denied.map { it.manifestPermission },
                 hasRequestedBefore = true
             )
+        }
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            DailyReminderScheduler.sync(
+                context = context,
+                enabled = uiState.dailyReminderEnabled,
+                hour = uiState.dailyReminderHour,
+                minute = uiState.dailyReminderMinute
+            )
+            onShowSnackbar("通知权限已授予，提醒已生效")
+        } else {
+            onShowSnackbar("未授予通知权限，提醒可能在系统层面被静默，可在「权限与合规」中开启")
         }
     }
 
@@ -182,6 +214,13 @@ fun SettingsScreen(
     }
 
     val currentPreset = AiPresets.findById(uiState.presetId)
+    val currentMonth = remember { YearMonth.now() }
+    val currentMonthParam = remember(currentMonth) {
+        "${currentMonth.year}-${currentMonth.monthValue.toString().padStart(2, '0')}"
+    }
+    val currentMonthLabel = remember(currentMonth) {
+        "${currentMonth.year}年${currentMonth.monthValue}月"
+    }
 
     Scaffold(
         modifier = modifier
@@ -811,6 +850,105 @@ fun SettingsScreen(
 
             Spacer(modifier = Modifier.height(LedgerSpacing.s16))
 
+            // ==================== 2.5 提醒与通知 ====================
+            GroupSectionHeader(text = "提醒与通知")
+            LedgerCardList {
+                SettingsRow(
+                    title = "预算超支 / 预警通知",
+                    subtitle = "本月消费达到预警线或超支时发送本地通知，同月同级别不重复提醒",
+                    trailing = {
+                        LedgerSwitch(
+                            checked = uiState.budgetNotifyEnabled,
+                            onCheckedChange = { next ->
+                                viewModel.setBudgetNotifyEnabled(next)
+                                if (next && !LedgerNotifier.hasNotificationPermission(context)) {
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                        notificationPermissionLauncher.launch(
+                                            Manifest.permission.POST_NOTIFICATIONS
+                                        )
+                                    }
+                                }
+                            }
+                        )
+                    }
+                )
+
+                LedgerHairlineDivider(startIndent = 16.dp)
+
+                SettingsRow(
+                    title = "每日记账提醒",
+                    subtitle = if (uiState.dailyReminderEnabled) {
+                        "每天 ${formatReminderTime(uiState.dailyReminderHour, uiState.dailyReminderMinute)} 提醒你记一笔"
+                    } else {
+                        "每天固定时间提醒记下当天开销"
+                    },
+                    trailing = {
+                        LedgerSwitch(
+                            checked = uiState.dailyReminderEnabled,
+                            onCheckedChange = { next ->
+                                viewModel.setDailyReminderEnabled(next)
+                                DailyReminderScheduler.sync(
+                                    context = context,
+                                    enabled = next,
+                                    hour = uiState.dailyReminderHour,
+                                    minute = uiState.dailyReminderMinute
+                                )
+                                if (next && !LedgerNotifier.hasNotificationPermission(context)) {
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                        notificationPermissionLauncher.launch(
+                                            Manifest.permission.POST_NOTIFICATIONS
+                                        )
+                                    }
+                                }
+                            }
+                        )
+                    }
+                )
+
+                AnimatedVisibility(
+                    visible = uiState.dailyReminderEnabled,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "提醒时间",
+                            style = LedgerTheme.typography.groupHeader,
+                            color = colors.textSecondary
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf(20 to 0, 21 to 0, 21 to 30, 22 to 0).forEach { (hour, minute) ->
+                                FilterPill(
+                                    label = formatReminderTime(hour, minute),
+                                    selected = uiState.dailyReminderHour == hour &&
+                                        uiState.dailyReminderMinute == minute,
+                                    onClick = {
+                                        viewModel.selectDailyReminderTime(hour, minute)
+                                        DailyReminderScheduler.sync(
+                                            context = context,
+                                            enabled = uiState.dailyReminderEnabled,
+                                            hour = hour,
+                                            minute = minute
+                                        )
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            GroupSectionFooter(text = "提醒完全由本机本地通知实现，不联网、不推送营销消息；Android 13+ 需要授予通知权限。")
+
+            Spacer(modifier = Modifier.height(LedgerSpacing.s16))
+
             // ==================== 3. 外观与隐私 ====================
             GroupSectionHeader(text = "外观与隐私")
             LedgerCardList {
@@ -842,7 +980,10 @@ fun SettingsScreen(
                     trailing = {
                         LedgerSwitch(
                             checked = uiState.hideAmounts,
-                            onCheckedChange = { viewModel.toggleHideAmounts() }
+                            onCheckedChange = {
+                                viewModel.toggleHideAmounts()
+                                CampusLedgerWidgetProvider.updateAll(context)
+                            }
                         )
                     }
                 )
@@ -912,6 +1053,64 @@ fun SettingsScreen(
 
             Spacer(modifier = Modifier.height(LedgerSpacing.s16))
 
+            // ==================== 4.5 数据管理 ====================
+            GroupSectionHeader(text = "数据管理")
+            LedgerCardList {
+                SettingsRow(
+                    title = if (uiState.isExportingCsv) "正在导出…" else "导出本月账单 CSV",
+                    subtitle = "导出 $currentMonthLabel 的全部个人账单，可通过系统分享保存或发送",
+                    showChevron = true,
+                    onClick = {
+                        if (!uiState.isExportingCsv) {
+                            viewModel.exportBillsCsv(
+                                month = currentMonthParam,
+                                scopeLabel = "month",
+                                exportsDir = File(context.cacheDir, "exports")
+                            ) { file ->
+                                if (!shareExportedFile(context, file, "text/csv", "导出账单 CSV")) {
+                                    onShowSnackbar("已导出，但未能调起系统分享：${file.name}")
+                                }
+                            }
+                        }
+                    }
+                )
+                LedgerHairlineDivider(startIndent = 16.dp)
+                SettingsRow(
+                    title = "导出全部账单 CSV",
+                    subtitle = "导出所有月份的真实账单（不含演示数据）",
+                    showChevron = true,
+                    onClick = {
+                        if (!uiState.isExportingCsv) {
+                            viewModel.exportBillsCsv(
+                                month = null,
+                                scopeLabel = "all",
+                                exportsDir = File(context.cacheDir, "exports")
+                            ) { file ->
+                                if (!shareExportedFile(context, file, "text/csv", "导出账单 CSV")) {
+                                    onShowSnackbar("已导出，但未能调起系统分享：${file.name}")
+                                }
+                            }
+                        }
+                    }
+                )
+                LedgerHairlineDivider(startIndent = 16.dp)
+                SettingsRow(
+                    title = "周期账单与固定收支",
+                    subtitle = "房租、话费、生活费自动提醒与一键入账",
+                    showChevron = true,
+                    onClick = {
+                        if (recurringBillsViewModel != null) {
+                            showRecurringSheet = true
+                        } else {
+                            onShowSnackbar("周期账单服务暂不可用，请稍后重试")
+                        }
+                    }
+                )
+            }
+            GroupSectionFooter(text = "导出文件保存在应用缓存目录，并通过系统分享面板发送给其它应用；不包含演示数据。")
+
+            Spacer(modifier = Modifier.height(LedgerSpacing.s16))
+
             // ==================== 5. 演示数据 ====================
             GroupSectionHeader(text = "演示数据")
             LedgerCardList {
@@ -948,6 +1147,21 @@ fun SettingsScreen(
                 SettingsRow(
                     title = "版本",
                     trailingValue = BuildConfig.VERSION_NAME
+                )
+                LedgerHairlineDivider(startIndent = 16.dp)
+                SettingsRow(
+                    title = "修改密码",
+                    subtitle = "修改成功后保持当前登录态",
+                    showChevron = true,
+                    onClick = { showChangePasswordDialog = true }
+                )
+                LedgerHairlineDivider(startIndent = 16.dp)
+                SettingsRow(
+                    title = "注销账号",
+                    subtitle = "永久删除账号及全部账单、分账、预算、计划与 AI 报告",
+                    isDestructive = true,
+                    showChevron = true,
+                    onClick = { showDeleteAccountDialog = true }
                 )
                 LedgerHairlineDivider(startIndent = 16.dp)
                 SettingsRow(
@@ -1125,6 +1339,144 @@ fun SettingsScreen(
         )
     }
 
+    if (showChangePasswordDialog) {
+        var oldPassword by remember { mutableStateOf("") }
+        var newPassword by remember { mutableStateOf("") }
+        var confirmPassword by remember { mutableStateOf("") }
+        var localError by remember { mutableStateOf<String?>(null) }
+        AlertDialog(
+            onDismissRequest = {
+                if (!uiState.isAccountWorking) showChangePasswordDialog = false
+            },
+            containerColor = colors.sheet,
+            shape = LedgerShapes.dialog,
+            title = {
+                Text("修改密码", style = LedgerTheme.typography.barTitle, color = colors.textPrimary)
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    LedgerTextField(
+                        value = oldPassword,
+                        onValueChange = {
+                            oldPassword = it
+                            localError = null
+                        },
+                        label = "旧密码",
+                        placeholder = "请输入当前密码",
+                        isPassword = true,
+                        enabled = !uiState.isAccountWorking
+                    )
+                    LedgerTextField(
+                        value = newPassword,
+                        onValueChange = {
+                            newPassword = it
+                            localError = null
+                        },
+                        label = "新密码",
+                        placeholder = "至少 6 位",
+                        isPassword = true,
+                        errorText = localError,
+                        enabled = !uiState.isAccountWorking
+                    )
+                    LedgerTextField(
+                        value = confirmPassword,
+                        onValueChange = {
+                            confirmPassword = it
+                            localError = null
+                        },
+                        label = "确认新密码",
+                        placeholder = "再次输入新密码",
+                        isPassword = true,
+                        enabled = !uiState.isAccountWorking
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !uiState.isAccountWorking,
+                    onClick = {
+                        val error = when {
+                            oldPassword.isEmpty() -> "请输入旧密码"
+                            newPassword.length < 6 -> "新密码长度至少为 6 位"
+                            newPassword != confirmPassword -> "两次输入的新密码不一致"
+                            newPassword == oldPassword -> "新密码不能与旧密码相同"
+                            else -> null
+                        }
+                        if (error != null) {
+                            localError = error
+                        } else {
+                            viewModel.changePassword(oldPassword, newPassword, confirmPassword) {
+                                showChangePasswordDialog = false
+                            }
+                        }
+                    }
+                ) {
+                    Text("确认修改", style = LedgerTheme.typography.label, color = colors.brand)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !uiState.isAccountWorking,
+                    onClick = { showChangePasswordDialog = false }
+                ) {
+                    Text("取消", style = LedgerTheme.typography.body, color = colors.textSecondary)
+                }
+            }
+        )
+    }
+
+    if (showDeleteAccountDialog) {
+        var password by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = {
+                if (!uiState.isAccountWorking) showDeleteAccountDialog = false
+            },
+            containerColor = colors.sheet,
+            shape = LedgerShapes.dialog,
+            title = {
+                Text("注销账号", style = LedgerTheme.typography.barTitle, color = colors.danger)
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "注销后将永久删除该账号下的所有账单、分账、预算、周期计划、攒钱心愿单与 AI 报告，且不可恢复。",
+                        style = LedgerTheme.typography.bodySmall,
+                        color = colors.textSecondary
+                    )
+                    LedgerTextField(
+                        value = password,
+                        onValueChange = { password = it },
+                        label = "当前登录密码",
+                        placeholder = "请输入密码确认注销",
+                        isPassword = true,
+                        enabled = !uiState.isAccountWorking
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = password.isNotEmpty() && !uiState.isAccountWorking,
+                    onClick = {
+                        viewModel.deleteAccount(password) {
+                            showDeleteAccountDialog = false
+                            onLoggedOut()
+                        }
+                    }
+                ) {
+                    Text("永久注销", style = LedgerTheme.typography.label, color = colors.danger)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !uiState.isAccountWorking,
+                    onClick = { showDeleteAccountDialog = false }
+                ) {
+                    Text("取消", style = LedgerTheme.typography.body, color = colors.textSecondary)
+                }
+            }
+        )
+    }
+
     if (showPermissionSheet) {
         val missingNamesList = permissionStatuses.filter { !it.isGranted }.map { it.spec.manifestPermission }
         val sheetPermanentlyDenied = AppPermissions.isPermanentlyDenied(
@@ -1175,6 +1527,14 @@ fun SettingsScreen(
         LegalDocumentSheet(
             initialTab = LegalDocumentTab.PRIVACY_POLICY,
             onDismiss = { showLegalSheet = false }
+        )
+    }
+
+    if (showRecurringSheet && recurringBillsViewModel != null) {
+        RecurringBillsSheet(
+            viewModel = recurringBillsViewModel,
+            onDismiss = { showRecurringSheet = false },
+            onShowSnackbar = onShowSnackbar
         )
     }
 }
@@ -1350,3 +1710,23 @@ private fun ocrModeDisplay(mode: String): String = when (mode) {
     "takeout" -> "外卖截图"
     else -> "智能自动"
 }
+
+private fun formatReminderTime(hour: Int, minute: Int): String =
+    "${hour.toString().padStart(2, '0')}:${minute.toString().padStart(2, '0')}"
+
+/** 通过 FileProvider 把导出的缓存文件交给系统分享面板；调起失败返回 false */
+private fun shareExportedFile(
+    context: Context,
+    file: File,
+    mimeType: String,
+    chooserTitle: String
+): Boolean = runCatching {
+    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+        type = mimeType
+        putExtra(Intent.EXTRA_STREAM, uri)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    context.startActivity(Intent.createChooser(shareIntent, chooserTitle))
+    true
+}.getOrDefault(false)

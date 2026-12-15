@@ -1,6 +1,10 @@
 package com.campusledger.app.data.remote
 
 import com.campusledger.app.data.remote.dto.BillCreateRequest
+import com.campusledger.app.data.remote.dto.BillBatchDeleteRequest
+import com.campusledger.app.data.remote.dto.BillBatchDeleteResponse
+import com.campusledger.app.data.remote.dto.BillBatchUpdateRequest
+import com.campusledger.app.data.remote.dto.BillBatchUpdateResponse
 import com.campusledger.app.data.remote.dto.BillListResponse
 import com.campusledger.app.data.remote.dto.BillOut
 import com.campusledger.app.data.remote.dto.BillPatchRequest
@@ -8,15 +12,20 @@ import com.campusledger.app.data.remote.dto.BillPatchResponse
 import com.campusledger.app.data.remote.dto.BudgetOut
 import com.campusledger.app.data.remote.dto.BudgetUpsertRequest
 import com.campusledger.app.data.remote.dto.CategoriesResponse
+import com.campusledger.app.data.remote.dto.CategoryBudgetOut
+import com.campusledger.app.data.remote.dto.CategoryBudgetUpsertRequest
+import com.campusledger.app.data.remote.dto.ChangePasswordRequest
 import com.campusledger.app.data.remote.dto.CredentialsRequest
 import com.campusledger.app.data.remote.dto.CustomCategoryCreate
 import com.campusledger.app.data.remote.dto.CustomCategoryOut
+import com.campusledger.app.data.remote.dto.DeleteAccountRequest
 import com.campusledger.app.data.remote.dto.DemoClearResponse
 import com.campusledger.app.data.remote.dto.DemoLoadResponse
 import com.campusledger.app.data.remote.dto.AIReportOut
 import com.campusledger.app.data.remote.dto.AiAnalyzeRequest
 import com.campusledger.app.data.remote.dto.AiModelsRequest
 import com.campusledger.app.data.remote.dto.AiModelsResponse
+import com.campusledger.app.data.remote.dto.AiPeriodAnalyzeRequest
 import com.campusledger.app.data.remote.dto.AiReportRenameRequest
 import com.campusledger.app.data.remote.dto.AiTestRequest
 import com.campusledger.app.data.remote.dto.AiTestResponse
@@ -24,6 +33,18 @@ import com.campusledger.app.data.remote.dto.FileDesensitizePreviewOut
 import com.campusledger.app.data.remote.dto.ImportResult
 import com.campusledger.app.data.remote.dto.MonthlyAnalyticsOut
 import com.campusledger.app.data.remote.dto.OcrResponse
+import com.campusledger.app.data.remote.dto.PeriodAnalyticsOut
+import com.campusledger.app.data.remote.dto.QuickParseRequest
+import com.campusledger.app.data.remote.dto.QuickParseResponse
+import com.campusledger.app.data.remote.dto.RecurringApplyDueResponse
+import com.campusledger.app.data.remote.dto.RecurringRuleCreate
+import com.campusledger.app.data.remote.dto.RecurringRuleListResponse
+import com.campusledger.app.data.remote.dto.RecurringRuleOut
+import com.campusledger.app.data.remote.dto.RecurringRulePatch
+import com.campusledger.app.data.remote.dto.SavingsGoalContributeRequest
+import com.campusledger.app.data.remote.dto.SavingsGoalCreate
+import com.campusledger.app.data.remote.dto.SavingsGoalOut
+import com.campusledger.app.data.remote.dto.SavingsGoalPatch
 import com.campusledger.app.data.remote.dto.SettleAllResponse
 import com.campusledger.app.data.remote.dto.SplitBillCreate
 import com.campusledger.app.data.remote.dto.SplitBillOut
@@ -36,6 +57,7 @@ import com.campusledger.app.data.remote.dto.TokenResponse
 import com.campusledger.app.data.remote.dto.UserOut
 import okhttp3.MultipartBody
 import okhttp3.RequestBody
+import okhttp3.ResponseBody
 import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.DELETE
@@ -47,6 +69,7 @@ import retrofit2.http.PUT
 import retrofit2.http.Part
 import retrofit2.http.Path
 import retrofit2.http.Query
+import retrofit2.http.Streaming
 
 /** `GET /health` 的响应体 */
 data class HealthResponse(
@@ -80,6 +103,12 @@ interface ApiService {
     @GET("api/v1/auth/me")
     suspend fun me(): UserOut
 
+    @POST("api/v1/auth/change-password")
+    suspend fun changePassword(@Body body: ChangePasswordRequest): TokenResponse
+
+    @POST("api/v1/auth/delete-account")
+    suspend fun deleteAccount(@Body body: DeleteAccountRequest): Response<Unit>
+
     // ---------------- 演示数据 ----------------
 
     @POST("api/v1/demo/load")
@@ -100,8 +129,28 @@ interface ApiService {
         @Query("category") category: String? = null,
         @Query("direction") direction: String? = null,
         @Query("limit") limit: Int = 100,
-        @Query("offset") offset: Int = 0
+        @Query("offset") offset: Int = 0,
+        @Query("tag") tag: String? = null,
+        @Query("keyword") keyword: String? = null,
+        @Query("min_amount_cents") minAmountCents: Long? = null,
+        @Query("max_amount_cents") maxAmountCents: Long? = null
     ): BillListResponse
+
+    @GET("api/v1/bills/tags")
+    suspend fun listBillTags(): List<String>
+
+    @POST("api/v1/bills/batch-update")
+    suspend fun batchUpdateBills(@Body body: BillBatchUpdateRequest): BillBatchUpdateResponse
+
+    @POST("api/v1/bills/batch-delete")
+    suspend fun batchDeleteBills(@Body body: BillBatchDeleteRequest): BillBatchDeleteResponse
+
+    @Streaming
+    @GET("api/v1/bills/export")
+    suspend fun exportBills(
+        @Query("month") month: String? = null,
+        @Query("include_demo") includeDemo: Boolean = false
+    ): Response<ResponseBody>
 
     @POST("api/v1/bills")
     suspend fun createBill(@Body body: BillCreateRequest): BillOut
@@ -131,10 +180,26 @@ interface ApiService {
     @PUT("api/v1/budget")
     suspend fun upsertBudget(@Body body: BudgetUpsertRequest): BudgetOut
 
+    @GET("api/v1/budgets/categories")
+    suspend fun listCategoryBudgets(@Query("month") month: String? = null): List<CategoryBudgetOut>
+
+    @PUT("api/v1/budgets/categories")
+    suspend fun upsertCategoryBudget(@Body body: CategoryBudgetUpsertRequest): CategoryBudgetOut
+
+    @DELETE("api/v1/budgets/categories/{id}")
+    suspend fun deleteCategoryBudget(@Path("id") budgetId: Int): Response<Unit>
+
     // ---------------- 月度洞察 ----------------
 
     @GET("api/v1/analytics/monthly")
     suspend fun getMonthlyAnalytics(@Query("month") month: String? = null): MonthlyAnalyticsOut
+
+    @GET("api/v1/analytics/period")
+    suspend fun getPeriodAnalytics(
+        @Query("period_type") periodType: String,
+        @Query("year") year: Int,
+        @Query("semester") semester: String? = null
+    ): PeriodAnalyticsOut
 
     // ---------------- 分账 / OCR ----------------
 
@@ -197,6 +262,12 @@ interface ApiService {
     @POST("api/v1/ai/analyze")
     suspend fun analyzeMonthly(@Body body: AiAnalyzeRequest): AIReportOut
 
+    @POST("api/v1/ai/analyze-period")
+    suspend fun analyzePeriod(@Body body: AiPeriodAnalyzeRequest): AIReportOut
+
+    @POST("api/v1/ai/quick-parse")
+    suspend fun quickParse(@Body body: QuickParseRequest): QuickParseResponse
+
     @Multipart
     @POST("api/v1/ai/desensitize-file")
     suspend fun desensitizeBillFile(@Part file: MultipartBody.Part): FileDesensitizePreviewOut
@@ -233,4 +304,47 @@ interface ApiService {
 
     @DELETE("api/v1/ai/reports/{id}")
     suspend fun deleteAiReport(@Path("id") reportId: Int): Response<Unit>
+
+    // ---------------- 周期账单 ----------------
+
+    @GET("api/v1/recurring")
+    suspend fun listRecurringRules(): RecurringRuleListResponse
+
+    @POST("api/v1/recurring")
+    suspend fun createRecurringRule(@Body body: RecurringRuleCreate): RecurringRuleOut
+
+    @PATCH("api/v1/recurring/{id}")
+    suspend fun patchRecurringRule(
+        @Path("id") ruleId: Int,
+        @Body body: RecurringRulePatch
+    ): RecurringRuleOut
+
+    @DELETE("api/v1/recurring/{id}")
+    suspend fun deleteRecurringRule(@Path("id") ruleId: Int): Response<Unit>
+
+    @POST("api/v1/recurring/apply-due")
+    suspend fun applyDueRecurringRules(): RecurringApplyDueResponse
+
+    @POST("api/v1/recurring/{id}/trigger")
+    suspend fun triggerRecurringRule(@Path("id") ruleId: Int): BillOut
+
+    // ---------------- 攒钱心愿单 ----------------
+
+    @GET("api/v1/goals")
+    suspend fun listGoals(): List<SavingsGoalOut>
+
+    @POST("api/v1/goals")
+    suspend fun createGoal(@Body body: SavingsGoalCreate): SavingsGoalOut
+
+    @PATCH("api/v1/goals/{id}")
+    suspend fun patchGoal(@Path("id") goalId: Int, @Body body: SavingsGoalPatch): SavingsGoalOut
+
+    @DELETE("api/v1/goals/{id}")
+    suspend fun deleteGoal(@Path("id") goalId: Int): Response<Unit>
+
+    @POST("api/v1/goals/{id}/contribute")
+    suspend fun contributeGoal(
+        @Path("id") goalId: Int,
+        @Body body: SavingsGoalContributeRequest
+    ): SavingsGoalOut
 }

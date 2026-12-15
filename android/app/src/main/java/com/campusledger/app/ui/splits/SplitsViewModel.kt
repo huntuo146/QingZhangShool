@@ -36,6 +36,21 @@ const val OCR_MODE_AUTO = "auto"
 const val OCR_MODE_RECEIPT = "receipt"
 const val OCR_MODE_TAKEOUT = "takeout"
 
+/** 分账同步个人账本时的默认个人分类 */
+const val DEFAULT_SPLIT_PERSONAL_CATEGORY = "外卖聚餐"
+
+/** 分账同步个人账本时提供的常见校园支出分类快捷芯片 */
+val SPLIT_PERSONAL_CATEGORY_PRESETS: List<String> = listOf(
+    "外卖聚餐",
+    "食堂正餐",
+    "奶茶零食",
+    "学习资料",
+    "日用百货",
+    "交通出行",
+    "休闲娱乐",
+    "其他支出"
+)
+
 /**
  * OCR 微调草稿：驱动 `OcrReviewScreen` 的全部可编辑状态。
  *
@@ -60,6 +75,12 @@ data class OcrReviewDraft(
     val engineUsed: String? = null,
     /** AI 识图失败自动回退本地 OCR 时的脱敏原因 */
     val fallbackReason: String? = null
+    /** 是否同时把本人应付金额同步计入个人账单 */
+    val syncToPersonalBill: Boolean = false,
+    /** 同步个人账本时“我是哪位成员” */
+    val selfMemberName: String = "",
+    /** 同步个人账本时使用的个人支出分类 */
+    val personalCategory: String = DEFAULT_SPLIT_PERSONAL_CATEGORY
 ) {
     /** 附加费与优惠输入格式错误提示；非空时必须阻断提交 */
     val extraFeeError: String?
@@ -303,6 +324,7 @@ class SplitsViewModel(
                     mode = OCR_MODE_AUTO,
                     title = "宿舍分账",
                     payerName = members.firstOrNull().orEmpty(),
+                    selfMemberName = preferredSelfMember(members),
                     items = listOf(
                         EditableSplitItem(
                             localId = nextLocalId(),
@@ -419,6 +441,24 @@ class SplitsViewModel(
 
     fun updateReviewDiscountYuan(value: String) = updateDraft { it.copy(discountYuan = value) }
 
+    fun updateReviewSyncToPersonalBill(enabled: Boolean) = updateDraft { draft ->
+        val members = currentMembers()
+        val effectiveSelf = draft.selfMemberName.takeIf { it in members }
+            ?: preferredSelfMember(members)
+        draft.copy(
+            syncToPersonalBill = enabled,
+            selfMemberName = if (enabled) effectiveSelf else draft.selfMemberName
+        )
+    }
+
+    fun updateReviewSelfMember(member: String) = updateDraft { draft ->
+        draft.copy(selfMemberName = member.trim())
+    }
+
+    fun updateReviewPersonalCategory(category: String) = updateDraft { draft ->
+        draft.copy(personalCategory = category.trim())
+    }
+
     fun addReviewItem() = updateDraft { draft ->
         draft.copy(
             items = draft.items + EditableSplitItem(
@@ -503,7 +543,10 @@ class SplitsViewModel(
             groupMembers = members,
             items = draft.items,
             extraFeeCents = draft.computedExtraFeeCents,
-            billDate = LocalDate.now().toString()
+            billDate = LocalDate.now().toString(),
+            syncToPersonalBill = draft.syncToPersonalBill,
+            selfMemberName = draft.selfMemberName,
+            personalCategory = draft.personalCategory
         )
 
         when (validation) {
@@ -512,10 +555,30 @@ class SplitsViewModel(
             is SplitValidationResult.Valid -> {
                 _uiState.update { it.copy(isSubmitting = true) }
                 viewModelScope.launch {
-                    splitRepository.createSplitBill(groupId, validation.request)
-                        .onSuccess {
+                    splitRepository.createSplitBill(
+                        groupId = groupId,
+                        body = validation.request,
+                        syncToPersonalBill = validation.request.syncToPersonalBill,
+                        selfMemberName = validation.request.selfMemberName,
+                        personalCategory = validation.request.personalCategory
+                    )
+                        .onSuccess { savedBill ->
+                            val syncRequested = validation.request.syncToPersonalBill
+                            val selfMember = validation.request.selfMemberName?.trim().orEmpty()
+                            if (syncRequested && selfMember.isNotEmpty()) {
+                                prefs.lastSplitSelfMember = selfMember
+                            }
+                            val synced = savedBill.syncedTransactionId != null
+                            if (synced) {
+                                billRepository.notifyDataChanged()
+                            }
+                            val successMessage = when {
+                                synced -> "分账单已保存，已同步计入个人账单"
+                                syncRequested -> "分账单已保存（个人账单本次未同步）"
+                                else -> "分账单已保存"
+                            }
                             _uiState.update {
-                                it.copy(isSubmitting = false, snackbarMessage = "分账单已保存")
+                                it.copy(isSubmitting = false, snackbarMessage = successMessage)
                             }
                             closeReview()
                             loadDetail(groupId)
@@ -673,6 +736,7 @@ class SplitsViewModel(
             sourceImageUri = sourceUri,
             title = defaultTitle,
             payerName = members.firstOrNull().orEmpty(),
+            selfMemberName = preferredSelfMember(members),
             items = items,
             feeYuan = feeCents?.let { MoneyFormat.formatCents(it, withSymbol = false) }.orEmpty(),
             discountYuan = discountCents?.let { MoneyFormat.formatCents(it, withSymbol = false) }.orEmpty(),
@@ -704,6 +768,12 @@ class SplitsViewModel(
     }
 
     private fun currentMembers(): List<String> = _uiState.value.selectedGroup?.members.orEmpty()
+
+    /** 优先沿用上次选择的本人成员，不在当前分账组成员中时回退为第一位成员 */
+    private fun preferredSelfMember(members: List<String>): String {
+        val saved = prefs.lastSplitSelfMember.trim()
+        return if (saved.isNotEmpty() && saved in members) saved else members.firstOrNull().orEmpty()
+    }
 
     private fun nextLocalId(): Long {
         localIdCounter += 1

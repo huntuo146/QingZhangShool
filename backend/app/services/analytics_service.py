@@ -10,14 +10,19 @@ import pandas as pd
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.db.models import Budget, Transaction
+from app.db.models import Budget, CategoryBudget, Transaction
 from app.schemas.analytics import (
     AnomalyItemOut,
     CategoryShareOut,
+    CategoryBudgetProgressOut,
     DailySpendPoint,
     ForecastOut,
     LatteFactorOut,
     MonthlyAnalyticsOut,
+    MonthlySeriesPoint,
+    PeriodAnalyticsOut,
+    PeriodHighlightBillOut,
+    PeriodMerchantOut,
 )
 
 DEFAULT_BUDGET_LIMIT_CENTS = 150_000
@@ -116,6 +121,58 @@ def _resolve_budget_limit(db: Session, user_id: int, year_month: str) -> int:
         )
     )
     return int(limit_cents) if limit_cents is not None else DEFAULT_BUDGET_LIMIT_CENTS
+
+
+def _build_category_budgets(
+    db: Session,
+    user_id: int,
+    year_month: str,
+    expenses: pd.DataFrame,
+) -> list[CategoryBudgetProgressOut]:
+    budgets = list(
+        db.scalars(
+            select(CategoryBudget)
+            .where(
+                CategoryBudget.user_id == user_id,
+                CategoryBudget.year_month == year_month,
+            )
+            .order_by(CategoryBudget.category.asc(), CategoryBudget.id.asc())
+        ).all()
+    )
+    if not budgets:
+        return []
+    spent_by_category: dict[str, int] = {}
+    if not expenses.empty:
+        grouped = expenses.groupby("category", sort=False)["amount_cents"].sum()
+        spent_by_category = {
+            str(category): int(amount)
+            for category, amount in grouped.items()
+        }
+    results: list[CategoryBudgetProgressOut] = []
+    for budget in budgets:
+        spent_cents = spent_by_category.get(budget.category, 0)
+        raw_ratio = (
+            spent_cents / budget.limit_cents
+            if budget.limit_cents > 0
+            else 0.0
+        )
+        if raw_ratio < 0.8:
+            status_value = "ok"
+        elif raw_ratio <= 1.0:
+            status_value = "warning"
+        else:
+            status_value = "exceeded"
+        results.append(
+            CategoryBudgetProgressOut(
+                id=budget.id,
+                category=budget.category,
+                limit_cents=int(budget.limit_cents),
+                spent_cents=spent_cents,
+                used_ratio=round(raw_ratio, 4),
+                status=status_value,
+            )
+        )
+    return results
 
 
 def _build_category_breakdown(
@@ -382,6 +439,9 @@ def compute_monthly_analytics(
         expense_day_count=expense_day_count,
         daily_sums=daily_sums,
     )
+    category_budgets = _build_category_budgets(
+        db, user_id, year_month, expenses
+    )
 
     return MonthlyAnalyticsOut(
         year_month=year_month,
@@ -397,4 +457,152 @@ def compute_monthly_analytics(
         latte_factor=latte_factor,
         anomalies=anomalies,
         forecast=forecast,
+        category_budgets=category_budgets,
+    )
+
+
+def resolve_period_months(
+    period_type: str,
+    year: int,
+    semester: str | None = None,
+    today: date | None = None,
+) -> tuple[str, str, str, list[str]]:
+    """解析年度/学期期间标签与月份范围。"""
+    if period_type == "year":
+        months = [f"{year:04d}-{month:02d}" for month in range(1, 13)]
+        return f"{year}年度", months[0], months[-1], months
+
+    if semester is None:
+        reference = today or datetime.now(timezone.utc).date()
+        semester = "spring" if 2 <= reference.month <= 7 else "fall"
+    if semester == "spring":
+        months = [f"{year:04d}-{month:02d}" for month in range(2, 8)]
+        return f"{year}年春季学期", months[0], months[-1], months
+    months = [f"{year:04d}-{month:02d}" for month in range(8, 13)] + [
+        f"{year + 1:04d}-01"
+    ]
+    return f"{year}年秋季学期", months[0], months[-1], months
+
+
+def compute_period_analytics(
+    db: Session,
+    user_id: int,
+    period_type: str,
+    year: int,
+    semester: str | None = None,
+    today: date | None = None,
+) -> PeriodAnalyticsOut:
+    """计算年度或学期账单总结。"""
+    period_label, start_month, end_month, months = resolve_period_months(
+        period_type, year, semester, today
+    )
+    start, _ = _month_bounds(start_month)
+    _, end = _month_bounds(end_month)
+    frame = _fetch_month_frame(db, user_id, start, end)
+
+    expenses = frame.loc[frame["direction"] == "expense"]
+    incomes = frame.loc[frame["direction"] == "income"]
+    total_expense_cents = int(expenses["amount_cents"].sum())
+    total_income_cents = int(incomes["amount_cents"].sum())
+    transaction_count = int(len(frame))
+
+    month_expense: dict[str, int] = {}
+    month_income: dict[str, int] = {}
+    if not frame.empty:
+        work = frame.assign(
+            _ym=frame["occurred_at"].dt.strftime("%Y-%m")
+        )
+        for ym, group in work.groupby("_ym", sort=False):
+            month_expense[str(ym)] = int(
+                group.loc[group["direction"] == "expense", "amount_cents"].sum()
+            )
+            month_income[str(ym)] = int(
+                group.loc[group["direction"] == "income", "amount_cents"].sum()
+            )
+    monthly_series = [
+        MonthlySeriesPoint(
+            year_month=year_month,
+            expense_cents=month_expense.get(year_month, 0),
+            income_cents=month_income.get(year_month, 0),
+        )
+        for year_month in months
+    ]
+
+    category_breakdown = _build_category_breakdown(
+        expenses, total_expense_cents
+    )
+    latte_factor = _build_latte_factor(expenses, total_expense_cents)
+
+    top_merchants: list[PeriodMerchantOut] = []
+    if not expenses.empty:
+        merchant_grouped = (
+            expenses.groupby("merchant", sort=False)["amount_cents"]
+            .agg(["sum", "count"])
+            .reset_index()
+            .rename(columns={"sum": "amount_cents", "count": "tx_count"})
+        )
+        merchant_grouped = merchant_grouped.sort_values(
+            ["amount_cents", "merchant"],
+            ascending=[False, True],
+            kind="stable",
+        )
+        top_merchants = [
+            PeriodMerchantOut(
+                merchant=str(row.merchant),
+                amount_cents=int(row.amount_cents),
+                count=int(row.tx_count),
+            )
+            for row in merchant_grouped.head(10).itertuples(index=False)
+        ]
+
+    max_expense_bill: PeriodHighlightBillOut | None = None
+    if not expenses.empty:
+        ranked = expenses.sort_values(
+            ["amount_cents", "occurred_at", "id"],
+            ascending=[False, True, True],
+            kind="stable",
+        )
+        top_row = ranked.iloc[0]
+        max_expense_bill = PeriodHighlightBillOut(
+            bill_id=int(top_row["id"]),
+            occurred_at=top_row["occurred_at"].to_pydatetime(),
+            merchant=str(top_row["merchant"]),
+            item_desc=str(top_row["item_desc"]),
+            category=str(top_row["category"]),
+            amount_cents=int(top_row["amount_cents"]),
+        )
+
+    most_expensive_day: DailySpendPoint | None = None
+    if not expenses.empty:
+        daily = (
+            expenses.assign(_date=expenses["occurred_at"].dt.date)
+            .groupby("_date", sort=True)["amount_cents"]
+            .sum()
+        )
+        if not daily.empty:
+            best_day, best_amount = max(
+                ((day, int(amount)) for day, amount in daily.items()),
+                key=lambda item: (item[1], -item[0].toordinal()),
+            )
+            if best_amount > 0:
+                most_expensive_day = DailySpendPoint(
+                    date=best_day.isoformat(),
+                    amount_cents=best_amount,
+                )
+
+    return PeriodAnalyticsOut(
+        period_type=period_type,  # type: ignore[arg-type]
+        period_label=period_label,
+        start_month=start_month,
+        end_month=end_month,
+        total_expense_cents=total_expense_cents,
+        total_income_cents=total_income_cents,
+        net_balance_cents=total_income_cents - total_expense_cents,
+        transaction_count=transaction_count,
+        monthly_series=monthly_series,
+        category_breakdown=category_breakdown,
+        latte_factor=latte_factor,
+        top_merchants=top_merchants,
+        max_expense_bill=max_expense_bill,
+        most_expensive_day=most_expensive_day,
     )

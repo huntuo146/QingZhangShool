@@ -9,6 +9,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -76,6 +77,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -871,6 +875,40 @@ fun LedgerHairlineDivider(
         thickness = 0.5.dp,
         color = LedgerTheme.colors.hairline
     )
+}
+
+/** 通用圆角进度条（分类子预算 / 攒钱心愿单 / 分类占比复用），progress 自动裁剪到 0..1 */
+@Composable
+fun LedgerProgressBar(
+    progress: Float,
+    color: Color,
+    modifier: Modifier = Modifier,
+    height: Dp = 8.dp,
+    trackColor: Color = LedgerTheme.colors.track
+) {
+    val clamped = if (progress.isNaN()) 0f else progress.coerceIn(0f, 1f)
+    Canvas(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(height)
+    ) {
+        val radius = CornerRadius(size.height / 2f, size.height / 2f)
+        drawRoundRect(
+            color = trackColor,
+            topLeft = Offset.Zero,
+            size = size,
+            cornerRadius = radius
+        )
+        val fillWidth = size.width * clamped
+        if (fillWidth > 0f) {
+            drawRoundRect(
+                color = color,
+                topLeft = Offset.Zero,
+                size = Size(fillWidth.coerceAtLeast(0f), size.height),
+                cornerRadius = radius
+            )
+        }
+    }
 }
 
 @Composable

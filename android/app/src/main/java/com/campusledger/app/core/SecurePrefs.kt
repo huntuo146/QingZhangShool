@@ -145,6 +145,61 @@ interface AppPreferences {
         get() = false
         set(_) {}
 
+    /** 预算超支 / 预警本地通知开关，默认 true */
+    var budgetNotifyEnabled: Boolean
+        get() = SecurePrefs.DEFAULT_BUDGET_NOTIFY_ENABLED
+        set(_) {}
+
+    /** 每日定时记账提醒开关，默认 false */
+    var dailyReminderEnabled: Boolean
+        get() = false
+        set(_) {}
+
+    /** 每日记账提醒小时（0–23），默认 21 */
+    var dailyReminderHour: Int
+        get() = SecurePrefs.DEFAULT_DAILY_REMINDER_HOUR
+        set(_) {}
+
+    /** 每日记账提醒分钟（0–59），默认 30 */
+    var dailyReminderMinute: Int
+        get() = SecurePrefs.DEFAULT_DAILY_REMINDER_MINUTE
+        set(_) {}
+
+    /** 最近一次已弹出预算预警的去重键，格式如 `2026-12:warning` / `2026-12:exceeded` */
+    var lastBudgetAlertKey: String
+        get() = ""
+        set(_) {}
+
+    /** 分账同步个人账本时上次选择的“我是哪位成员” */
+    var lastSplitSelfMember: String
+        get() = ""
+        set(_) {}
+
+    /** Widget 快照缓存：月份标题（供 Wave 2 使用） */
+    var widgetMonthLabel: String
+        get() = ""
+        set(_) {}
+
+    /** Widget 快照缓存：本月支出（分） */
+    var widgetExpenseCents: Long
+        get() = 0L
+        set(_) {}
+
+    /** Widget 快照缓存：本月剩余（分） */
+    var widgetRemainingCents: Long
+        get() = 0L
+        set(_) {}
+
+    /** Widget 快照缓存：今日可用（分） */
+    var widgetDailyAvailableCents: Long
+        get() = 0L
+        set(_) {}
+
+    /** Widget 快照缓存：本月预算上限（分） */
+    var widgetBudgetLimitCents: Long
+        get() = 0L
+        set(_) {}
+
     /** 本地偏好变更版本号：供 Compose 页面实时响应主题与隐私等设置变更 */
     val preferencesVersion: StateFlow<Long>
         get() = DEFAULT_PREFERENCES_VERSION
@@ -395,6 +450,80 @@ class SecurePrefs(
             notifyPreferencesChanged()
         }
 
+    // ---------------- 本地通知、分账同步与 Widget 缓存 ----------------
+
+    override var budgetNotifyEnabled: Boolean
+        get() = readBoolean(KEY_BUDGET_NOTIFY_ENABLED, DEFAULT_BUDGET_NOTIFY_ENABLED)
+        set(value) {
+            writeBoolean(KEY_BUDGET_NOTIFY_ENABLED, value)
+            notifyPreferencesChanged()
+        }
+
+    override var dailyReminderEnabled: Boolean
+        get() = readBoolean(KEY_DAILY_REMINDER_ENABLED, false)
+        set(value) {
+            writeBoolean(KEY_DAILY_REMINDER_ENABLED, value)
+            notifyPreferencesChanged()
+        }
+
+    override var dailyReminderHour: Int
+        get() = readInt(KEY_DAILY_REMINDER_HOUR, DEFAULT_DAILY_REMINDER_HOUR).coerceIn(0, 23)
+        set(value) {
+            writeInt(KEY_DAILY_REMINDER_HOUR, value.coerceIn(0, 23))
+            notifyPreferencesChanged()
+        }
+
+    override var dailyReminderMinute: Int
+        get() = readInt(KEY_DAILY_REMINDER_MINUTE, DEFAULT_DAILY_REMINDER_MINUTE).coerceIn(0, 59)
+        set(value) {
+            writeInt(KEY_DAILY_REMINDER_MINUTE, value.coerceIn(0, 59))
+            notifyPreferencesChanged()
+        }
+
+    override var lastBudgetAlertKey: String
+        get() = readStringAllowEmpty(KEY_LAST_BUDGET_ALERT_KEY, "")
+        set(value) {
+            writeString(KEY_LAST_BUDGET_ALERT_KEY, value.trim())
+            notifyPreferencesChanged()
+        }
+
+    override var lastSplitSelfMember: String
+        get() = readStringAllowEmpty(KEY_LAST_SPLIT_SELF_MEMBER, "")
+        set(value) {
+            writeString(KEY_LAST_SPLIT_SELF_MEMBER, value.trim())
+            notifyPreferencesChanged()
+        }
+
+    override var widgetMonthLabel: String
+        get() = readStringAllowEmpty(KEY_WIDGET_MONTH_LABEL, "")
+        set(value) {
+            writeString(KEY_WIDGET_MONTH_LABEL, value)
+        }
+
+    override var widgetExpenseCents: Long
+        get() = readLong(KEY_WIDGET_EXPENSE_CENTS, 0L)
+        set(value) {
+            writeLong(KEY_WIDGET_EXPENSE_CENTS, value)
+        }
+
+    override var widgetRemainingCents: Long
+        get() = readLong(KEY_WIDGET_REMAINING_CENTS, 0L)
+        set(value) {
+            writeLong(KEY_WIDGET_REMAINING_CENTS, value)
+        }
+
+    override var widgetDailyAvailableCents: Long
+        get() = readLong(KEY_WIDGET_DAILY_AVAILABLE_CENTS, 0L)
+        set(value) {
+            writeLong(KEY_WIDGET_DAILY_AVAILABLE_CENTS, value)
+        }
+
+    override var widgetBudgetLimitCents: Long
+        get() = readLong(KEY_WIDGET_BUDGET_LIMIT_CENTS, 0L)
+        set(value) {
+            writeLong(KEY_WIDGET_BUDGET_LIMIT_CENTS, value)
+        }
+
     // ---------------- AI 配置 ----------------
 
     override var aiProviderPreset: String
@@ -474,6 +603,14 @@ class SecurePrefs(
         runCatching { prefs.edit().putFloat(key, value).apply() }
     }
 
+    private fun readLong(key: String, defaultValue: Long): Long = runCatching {
+        prefs.getLong(key, defaultValue)
+    }.getOrDefault(defaultValue)
+
+    private fun writeLong(key: String, value: Long) {
+        runCatching { prefs.edit().putLong(key, value).apply() }
+    }
+
     companion object {
         const val ENCRYPTED_PREFS_FILE = "campus_ledger_secure_prefs"
         const val FALLBACK_PREFS_FILE = "campus_ledger_prefs"
@@ -497,6 +634,9 @@ class SecurePrefs(
         /** OCR 引擎：默认优先 AI 视觉识图 */
         const val DEFAULT_OCR_ENGINE = "ai"
         const val DEFAULT_OCR_FALLBACK_TO_LOCAL = true
+        const val DEFAULT_BUDGET_NOTIFY_ENABLED = true
+        const val DEFAULT_DAILY_REMINDER_HOUR = 21
+        const val DEFAULT_DAILY_REMINDER_MINUTE = 30
         const val DEFAULT_OCR_VISION_SOURCE = "follow_analysis"
         const val DEFAULT_OCR_VISION_PRESET = "deepseek"
         const val DEFAULT_OCR_VISION_BASE_URL = "https://api.deepseek.com/v1"
@@ -540,5 +680,16 @@ class SecurePrefs(
         private const val KEY_OCR_VISION_BASE_URL = "ocr_vision_base_url"
         private const val KEY_OCR_VISION_API_KEY = "ocr_vision_api_key"
         private const val KEY_OCR_VISION_MODEL_NAME = "ocr_vision_model_name"
+        private const val KEY_BUDGET_NOTIFY_ENABLED = "app_budget_notify_enabled"
+        private const val KEY_DAILY_REMINDER_ENABLED = "app_daily_reminder_enabled"
+        private const val KEY_DAILY_REMINDER_HOUR = "app_daily_reminder_hour"
+        private const val KEY_DAILY_REMINDER_MINUTE = "app_daily_reminder_minute"
+        private const val KEY_LAST_BUDGET_ALERT_KEY = "app_last_budget_alert_key"
+        private const val KEY_LAST_SPLIT_SELF_MEMBER = "app_last_split_self_member"
+        private const val KEY_WIDGET_MONTH_LABEL = "widget_month_label"
+        private const val KEY_WIDGET_EXPENSE_CENTS = "widget_expense_cents"
+        private const val KEY_WIDGET_REMAINING_CENTS = "widget_remaining_cents"
+        private const val KEY_WIDGET_DAILY_AVAILABLE_CENTS = "widget_daily_available_cents"
+        private const val KEY_WIDGET_BUDGET_LIMIT_CENTS = "widget_budget_limit_cents"
     }
 }

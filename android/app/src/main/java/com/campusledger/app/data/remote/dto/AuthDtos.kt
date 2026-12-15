@@ -41,3 +41,14 @@ data class DemoClearResponse(
     @SerializedName("split_groups_deleted") val splitGroupsDeleted: Int = 0,
     @SerializedName("split_bills_deleted") val splitBillsDeleted: Int = 0
 )
+
+/** 修改密码请求，对应 `ChangePasswordRequest` */
+data class ChangePasswordRequest(
+    @SerializedName("old_password") val oldPassword: String = "",
+    @SerializedName("new_password") val newPassword: String = ""
+)
+
+/** 注销账号请求，对应 `DeleteAccountRequest` */
+data class DeleteAccountRequest(
+    @SerializedName("password") val password: String = ""
+)

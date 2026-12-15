@@ -219,6 +219,9 @@ fun SplitsScreen(
             onFeeYuanChange = viewModel::updateReviewFeeYuan,
             onDiscountYuanChange = viewModel::updateReviewDiscountYuan,
             onSubmit = viewModel::submitReviewBill,
+            onSyncToPersonalBillChange = viewModel::updateReviewSyncToPersonalBill,
+            onSelfMemberChange = viewModel::updateReviewSelfMember,
+            onPersonalCategoryChange = viewModel::updateReviewPersonalCategory,
             modifier = modifier
         )
         return
@@ -934,6 +937,13 @@ private fun SplitBillRow(
                         text = "已清账",
                         containerColor = colors.incomeContainer,
                         contentColor = colors.onIncomeContainer
+                    )
+                }
+                if (bill.syncedTransactionId != null) {
+                    LedgerBadge(
+                        text = "已入账本",
+                        containerColor = colors.brandContainer,
+                        contentColor = colors.onBrandContainer
                     )
                 }
             }

@@ -16,6 +16,9 @@ import com.campusledger.app.data.remote.dto.BudgetOut
 import com.campusledger.app.data.remote.dto.CategoriesResponse
 import com.campusledger.app.data.remote.dto.ImportResult
 import com.campusledger.app.data.remote.dto.OcrResponse
+import com.campusledger.app.data.remote.dto.QuickParseRequest
+import com.campusledger.app.data.remote.dto.QuickParseResponse
+import com.campusledger.app.data.repository.AiRepository
 import com.campusledger.app.data.repository.BillRepository
 import com.campusledger.app.data.repository.SplitRepository
 import com.campusledger.app.ui.ai.AiPresets
@@ -31,6 +34,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.time.LocalDate
 import java.time.YearMonth
 
 /**
@@ -55,6 +59,19 @@ data class BillsUiState(
     val defaultOcrMode: String = "auto",
     val ocrEngine: String = SecurePrefs.DEFAULT_OCR_ENGINE,
     val defaultExpenseCategory: String = "餐饮",
+    // 搜索 / 标签 / 金额筛选
+    val searchKeyword: String = "",
+    val selectedTag: String? = null,
+    val minAmountCents: Long? = null,
+    val maxAmountCents: Long? = null,
+    val minAmountInput: String = "",
+    val maxAmountInput: String = "",
+    val availableTags: List<String> = emptyList(),
+    val filterExpanded: Boolean = false,
+    // 批量管理
+    val isBatchMode: Boolean = false,
+    val selectedBillIds: Set<Int> = emptySet(),
+    val isBatchWorking: Boolean = false,
     val snackbarMessage: String? = null
 ) {
     /** 例如 `2026年12月` */
@@ -67,7 +84,12 @@ data class BillsUiState(
 
     /** 是否处于筛选状态 */
     val isFiltered: Boolean
-        get() = selectedDirection != null || selectedCategory != null
+        get() = selectedDirection != null ||
+            selectedCategory != null ||
+            selectedTag != null ||
+            searchKeyword.isNotBlank() ||
+            minAmountCents != null ||
+            maxAmountCents != null
 }
 
 /**
@@ -78,7 +100,8 @@ data class BillsUiState(
 class BillsViewModel(
     private val billRepository: BillRepository,
     private val splitRepository: SplitRepository,
-    private val prefs: AppPreferences
+    private val prefs: AppPreferences,
+    private val aiRepository: AiRepository? = null
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
@@ -151,6 +174,70 @@ class BillsViewModel(
         refresh()
     }
 
+    /** 搜索框关键词（商户 / 备注 / 品名模糊搜索），每次输入立即刷新 */
+    fun updateSearchKeyword(value: String) {
+        _uiState.update { it.copy(searchKeyword = value) }
+        refresh()
+    }
+
+    fun clearSearchKeyword() {
+        if (_uiState.value.searchKeyword.isEmpty()) return
+        _uiState.update { it.copy(searchKeyword = "") }
+        refresh()
+    }
+
+    fun toggleFilterExpanded() {
+        _uiState.update { it.copy(filterExpanded = !it.filterExpanded) }
+    }
+
+    fun selectTag(tag: String?) {
+        _uiState.update { it.copy(selectedTag = tag) }
+        refresh()
+    }
+
+    /** 快捷金额下限档位（≥¥20 / ≥¥50 / ≥¥100），传 null 表示不限金额 */
+    fun selectMinAmountPreset(minCents: Long?) {
+        _uiState.update {
+            it.copy(
+                minAmountCents = minCents,
+                maxAmountCents = null,
+                minAmountInput = minCents?.let { cents -> MoneyFormat.formatCents(cents.toInt(), withSymbol = false) }.orEmpty(),
+                maxAmountInput = ""
+            )
+        }
+        refresh()
+    }
+
+    fun updateMinAmountInput(raw: String) {
+        val cleaned = sanitizeAmountInput(raw)
+        val cents = MoneyFormat.parseYuanToCents(cleaned)?.toLong()
+        _uiState.update { it.copy(minAmountInput = cleaned, minAmountCents = cents) }
+        refresh()
+    }
+
+    fun updateMaxAmountInput(raw: String) {
+        val cleaned = sanitizeAmountInput(raw)
+        val cents = MoneyFormat.parseYuanToCents(cleaned)?.toLong()
+        _uiState.update { it.copy(maxAmountInput = cleaned, maxAmountCents = cents) }
+        refresh()
+    }
+
+    fun clearAllFilters() {
+        _uiState.update {
+            it.copy(
+                selectedDirection = null,
+                selectedCategory = null,
+                selectedTag = null,
+                searchKeyword = "",
+                minAmountCents = null,
+                maxAmountCents = null,
+                minAmountInput = "",
+                maxAmountInput = ""
+            )
+        }
+        refresh()
+    }
+
     fun refresh() {
         viewModelScope.launch { loadAll() }
     }
@@ -166,7 +253,11 @@ class BillsViewModel(
             category = state.selectedCategory,
             direction = state.selectedDirection,
             limit = PAGE_LIMIT,
-            offset = 0
+            offset = 0,
+            tag = state.selectedTag,
+            keyword = state.searchKeyword.trim().takeIf { it.isNotEmpty() },
+            minAmountCents = state.minAmountCents,
+            maxAmountCents = state.maxAmountCents
         )
             .onSuccess { list ->
                 _uiState.update {
@@ -196,6 +287,231 @@ class BillsViewModel(
             .onSuccess { budget ->
                 _uiState.update { it.copy(budget = budget) }
             }
+
+        billRepository.listTags()
+            .onSuccess { tags ->
+                _uiState.update { it.copy(availableTags = tags) }
+            }
+    }
+
+    // ---------------- 一句话 AI 速记 ----------------
+
+    /**
+     * 自然语言一句话解析账单草稿。未配置 Key 时由后端自动回退本地中文规则解析，
+     * 这里只负责透传当前 AI 凭据与参考日期。
+     */
+    fun quickParse(text: String, onResult: (Result<QuickParseResponse>) -> Unit) {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) {
+            onResult(Result.failure(IllegalArgumentException("请先输入一句话消费描述")))
+            return
+        }
+        val repo = aiRepository
+        if (repo == null) {
+            onResult(Result.failure(IllegalStateException("一句话速记服务暂不可用")))
+            return
+        }
+        val request = QuickParseRequest(
+            text = trimmed,
+            referenceDate = LocalDate.now().toString(),
+            baseUrl = prefs.aiBaseUrl.trim().takeIf { it.isNotEmpty() },
+            apiKey = prefs.aiApiKey.trim().takeIf { it.isNotEmpty() },
+            modelName = prefs.aiModelName.trim().takeIf { it.isNotEmpty() }
+        )
+        viewModelScope.launch {
+            onResult(repo.quickParse(request))
+        }
+    }
+
+    /** 一句话速记多笔草稿批量入账，返回成功入账笔数；失败时中止并回传已入账数量。 */
+    fun createBillsBatch(
+        requests: List<BillCreateRequest>,
+        onDone: (Result<Int>) -> Unit
+    ) {
+        if (requests.isEmpty()) {
+            onDone(Result.failure(IllegalArgumentException("没有可入账的账单")))
+            return
+        }
+        if (_uiState.value.isSaving) {
+            onDone(Result.failure(IllegalStateException("正在保存中，请稍候")))
+            return
+        }
+        _uiState.update { it.copy(isSaving = true) }
+        viewModelScope.launch {
+            var created = 0
+            var failure: Throwable? = null
+            for (request in requests) {
+                val result = billRepository.createBill(request)
+                if (result.isSuccess) {
+                    created += 1
+                } else {
+                    failure = result.exceptionOrNull()
+                    break
+                }
+            }
+            if (failure == null) {
+                _uiState.update {
+                    it.copy(
+                        isSaving = false,
+                        snackbarMessage = "已成功入账 $created 笔账单"
+                    )
+                }
+                onDone(Result.success(created))
+            } else {
+                val reason = failure.message ?: "请稍后重试"
+                val message = if (created > 0) {
+                    "已入账 $created 笔，其余失败：$reason"
+                } else {
+                    "批量入账失败：$reason"
+                }
+                _uiState.update {
+                    it.copy(isSaving = false, snackbarMessage = message)
+                }
+                onDone(Result.failure(IllegalStateException(message, failure)))
+            }
+        }
+    }
+
+    // ---------------- 批量管理 ----------------
+
+    fun toggleBatchMode() {
+        _uiState.update { state ->
+            if (state.isBatchMode) {
+                state.copy(isBatchMode = false, selectedBillIds = emptySet())
+            } else {
+                state.copy(isBatchMode = true, selectedBillIds = emptySet())
+            }
+        }
+    }
+
+    fun exitBatchMode() {
+        _uiState.update { it.copy(isBatchMode = false, selectedBillIds = emptySet()) }
+    }
+
+    fun toggleBillSelection(billId: Int) {
+        _uiState.update { state ->
+            val next = if (billId in state.selectedBillIds) {
+                state.selectedBillIds - billId
+            } else {
+                state.selectedBillIds + billId
+            }
+            state.copy(selectedBillIds = next)
+        }
+    }
+
+    fun selectAllVisibleBills() {
+        _uiState.update { state ->
+            state.copy(selectedBillIds = state.bills.map { it.id }.toSet())
+        }
+    }
+
+    fun clearBillSelection() {
+        _uiState.update { it.copy(selectedBillIds = emptySet()) }
+    }
+
+    /** 批量改分类 */
+    fun batchUpdateCategory(category: String) {
+        val trimmed = category.trim()
+        if (trimmed.isEmpty()) {
+            _uiState.update { it.copy(snackbarMessage = "请选择要修改的分类") }
+            return
+        }
+        runBatchUpdate(category = trimmed)
+    }
+
+    /** 批量加标签：支持逗号 / 顿号 / 空格分隔多个标签 */
+    fun batchAddTags(rawTags: String) {
+        val tags = rawTags
+            .split(',', '，', '、', ';', '；', ' ', '\n')
+            .map { it.trim().trimStart('#').trim().take(24) }
+            .filter { it.isNotEmpty() }
+            .distinct()
+        if (tags.isEmpty()) {
+            _uiState.update { it.copy(snackbarMessage = "请输入至少一个标签") }
+            return
+        }
+        runBatchUpdate(addTags = tags)
+    }
+
+    fun batchDeleteSelected() {
+        val state = _uiState.value
+        val ids = state.selectedBillIds.toList()
+        if (ids.isEmpty()) {
+            _uiState.update { it.copy(snackbarMessage = "请先选择要删除的账单") }
+            return
+        }
+        if (state.isBatchWorking || state.isSaving) return
+
+        _uiState.update { it.copy(isBatchWorking = true, isSaving = true) }
+        viewModelScope.launch {
+            billRepository.batchDelete(ids)
+                .onSuccess { response ->
+                    _uiState.update {
+                        it.copy(
+                            isBatchWorking = false,
+                            isSaving = false,
+                            isBatchMode = false,
+                            selectedBillIds = emptySet(),
+                            snackbarMessage = "已删除 ${response.deletedCount} 笔账单"
+                        )
+                    }
+                    loadAll()
+                }
+                .onFailure { error ->
+                    _uiState.update {
+                        it.copy(
+                            isBatchWorking = false,
+                            isSaving = false,
+                            snackbarMessage = error.message ?: "批量删除失败"
+                        )
+                    }
+                }
+        }
+    }
+
+    private fun runBatchUpdate(category: String? = null, addTags: List<String>? = null) {
+        val state = _uiState.value
+        val ids = state.selectedBillIds.toList()
+        if (ids.isEmpty()) {
+            _uiState.update { it.copy(snackbarMessage = "请先选择账单") }
+            return
+        }
+        if (state.isBatchWorking || state.isSaving) return
+
+        _uiState.update { it.copy(isBatchWorking = true, isSaving = true) }
+        viewModelScope.launch {
+            billRepository.batchUpdate(
+                billIds = ids,
+                category = category,
+                addTags = addTags
+            )
+                .onSuccess { response ->
+                    val message = when {
+                        category != null -> "已修改 ${response.updatedCount} 笔账单分类"
+                        addTags != null -> "已为 ${response.updatedCount} 笔账单添加标签"
+                        else -> "已更新 ${response.updatedCount} 笔账单"
+                    }
+                    _uiState.update {
+                        it.copy(
+                            isBatchWorking = false,
+                            isSaving = false,
+                            isBatchMode = false,
+                            selectedBillIds = emptySet(),
+                            snackbarMessage = message
+                        )
+                    }
+                    loadAll()
+                }
+                .onFailure { error ->
+                    _uiState.update {
+                        it.copy(
+                            isBatchWorking = false,
+                            isSaving = false,
+                            snackbarMessage = error.message ?: "批量更新失败"
+                        )
+                    }
+                }
+        }
     }
 
     // ---------------- 导入 ----------------
@@ -552,17 +868,22 @@ class BillsViewModel(
 
     companion object {
         private const val PAGE_LIMIT = 200
+        private const val MAX_AMOUNT_INPUT_LENGTH = 9
+
+        private fun sanitizeAmountInput(raw: String): String =
+            raw.filter { it.isDigit() || it == '.' }.take(MAX_AMOUNT_INPUT_LENGTH)
 
         fun Factory(
             billRepository: BillRepository,
             splitRepository: SplitRepository,
-            prefs: AppPreferences
+            prefs: AppPreferences,
+            aiRepository: AiRepository? = null
         ): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
                     if (modelClass.isAssignableFrom(BillsViewModel::class.java)) {
-                        return BillsViewModel(billRepository, splitRepository, prefs) as T
+                        return BillsViewModel(billRepository, splitRepository, prefs, aiRepository) as T
                     }
                     throw IllegalArgumentException("未知的 ViewModel 类型: ${modelClass.name}")
                 }

@@ -1,4 +1,4 @@
-"""Task 1 验收测试：健康检查、认证流程、10 表结构与级联删除。"""
+"""Task 1 验收测试：健康检查、认证流程、13 表结构与级联删除。"""
 
 from __future__ import annotations
 
@@ -14,8 +14,11 @@ from app.core.security import hash_password
 from app.db.models import (
     AIReport,
     Budget,
+    CategoryBudget,
     CustomCategory,
     MerchantCategoryRule,
+    RecurringRule,
+    SavingsGoal,
     SplitBill,
     SplitGroup,
     SplitItem,
@@ -35,6 +38,9 @@ EXPECTED_TABLES = {
     "split_items",
     "split_settlements",
     "ai_reports",
+    "category_budgets",
+    "recurring_rules",
+    "savings_goals",
 }
 
 CASCADE_MODELS = (
@@ -47,6 +53,9 @@ CASCADE_MODELS = (
     SplitItem,
     SplitSettlement,
     AIReport,
+    CategoryBudget,
+    RecurringRule,
+    SavingsGoal,
 )
 
 
@@ -175,10 +184,10 @@ def test_me_with_tampered_signature_returns_401(
     assert response.status_code == 401
 
 
-def test_schema_contains_exactly_ten_tables(db_engine: Engine) -> None:
+def test_schema_contains_exactly_thirteen_tables(db_engine: Engine) -> None:
     table_names = set(inspect(db_engine).get_table_names())
     assert table_names == EXPECTED_TABLES
-    assert len(table_names) == 10
+    assert len(table_names) == 13
 
 
 def test_deleting_user_cascades_to_all_related_rows(db_session: Session) -> None:
@@ -212,6 +221,26 @@ def test_deleting_user_cascades_to_all_related_rows(db_session: Session) -> None
                 persona="理性学长",
                 summary_json="{}",
                 report_markdown="# 月报",
+            ),
+            CategoryBudget(
+                user_id=user.id,
+                year_month="2026-12",
+                category="食堂正餐",
+                limit_cents=80000,
+            ),
+            RecurringRule(
+                user_id=user.id,
+                direction="expense",
+                amount_cents=1500,
+                category="食堂正餐",
+                frequency="monthly",
+                day_of_period=1,
+                next_run_date=date(2026, 12, 1),
+            ),
+            SavingsGoal(
+                user_id=user.id,
+                name="相机",
+                target_cents=300000,
             ),
         ]
     )

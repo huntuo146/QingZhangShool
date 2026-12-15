@@ -20,6 +20,7 @@ data class BillOut(
     val category: String = "",
     val note: String = "",
     val source: String = "",
+    @SerializedName("tags") val tags: List<String> = emptyList(),
     @SerializedName("is_demo") val isDemo: Boolean = false,
     @SerializedName("created_at") val createdAt: String = ""
 )
@@ -47,7 +48,8 @@ data class BillCreateRequest(
     @SerializedName("item_desc") val itemDesc: String = "",
     val merchant: String = "",
     val category: String = "",
-    val note: String = ""
+    val note: String = "",
+    @SerializedName("tags") val tags: List<String> = emptyList()
 )
 
 /** 账单局部更新请求，对应 `BillPatchRequest`；`null` 表示不修改该字段 */
@@ -59,6 +61,7 @@ data class BillPatchRequest(
     @SerializedName("item_desc") val itemDesc: String? = null,
     val category: String? = null,
     val note: String? = null,
+    @SerializedName("tags") val tags: List<String>? = null,
     @SerializedName("remember_rule") val rememberRule: Boolean = false,
     @SerializedName("apply_to_history") val applyToHistory: Boolean = false
 )
@@ -101,4 +104,42 @@ data class BudgetOut(
     @SerializedName("year_month") val yearMonth: String = "",
     @SerializedName("limit_cents") val limitCents: Int = 0,
     @SerializedName("is_default") val isDefault: Boolean = false
+)
+
+/** 批量更新账单请求，对应 `BatchUpdateRequest`（category / add_tags / replace_tags 至少提供其一） */
+data class BillBatchUpdateRequest(
+    @SerializedName("bill_ids") val billIds: List<Int> = emptyList(),
+    @SerializedName("category") val category: String? = null,
+    @SerializedName("add_tags") val addTags: List<String>? = null,
+    @SerializedName("replace_tags") val replaceTags: List<String>? = null
+)
+
+/** 批量更新账单结果，对应 `BatchUpdateResponse` */
+data class BillBatchUpdateResponse(
+    @SerializedName("updated_count") val updatedCount: Int = 0
+)
+
+/** 批量删除账单请求，对应 `BatchDeleteRequest` */
+data class BillBatchDeleteRequest(
+    @SerializedName("bill_ids") val billIds: List<Int> = emptyList()
+)
+
+/** 批量删除账单结果，对应 `BatchDeleteResponse` */
+data class BillBatchDeleteResponse(
+    @SerializedName("deleted_count") val deletedCount: Int = 0
+)
+
+/** 分类子预算输出，对应 `CategoryBudgetOut` */
+data class CategoryBudgetOut(
+    @SerializedName("id") val id: Int = 0,
+    @SerializedName("year_month") val yearMonth: String = "",
+    @SerializedName("category") val category: String = "",
+    @SerializedName("limit_cents") val limitCents: Long = 0L
+)
+
+/** 分类子预算新增/更新请求，对应 `CategoryBudgetUpsertRequest` */
+data class CategoryBudgetUpsertRequest(
+    @SerializedName("year_month") val yearMonth: String = "",
+    @SerializedName("category") val category: String = "",
+    @SerializedName("limit_cents") val limitCents: Long = 0L
 )

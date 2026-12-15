@@ -3,6 +3,10 @@ package com.campusledger.app.data.repository
 import com.campusledger.app.core.BillFileValidator
 import com.campusledger.app.data.remote.ApiErrorParser
 import com.campusledger.app.data.remote.ApiService
+import com.campusledger.app.data.remote.dto.BillBatchDeleteRequest
+import com.campusledger.app.data.remote.dto.BillBatchDeleteResponse
+import com.campusledger.app.data.remote.dto.BillBatchUpdateRequest
+import com.campusledger.app.data.remote.dto.BillBatchUpdateResponse
 import com.campusledger.app.data.remote.dto.BillCreateRequest
 import com.campusledger.app.data.remote.dto.BillListResponse
 import com.campusledger.app.data.remote.dto.BillOut
@@ -11,15 +15,19 @@ import com.campusledger.app.data.remote.dto.BillPatchResponse
 import com.campusledger.app.data.remote.dto.BudgetOut
 import com.campusledger.app.data.remote.dto.BudgetUpsertRequest
 import com.campusledger.app.data.remote.dto.CategoriesResponse
+import com.campusledger.app.data.remote.dto.CategoryBudgetOut
+import com.campusledger.app.data.remote.dto.CategoryBudgetUpsertRequest
 import com.campusledger.app.data.remote.dto.CustomCategoryCreate
 import com.campusledger.app.data.remote.dto.CustomCategoryOut
 import com.campusledger.app.data.remote.dto.ImportResult
 import com.campusledger.app.data.remote.dto.MonthlyAnalyticsOut
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -58,13 +66,34 @@ class BillRepository(
         category: String? = null,
         direction: String? = null,
         limit: Int = 100,
-        offset: Int = 0
+        offset: Int = 0,
+        tag: String? = null,
+        keyword: String? = null,
+        minAmountCents: Long? = null,
+        maxAmountCents: Long? = null
     ): Result<BillListResponse> =
-        readCall { api.listBills(month, category, direction, limit, offset) }
+        readCall {
+            api.listBills(
+                month = month,
+                category = category,
+                direction = direction,
+                limit = limit,
+                offset = offset,
+                tag = tag,
+                keyword = keyword,
+                minAmountCents = minAmountCents,
+                maxAmountCents = maxAmountCents
+            )
+        }
+
+    suspend fun listTags(): Result<List<String>> = readCall { api.listBillTags() }
 
     suspend fun listCategories(): Result<CategoriesResponse> = readCall { api.listCategories() }
 
     suspend fun getBudget(month: String? = null): Result<BudgetOut> = readCall { api.getBudget(month) }
+
+    suspend fun listCategoryBudgets(month: String? = null): Result<List<CategoryBudgetOut>> =
+        readCall { api.listCategoryBudgets(month) }
 
     // ---------------- 写操作（成功后自增数据版本） ----------------
 
@@ -81,6 +110,26 @@ class BillRepository(
         }
     }
 
+    suspend fun batchUpdate(
+        billIds: List<Int>,
+        category: String? = null,
+        addTags: List<String>? = null,
+        replaceTags: List<String>? = null
+    ): Result<BillBatchUpdateResponse> = writeCall {
+        api.batchUpdateBills(
+            BillBatchUpdateRequest(
+                billIds = billIds,
+                category = category,
+                addTags = addTags,
+                replaceTags = replaceTags
+            )
+        )
+    }
+
+    suspend fun batchDelete(billIds: List<Int>): Result<BillBatchDeleteResponse> = writeCall {
+        api.batchDeleteBills(BillBatchDeleteRequest(billIds = billIds))
+    }
+
     suspend fun createCategory(direction: String, name: String): Result<CustomCategoryOut> =
         writeCall { api.createCategory(CustomCategoryCreate(direction = direction, name = name)) }
 
@@ -95,6 +144,43 @@ class BillRepository(
         writeCall {
             api.upsertBudget(BudgetUpsertRequest(yearMonth = yearMonth, limitCents = limitCents))
         }
+
+    suspend fun upsertCategoryBudget(
+        yearMonth: String,
+        category: String,
+        limitCents: Long
+    ): Result<CategoryBudgetOut> = writeCall {
+        api.upsertCategoryBudget(
+            CategoryBudgetUpsertRequest(
+                yearMonth = yearMonth,
+                category = category,
+                limitCents = limitCents
+            )
+        )
+    }
+
+    suspend fun deleteCategoryBudget(budgetId: Int): Result<Unit> = writeCall {
+        val response = api.deleteCategoryBudget(budgetId)
+        if (!response.isSuccessful) {
+            throw HttpException(response)
+        }
+    }
+
+    /** 导出账单 CSV 字节（后端返回 UTF-8 BOM 文本），只读操作不递增数据版本 */
+    suspend fun exportBillsCsv(
+        month: String? = null,
+        includeDemo: Boolean = false
+    ): Result<ByteArray> = safeCall {
+        withContext(Dispatchers.IO) {
+            val response = api.exportBills(month = month, includeDemo = includeDemo)
+            if (!response.isSuccessful) {
+                throw HttpException(response)
+            }
+            val body = response.body()
+                ?: throw IllegalStateException("导出内容为空")
+            body.use { it.bytes() }
+        }
+    }
 
     // ---------------- 文件导入 ----------------
 

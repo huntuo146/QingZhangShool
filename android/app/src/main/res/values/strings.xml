@@ -8,4 +8,12 @@
     <string name="health_check_failed">连接失败</string>
     <string name="loading">加载中…</string>
     <string name="retry">重试</string>
+    <string name="widget_description">轻账校园桌面小组件：查看本月消费与预算剩余，并一键记一笔或拍小票</string>
+    <string name="widget_title_default">本月消费概览</string>
+    <string name="widget_expense_label">本月已花</string>
+    <string name="widget_remaining_label">预算剩余</string>
+    <string name="widget_daily_label">日均可花</string>
+    <string name="widget_add_bill">+ 记一笔</string>
+    <string name="widget_ocr_split">拍小票</string>
+    <string name="widget_no_budget">未设月预算</string>
 </resources>
