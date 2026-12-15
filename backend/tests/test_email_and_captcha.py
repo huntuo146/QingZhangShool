@@ -83,6 +83,51 @@ def test_esa_ai_captcha_scene_ids_and_static_assets(
     assert auth_page.status_code == 200
     assert "ffzycnm9" in auth_page.text
 
+    # esa_ai_captcha 后端兜底：缺票据直接 403，带有效 captcha_verify_param 放行
+    blocked = client.post(
+        "/api/v1/auth/email-code/send",
+        json={"purpose": "register", "email": "guard_esa@example.edu.cn"},
+    )
+    assert blocked.status_code == 403
+
+    allowed = client.post(
+        "/api/v1/auth/email-code/send?captcha_verify_param=esa-valid-ticket-123456",
+        json={"purpose": "register", "email": "guard_esa@example.edu.cn"},
+    )
+    assert allowed.status_code == 200
+
+
+def test_email_user_rate_limit_and_global_hourly_circuit_breaker(
+    client: TestClient, auth_headers: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("EMAIL_CODE_COOLDOWN_SECONDS", "0")
+    monkeypatch.setenv("EMAIL_CODE_USER_MAX_REQUESTS", "2")
+    captcha_service.email_user_rate_limiter.reset()
+
+    for idx in range(2):
+        ok = client.post(
+            "/api/v1/auth/email-code/send",
+            headers=auth_headers,
+            json={"purpose": "bind_email", "email": f"u{idx}@example.edu.cn"},
+        )
+        assert ok.status_code == 200, ok.text
+
+    user_limited = client.post(
+        "/api/v1/auth/email-code/send",
+        headers=auth_headers,
+        json={"purpose": "bind_email", "email": "u3@example.edu.cn"},
+    )
+    assert user_limited.status_code == 429
+
+    # 全局每小时发信熔断保护（防止分布式刷爆 Resend 免费额度）
+    monkeypatch.setenv("EMAIL_CODE_GLOBAL_HOURLY_LIMIT", "2")
+    global_limited = client.post(
+        "/api/v1/auth/email-code/send",
+        json={"purpose": "register", "email": "fresh_other@example.edu.cn"},
+    )
+    assert global_limited.status_code == 429
+    assert "过多" in global_limited.json()["detail"]
+
 
 def test_resend_provider_missing_key_returns_503_without_locking_cooldown(
     client: TestClient, monkeypatch: pytest.MonkeyPatch

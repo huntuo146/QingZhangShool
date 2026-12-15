@@ -627,6 +627,43 @@ fun LedgerTextField(
     }
 }
 
+/**
+ * 输入框内嵌紧凑动作按钮（用于验证码「获取验证码 / 59s」）：
+ * 不使用带 48dp 最小高度的 Material TextButton，避免撑高 52dp 标准 [LedgerTextField]，
+ * 保证与上下普通输入框像素级等高对齐。
+ */
+@Composable
+fun InlineFieldActionButton(
+    text: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LedgerTheme.colors
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .width(1.dp)
+                .height(16.dp)
+                .background(colors.hairline)
+        )
+        Spacer(modifier = Modifier.width(12.dp))
+        Text(
+            text = text,
+            style = LedgerTheme.typography.label,
+            color = if (enabled) colors.brand else colors.textTertiary,
+            maxLines = 1,
+            modifier = Modifier
+                .clip(LedgerShapes.xs)
+                .clickable(enabled = enabled, onClick = onClick)
+                .padding(horizontal = 2.dp, vertical = 1.dp)
+        )
+    }
+}
+
 // ---------------- 4 语气提示条（Spec 3.10） ----------------
 
 enum class BannerTone { Danger, Warning, Success, Info }

@@ -79,6 +79,7 @@ class SlidingWindowRateLimiter:
 
 auth_rate_limiter = SlidingWindowRateLimiter()
 email_ip_rate_limiter = SlidingWindowRateLimiter()
+email_user_rate_limiter = SlidingWindowRateLimiter()
 
 
 def extract_client_ip(request: Request, trust_proxy: bool = True) -> str:
@@ -365,8 +366,17 @@ def verify_captcha(
 
     client_ip = extract_client_ip(request, trust_proxy=settings.trust_proxy_headers)
     if provider == "esa_ai_captcha":
-        # ESA AI 验证码由阿里云 ESA 边缘 http_captcha 模块在回源前自动完成验签，
-        # 配合 Nginx X-Origin-Token 防穿透锁死源站，到达源站的请求即已通过边缘校验。
+        # 阿里云 ESA 边缘 http_captcha 模块在回源前完成验签，配合 Nginx X-Origin-Token 防穿透；
+        # 后端额外做票据存在性与最小长度兜底校验，避免绕过或规则误关时裸奔放行。
+        if settings.captcha_esa_require_verify_param:
+            query_param = (request.query_params.get("captcha_verify_param") or "").strip()
+            body_param = (captcha_token or "").strip()
+            effective_param = query_param or body_param
+            if len(effective_param) < 8:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="请先完成人机安全验证后再试",
+                )
         return
     if provider == "esa_header":
         _verify_esa_header(request, settings)

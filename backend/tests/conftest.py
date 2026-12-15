@@ -21,6 +21,7 @@ from app.main import app  # noqa: E402
 from app.services.captcha_service import (  # noqa: E402
     auth_rate_limiter,
     email_ip_rate_limiter,
+    email_user_rate_limiter,
 )
 from app.services.email_service import (  # noqa: E402
     clear_console_email_outbox,
@@ -45,6 +46,7 @@ def db_engine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Engin
     monkeypatch.delenv("JWT_SECRET_KEY", raising=False)
     auth_rate_limiter.reset()
     email_ip_rate_limiter.reset()
+    email_user_rate_limiter.reset()
     clear_console_email_outbox()
 
     engine = create_engine_for_path(str(db_path))
@@ -55,6 +57,7 @@ def db_engine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Engin
         engine.dispose()
         auth_rate_limiter.reset()
         email_ip_rate_limiter.reset()
+        email_user_rate_limiter.reset()
         clear_console_email_outbox()
 
 

@@ -35,6 +35,7 @@ from app.schemas.auth import (
 from app.services.captcha_service import (
     auth_rate_limiter,
     email_ip_rate_limiter,
+    email_user_rate_limiter,
     extract_client_ip,
     get_public_security_config,
     verify_captcha,
@@ -91,6 +92,13 @@ def send_email_code(
         window_seconds=settings.email_code_ip_window_seconds,
         detail="当前网络发送验证码过于频繁，请稍后再试",
     )
+    if current_user is not None:
+        email_user_rate_limiter.check_and_record(
+            f"send_code_user:{current_user.id}",
+            limit=settings.email_code_user_max_requests,
+            window_seconds=settings.email_code_user_window_seconds,
+            detail="当前账号发送验证码过于频繁，请稍后再试",
+        )
 
     verify_captcha(
         scene="send_code",

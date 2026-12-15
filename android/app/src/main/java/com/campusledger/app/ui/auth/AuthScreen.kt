@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.campusledger.app.R
 import com.campusledger.app.ui.components.BannerTone
+import com.campusledger.app.ui.components.InlineFieldActionButton
 import com.campusledger.app.ui.components.LedgerBanner
 import com.campusledger.app.ui.components.LedgerPrimaryButton
 import com.campusledger.app.ui.components.LedgerTextField
@@ -358,22 +359,16 @@ private fun EmailCodeField(
         ),
         keyboardActions = KeyboardActions(onNext = { onNext() }),
         trailing = {
-            TextButton(
-                enabled = canSend,
-                onClick = onSendClick,
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
-            ) {
-                val label = when {
-                    isSending -> "发送中…"
-                    cooldownSeconds > 0 -> "${cooldownSeconds}s 后重发"
-                    else -> "获取验证码"
-                }
-                Text(
-                    text = label,
-                    style = LedgerTheme.typography.label,
-                    color = if (canSend) colors.brand else colors.textTertiary
-                )
+            val label = when {
+                isSending -> "发送中…"
+                cooldownSeconds > 0 -> "${cooldownSeconds}s"
+                else -> "获取验证码"
             }
+            InlineFieldActionButton(
+                text = label,
+                enabled = canSend,
+                onClick = onSendClick
+            )
         }
     )
 }

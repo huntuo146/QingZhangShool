@@ -41,6 +41,9 @@ class Settings:
     email_code_daily_limit_per_email: int = 12
     email_code_ip_window_seconds: int = 600
     email_code_ip_max_requests: int = 15
+    email_code_user_window_seconds: int = 600
+    email_code_user_max_requests: int = 5
+    email_code_global_hourly_limit: int = 80
     auth_ip_window_seconds: int = 300
     auth_ip_max_attempts: int = 30
     trust_proxy_headers: bool = True
@@ -48,6 +51,7 @@ class Settings:
     # 阿里云 ESA / 验证码 2.0 / 通用 Webhook 三模式可插拔人机验证预留
     captcha_provider: str = "none"
     captcha_scenes: tuple[str, ...] = _DEFAULT_CAPTCHA_SCENES
+    captcha_esa_require_verify_param: bool = True
     captcha_esa_header_name: str = "X-ESA-Human-Verified"
     captcha_esa_header_value: str = ""
     aliyun_captcha_access_key_id: str = ""
@@ -176,11 +180,17 @@ def get_settings() -> Settings:
             "EMAIL_CODE_IP_WINDOW_SECONDS", 600
         ),
         email_code_ip_max_requests=_env_int("EMAIL_CODE_IP_MAX_REQUESTS", 15),
+        email_code_user_window_seconds=_env_int("EMAIL_CODE_USER_WINDOW_SECONDS", 600),
+        email_code_user_max_requests=_env_int("EMAIL_CODE_USER_MAX_REQUESTS", 5),
+        email_code_global_hourly_limit=_env_int("EMAIL_CODE_GLOBAL_HOURLY_LIMIT", 80),
         auth_ip_window_seconds=_env_int("AUTH_IP_WINDOW_SECONDS", 300),
         auth_ip_max_attempts=_env_int("AUTH_IP_MAX_ATTEMPTS", 30),
         trust_proxy_headers=_env_bool("TRUST_PROXY_HEADERS", True),
         captcha_provider=(_env_str("CAPTCHA_PROVIDER", "none") or "none").lower(),
         captcha_scenes=_env_csv("CAPTCHA_SCENES", _DEFAULT_CAPTCHA_SCENES),
+        captcha_esa_require_verify_param=_env_bool(
+            "CAPTCHA_ESA_REQUIRE_VERIFY_PARAM", True
+        ),
         captcha_esa_header_name=_env_str(
             "CAPTCHA_ESA_HEADER_NAME", "X-ESA-Human-Verified"
         )

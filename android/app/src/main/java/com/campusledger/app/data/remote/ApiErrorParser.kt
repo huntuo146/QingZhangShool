@@ -59,9 +59,20 @@ object ApiErrorParser {
     }
 
     private fun httpMessage(exception: HttpException, fallback: String): String {
-        val detail = readDetail(exception)
+        val rawBody = runCatching {
+            exception.response()?.errorBody()?.string()
+        }.getOrNull()
+        val detail = parseDetailFromBody(rawBody)
         if (!detail.isNullOrBlank()) {
             return detail
+        }
+        val captchaVerifyCode = exception.response()?.headers()?.get("X-Captcha-Verify-Code")
+        if (exception.code() == 403 && (
+                !captchaVerifyCode.isNullOrBlank() ||
+                    rawBody.orEmpty().contains("http_captcha", ignoreCase = true)
+                )
+        ) {
+            return "人机安全验证未通过，请重新完成验证后再试"
         }
         return when (val code = exception.code()) {
             400 -> "请求参数有误"
@@ -76,11 +87,7 @@ object ApiErrorParser {
     }
 
     /** 读取并解析 `errorBody()` 中的 `detail`，任何解析失败都返回 null */
-    private fun readDetail(exception: HttpException): String? {
-        val raw = runCatching {
-            exception.response()?.errorBody()?.string()
-        }.getOrNull()
-
+    private fun parseDetailFromBody(raw: String?): String? {
         if (raw.isNullOrBlank()) return null
         val body: String = raw
 

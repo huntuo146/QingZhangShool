@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.campusledger.app.core.AppPreferences
 import com.campusledger.app.core.SecurePrefs
 import com.campusledger.app.core.UrlNormalizer
+import com.campusledger.app.data.remote.dto.AuthSecurityConfigOut
 import com.campusledger.app.data.repository.AiRepository
 import com.campusledger.app.data.repository.AuthRepository
 import com.campusledger.app.data.repository.BillRepository
@@ -26,6 +27,12 @@ import java.io.File
 import java.time.YearMonth
 import java.util.Locale
 
+/** 设置页等待 ESA 人机验证通过后自动续跑的发码动作 */
+sealed class PendingSettingsEmailAction {
+    data class BindEmail(val email: String) : PendingSettingsEmailAction()
+    data object ChangePassword : PendingSettingsEmailAction()
+}
+
 /** 设置页状态 */
 data class SettingsUiState(
     // 账号
@@ -34,6 +41,9 @@ data class SettingsUiState(
     val emailVerified: Boolean = false,
     val isSendingEmailCode: Boolean = false,
     val emailCodeCooldownSeconds: Int = 0,
+    val securityConfig: AuthSecurityConfigOut = AuthSecurityConfigOut(),
+    val activeCaptchaScene: String? = null,
+    val pendingEmailAction: PendingSettingsEmailAction? = null,
     // AI 配置与自动拉取模型
     val presetId: String = AiPresets.ID_DEEPSEEK,
     val aiBaseUrl: String = "",
@@ -146,6 +156,7 @@ class SettingsViewModel(
     val uiState: StateFlow<SettingsUiState> = _uiState.asStateFlow()
 
     private var emailCooldownJob: Job? = null
+    private var securityConfigLoaded: Boolean = false
 
     init {
         viewModelScope.launch {
@@ -179,6 +190,7 @@ class SettingsViewModel(
         }
         viewModelScope.launch { loadCurrentMonthBudget() }
         viewModelScope.launch { refreshAccountProfile() }
+        viewModelScope.launch { refreshSecurityConfig() }
     }
 
     // ---------------- AI 预设、输入与自动拉取模型 ----------------
@@ -910,7 +922,41 @@ class SettingsViewModel(
         }
     }
 
-    /** 发送绑定/更换邮箱验证码 */
+    /** 拉取公开认证安全策略（确保设置页发码前知晓 ESA AI 验证码配置） */
+    private suspend fun refreshSecurityConfig(): AuthSecurityConfigOut {
+        authRepository.fetchSecurityConfig().onSuccess { config ->
+            securityConfigLoaded = true
+            _uiState.update { it.copy(securityConfig = config) }
+            return config
+        }
+        return _uiState.value.securityConfig
+    }
+
+    /** 人机验证通过回调：自动续跑绑定邮箱或修改密码发码 */
+    fun onCaptchaVerified(token: String) {
+        val state = _uiState.value
+        val scene = state.activeCaptchaScene ?: "send_code"
+        val action = state.pendingEmailAction
+        _uiState.update { it.copy(activeCaptchaScene = null, pendingEmailAction = null) }
+        when (action) {
+            is PendingSettingsEmailAction.BindEmail -> executeSendBindEmailCode(
+                email = action.email,
+                captchaToken = token,
+                captchaScene = scene
+            )
+            PendingSettingsEmailAction.ChangePassword -> executeSendChangePasswordEmailCode(
+                captchaToken = token,
+                captchaScene = scene
+            )
+            null -> Unit
+        }
+    }
+
+    fun dismissCaptchaChallenge() {
+        _uiState.update { it.copy(activeCaptchaScene = null, pendingEmailAction = null) }
+    }
+
+    /** 发送绑定/更换邮箱验证码（已对接 ESA 人机验证弹层） */
     fun sendBindEmailCode(email: String) {
         val state = _uiState.value
         if (state.isSendingEmailCode || state.emailCodeCooldownSeconds > 0) return
@@ -919,27 +965,50 @@ class SettingsViewModel(
             _uiState.update { it.copy(snackbarMessage = "请输入有效的电子邮箱地址") }
             return
         }
+        viewModelScope.launch {
+            val config = if (securityConfigLoaded) state.securityConfig else refreshSecurityConfig()
+            if (config.captcha.requiresInteractiveChallenge("send_code")) {
+                _uiState.update {
+                    it.copy(
+                        activeCaptchaScene = "send_code",
+                        pendingEmailAction = PendingSettingsEmailAction.BindEmail(cleaned)
+                    )
+                }
+            } else {
+                executeSendBindEmailCode(cleaned, captchaToken = null, captchaScene = null)
+            }
+        }
+    }
+
+    private fun executeSendBindEmailCode(
+        email: String,
+        captchaToken: String?,
+        captchaScene: String?
+    ) {
         _uiState.update { it.copy(isSendingEmailCode = true) }
         viewModelScope.launch {
-            authRepository.sendEmailCode(purpose = "bind_email", email = cleaned)
-                .onSuccess { resp ->
-                    startEmailCooldown(resp.cooldownSeconds.coerceAtLeast(10))
-                    val target = resp.maskedEmail.ifBlank { AuthValidators.maskEmail(cleaned) }
-                    _uiState.update {
-                        it.copy(
-                            isSendingEmailCode = false,
-                            snackbarMessage = "验证码已发送至 $target，请查收邮件"
-                        )
-                    }
+            authRepository.sendEmailCode(
+                purpose = "bind_email",
+                email = email,
+                captchaToken = captchaToken,
+                captchaScene = captchaScene
+            ).onSuccess { resp ->
+                startEmailCooldown(resp.cooldownSeconds.coerceAtLeast(10))
+                val target = resp.maskedEmail.ifBlank { AuthValidators.maskEmail(email) }
+                _uiState.update {
+                    it.copy(
+                        isSendingEmailCode = false,
+                        snackbarMessage = "验证码已发送至 $target，请查收邮件"
+                    )
                 }
-                .onFailure { failure ->
-                    _uiState.update {
-                        it.copy(
-                            isSendingEmailCode = false,
-                            snackbarMessage = failure.message ?: "验证码发送失败"
-                        )
-                    }
+            }.onFailure { failure ->
+                _uiState.update {
+                    it.copy(
+                        isSendingEmailCode = false,
+                        snackbarMessage = failure.message ?: "验证码发送失败"
+                    )
                 }
+            }
         }
     }
 
@@ -989,7 +1058,7 @@ class SettingsViewModel(
         }
     }
 
-    /** 向当前已验证邮箱发送修改密码验证码 */
+    /** 向当前已验证邮箱发送修改密码验证码（已对接 ESA 人机验证弹层） */
     fun sendChangePasswordEmailCode() {
         val state = _uiState.value
         if (state.isSendingEmailCode || state.emailCodeCooldownSeconds > 0) return
@@ -997,27 +1066,49 @@ class SettingsViewModel(
             _uiState.update { it.copy(snackbarMessage = "请先绑定并验证邮箱后再修改密码") }
             return
         }
+        viewModelScope.launch {
+            val config = if (securityConfigLoaded) state.securityConfig else refreshSecurityConfig()
+            if (config.captcha.requiresInteractiveChallenge("send_code")) {
+                _uiState.update {
+                    it.copy(
+                        activeCaptchaScene = "send_code",
+                        pendingEmailAction = PendingSettingsEmailAction.ChangePassword
+                    )
+                }
+            } else {
+                executeSendChangePasswordEmailCode(captchaToken = null, captchaScene = null)
+            }
+        }
+    }
+
+    private fun executeSendChangePasswordEmailCode(
+        captchaToken: String?,
+        captchaScene: String?
+    ) {
+        val currentEmail = _uiState.value.userEmail
         _uiState.update { it.copy(isSendingEmailCode = true) }
         viewModelScope.launch {
-            authRepository.sendEmailCode(purpose = "change_password")
-                .onSuccess { resp ->
-                    startEmailCooldown(resp.cooldownSeconds.coerceAtLeast(10))
-                    val target = resp.maskedEmail.ifBlank { AuthValidators.maskEmail(state.userEmail) }
-                    _uiState.update {
-                        it.copy(
-                            isSendingEmailCode = false,
-                            snackbarMessage = "验证码已发送至 $target，请查收邮件"
-                        )
-                    }
+            authRepository.sendEmailCode(
+                purpose = "change_password",
+                captchaToken = captchaToken,
+                captchaScene = captchaScene
+            ).onSuccess { resp ->
+                startEmailCooldown(resp.cooldownSeconds.coerceAtLeast(10))
+                val target = resp.maskedEmail.ifBlank { AuthValidators.maskEmail(currentEmail) }
+                _uiState.update {
+                    it.copy(
+                        isSendingEmailCode = false,
+                        snackbarMessage = "验证码已发送至 $target，请查收邮件"
+                    )
                 }
-                .onFailure { failure ->
-                    _uiState.update {
-                        it.copy(
-                            isSendingEmailCode = false,
-                            snackbarMessage = failure.message ?: "验证码发送失败"
-                        )
-                    }
+            }.onFailure { failure ->
+                _uiState.update {
+                    it.copy(
+                        isSendingEmailCode = false,
+                        snackbarMessage = failure.message ?: "验证码发送失败"
+                    )
                 }
+            }
         }
     }
 

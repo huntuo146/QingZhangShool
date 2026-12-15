@@ -25,7 +25,12 @@ CODE_REGEX = re.compile(r"^\d{6}$")
 
 
 def normalize_email(raw: str) -> str:
-    """去除首尾空格并转小写，严格校验邮箱格式（拒绝连续点、首尾点与非法域名标签）。"""
+    """去除首尾空格并转小写，拦截控制字符并严格校验邮箱格式（拒绝连续点、首尾点与非法域名标签）。"""
+    if raw and any(ord(ch) < 32 or ord(ch) == 127 for ch in raw):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="请输入有效的电子邮箱地址",
+        )
     cleaned = (raw or "").strip().lower()
     if not cleaned or len(cleaned) > 254:
         raise HTTPException(
@@ -141,6 +146,21 @@ def issue_email_code(
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail="该邮箱今日获取验证码次数已达上限，请明天再试",
+        )
+
+    hour_ago = now - timedelta(hours=1)
+    hourly_global_count = (
+        db.scalar(
+            select(func.count())
+            .select_from(EmailVerificationCode)
+            .where(EmailVerificationCode.created_at >= hour_ago)
+        )
+        or 0
+    )
+    if hourly_global_count >= settings.email_code_global_hourly_limit:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="当前验证码发送请求过多，请稍后再试",
         )
 
     code = f"{secrets.randbelow(1_000_000):06d}"

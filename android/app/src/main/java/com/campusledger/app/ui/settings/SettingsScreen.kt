@@ -84,7 +84,9 @@ import com.campusledger.app.core.DailyReminderScheduler
 import com.campusledger.app.core.LedgerNotifier
 import com.campusledger.app.ui.ai.AiPresets
 import com.campusledger.app.ui.auth.AuthValidators
+import com.campusledger.app.ui.auth.CaptchaChallengeSheet
 import com.campusledger.app.ui.components.BannerTone
+import com.campusledger.app.ui.components.InlineFieldActionButton
 import com.campusledger.app.ui.components.BudgetSettingSheet
 import com.campusledger.app.ui.components.FilterPill
 import com.campusledger.app.ui.components.GroupSectionFooter
@@ -1414,7 +1416,12 @@ fun SettingsScreen(
                         enabled = !uiState.isAccountWorking,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         trailing = {
-                            TextButton(
+                            InlineFieldActionButton(
+                                text = when {
+                                    uiState.isSendingEmailCode -> "发送中…"
+                                    uiState.emailCodeCooldownSeconds > 0 -> "${uiState.emailCodeCooldownSeconds}s"
+                                    else -> "获取验证码"
+                                },
                                 enabled = canSendCode,
                                 onClick = {
                                     if (!AuthValidators.isValidEmail(emailInput)) {
@@ -1423,19 +1430,8 @@ fun SettingsScreen(
                                         localError = null
                                         viewModel.sendBindEmailCode(emailInput)
                                     }
-                                },
-                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
-                            ) {
-                                Text(
-                                    text = when {
-                                        uiState.isSendingEmailCode -> "发送中…"
-                                        uiState.emailCodeCooldownSeconds > 0 -> "${uiState.emailCodeCooldownSeconds}s"
-                                        else -> "获取验证码"
-                                    },
-                                    style = LedgerTheme.typography.label,
-                                    color = if (canSendCode) colors.brand else colors.textTertiary
-                                )
-                            }
+                                }
+                            )
                         }
                     )
                     LedgerTextField(
@@ -1566,21 +1562,15 @@ fun SettingsScreen(
                             enabled = !uiState.isAccountWorking,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             trailing = {
-                                TextButton(
+                                InlineFieldActionButton(
+                                    text = when {
+                                        uiState.isSendingEmailCode -> "发送中…"
+                                        uiState.emailCodeCooldownSeconds > 0 -> "${uiState.emailCodeCooldownSeconds}s"
+                                        else -> "获取验证码"
+                                    },
                                     enabled = canSendCode,
-                                    onClick = { viewModel.sendChangePasswordEmailCode() },
-                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
-                                ) {
-                                    Text(
-                                        text = when {
-                                            uiState.isSendingEmailCode -> "发送中…"
-                                            uiState.emailCodeCooldownSeconds > 0 -> "${uiState.emailCodeCooldownSeconds}s"
-                                            else -> "获取验证码"
-                                        },
-                                        style = LedgerTheme.typography.label,
-                                        color = if (canSendCode) colors.brand else colors.textTertiary
-                                    )
-                                }
+                                    onClick = { viewModel.sendChangePasswordEmailCode() }
+                                )
                             }
                         )
                         LedgerTextField(
@@ -1647,6 +1637,16 @@ fun SettingsScreen(
                 }
             )
         }
+    }
+
+    // 设置页绑定邮箱 / 修改密码发码时的 ESA 人机验证弹层
+    uiState.activeCaptchaScene?.let { scene ->
+        CaptchaChallengeSheet(
+            config = uiState.securityConfig.captcha,
+            scene = scene,
+            onSuccess = viewModel::onCaptchaVerified,
+            onDismiss = viewModel::dismissCaptchaChallenge
+        )
     }
 
     if (showDeleteAccountDialog) {
