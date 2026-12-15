@@ -48,6 +48,42 @@ def test_security_config_default_and_enabled_modes(
     assert "login" in cap["scenes"]
 
 
+def test_esa_ai_captcha_scene_ids_and_static_assets(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CAPTCHA_PROVIDER", "esa_ai_captcha")
+    monkeypatch.setenv("ALIYUN_CAPTCHA_PREFIX", "esa-demo-prefix")
+    monkeypatch.setenv(
+        "ALIYUN_CAPTCHA_SCENE_IDS",
+        "send_code:ffzycnm9,register:1tqjlyi6,login:rgish1qh,reset_password:w4fgccwh",
+    )
+    monkeypatch.setenv("CAPTCHA_VERIFY_PAGE_URL", "https://example.com/static/captcha.html")
+
+    cfg = client.get("/api/v1/auth/security-config")
+    assert cfg.status_code == 200
+    cap = cfg.json()["captcha"]
+    assert cap["enabled"] is True
+    assert cap["provider"] == "esa_ai_captcha"
+    assert cap["prefix"] == "esa-demo-prefix"
+    assert cap["scene_ids"]["send_code"] == "ffzycnm9"
+    assert cap["scene_ids"]["register"] == "1tqjlyi6"
+    assert cap["scene_ids"]["login"] == "rgish1qh"
+    assert cap["scene_ids"]["reset_password"] == "w4fgccwh"
+
+    # 静态托管的真实 App Logo、方案 A 验证页与登录注册页均可正常访问
+    logo = client.get("/static/brand-logo.png")
+    assert logo.status_code == 200
+    assert logo.content[:4] == b"\x89PNG"
+
+    cap_page = client.get("/static/captcha.html")
+    assert cap_page.status_code == 200
+    assert "AliyunCaptcha.js" in cap_page.text
+
+    auth_page = client.get("/static/auth-portal.html")
+    assert auth_page.status_code == 200
+    assert "ffzycnm9" in auth_page.text
+
+
 def test_resend_provider_missing_key_returns_503_without_locking_cooldown(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

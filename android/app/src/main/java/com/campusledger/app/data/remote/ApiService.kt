@@ -105,13 +105,22 @@ interface ApiService {
     suspend fun getAuthSecurityConfig(): AuthSecurityConfigOut
 
     @POST("api/v1/auth/email-code/send")
-    suspend fun sendEmailCode(@Body body: SendEmailCodeRequest): SendEmailCodeResponse
+    suspend fun sendEmailCode(
+        @Body body: SendEmailCodeRequest,
+        @Query("captcha_verify_param") captchaVerifyParam: String? = null
+    ): SendEmailCodeResponse
 
     @POST("api/v1/auth/register")
-    suspend fun register(@Body body: RegisterRequest): TokenResponse
+    suspend fun register(
+        @Body body: RegisterRequest,
+        @Query("captcha_verify_param") captchaVerifyParam: String? = null
+    ): TokenResponse
 
     @POST("api/v1/auth/login")
-    suspend fun login(@Body body: CredentialsRequest): TokenResponse
+    suspend fun login(
+        @Body body: CredentialsRequest,
+        @Query("captcha_verify_param") captchaVerifyParam: String? = null
+    ): TokenResponse
 
     @GET("api/v1/auth/me")
     suspend fun me(): UserOut
@@ -123,7 +132,10 @@ interface ApiService {
     suspend fun changePassword(@Body body: ChangePasswordRequest): TokenResponse
 
     @POST("api/v1/auth/reset-password")
-    suspend fun resetPassword(@Body body: ResetPasswordRequest): ResetPasswordResponse
+    suspend fun resetPassword(
+        @Body body: ResetPasswordRequest,
+        @Query("captcha_verify_param") captchaVerifyParam: String? = null
+    ): ResetPasswordResponse
 
     @POST("api/v1/auth/delete-account")
     suspend fun deleteAccount(@Body body: DeleteAccountRequest): Response<Unit>

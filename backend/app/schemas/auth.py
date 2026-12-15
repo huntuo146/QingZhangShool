@@ -81,6 +81,7 @@ class CaptchaPublicConfigOut(BaseModel):
     enabled: bool = False
     provider: str = "none"
     scene_id: str = ""
+    scene_ids: dict[str, str] = Field(default_factory=dict)
     prefix: str = ""
     verify_url: str = ""
     aliyun_scene_id: str = ""

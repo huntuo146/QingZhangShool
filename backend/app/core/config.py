@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 import secrets
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 _DEFAULT_DB_PATH = Path(__file__).resolve().parents[2] / "data" / "campus_ledger.db"
@@ -27,7 +27,8 @@ class Settings:
     # Resend 邮箱验证配置（适配国内 ECS 网络环境：支持边缘反代、代理、超时与重试）
     email_provider: str = "resend"
     resend_api_key: str = ""
-    resend_from_email: str = "轻账校园 <noreply@mikufans520.top>"
+    resend_from_email: str = "轻账校园 <auth@yumeacg.com>"
+    email_brand_logo_url: str = "https://ledger.mikufans520.top/static/brand-logo.png"
     resend_api_base_url: str = "https://api.resend.com"
     resend_http_proxy: str = ""
     resend_timeout_sec: int = 12
@@ -52,6 +53,7 @@ class Settings:
     aliyun_captcha_access_key_id: str = ""
     aliyun_captcha_access_key_secret: str = ""
     aliyun_captcha_scene_id: str = ""
+    aliyun_captcha_scene_ids: dict[str, str] = field(default_factory=dict)
     aliyun_captcha_prefix: str = ""
     aliyun_captcha_endpoint: str = "https://captcha.cn-shanghai.aliyuncs.com"
     captcha_webhook_url: str = ""
@@ -96,6 +98,23 @@ def _env_csv(name: str, default: tuple[str, ...]) -> tuple[str, ...]:
     return items
 
 
+def _env_kv_map(name: str) -> dict[str, str]:
+    """解析 `k1:v1,k2:v2` 格式映射（例如 ESA 4 场景 SceneId）。"""
+    raw = os.getenv(name)
+    if not raw or not raw.strip():
+        return {}
+    result: dict[str, str] = {}
+    for pair in raw.split(","):
+        if ":" not in pair:
+            continue
+        k, v = pair.split(":", 1)
+        key = k.strip().lower()
+        val = v.strip()
+        if key and val:
+            result[key] = val
+    return result
+
+
 def _resolve_jwt_secret(db_path: str) -> str:
     """读取 JWT 密钥：环境变量优先，否则复用（或创建）数据目录下的 .jwt_secret 文件。"""
     env_secret = (os.getenv("JWT_SECRET_KEY") or "").strip()
@@ -134,7 +153,11 @@ def get_settings() -> Settings:
         email_provider=(_env_str("EMAIL_PROVIDER", "resend") or "resend").lower(),
         resend_api_key=_env_str("RESEND_API_KEY", ""),
         resend_from_email=_env_str(
-            "RESEND_FROM_EMAIL", "轻账校园 <noreply@mikufans520.top>"
+            "RESEND_FROM_EMAIL", "轻账校园 <auth@yumeacg.com>"
+        ),
+        email_brand_logo_url=_env_str(
+            "EMAIL_BRAND_LOGO_URL",
+            "https://ledger.mikufans520.top/static/brand-logo.png",
         ),
         resend_api_base_url=(
             _env_str("RESEND_API_BASE_URL", "https://api.resend.com")
@@ -168,6 +191,7 @@ def get_settings() -> Settings:
             "ALIYUN_CAPTCHA_ACCESS_KEY_SECRET", ""
         ),
         aliyun_captcha_scene_id=_env_str("ALIYUN_CAPTCHA_SCENE_ID", ""),
+        aliyun_captcha_scene_ids=_env_kv_map("ALIYUN_CAPTCHA_SCENE_IDS"),
         aliyun_captcha_prefix=_env_str("ALIYUN_CAPTCHA_PREFIX", ""),
         aliyun_captcha_endpoint=(
             _env_str(

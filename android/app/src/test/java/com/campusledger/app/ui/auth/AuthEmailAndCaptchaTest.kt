@@ -72,8 +72,13 @@ class AuthEmailAndCaptchaTest {
 
         val aliyun = CaptchaPublicConfigOut(
             enabled = true,
-            provider = "aliyun_captcha",
-            sceneId = "scene_01",
+            provider = "esa_ai_captcha",
+            sceneId = "fallback_scene",
+            sceneIds = mapOf(
+                "login" to "rgish1qh",
+                "send_code" to "ffzycnm9",
+                "register" to "1tqjlyi6"
+            ),
             prefix = "pre_02",
             verifyUrl = "https://verify.example.com/challenge",
             scenes = listOf("login", "send_code")
@@ -85,7 +90,7 @@ class AuthEmailAndCaptchaTest {
         assertNotNull(built)
         assertTrue(built!!.startsWith("https://verify.example.com/challenge?"))
         assertTrue(built.contains("scene=login"))
-        assertTrue(built.contains("sceneId=scene_01"))
+        assertTrue(built.contains("sceneId=rgish1qh"))
         assertTrue(built.contains("prefix=pre_02"))
         assertNull(
             AuthValidators.buildCaptchaChallengeUrl(
@@ -142,6 +147,7 @@ class AuthEmailAndCaptchaTest {
         ).getOrThrow()
         assertEquals("al***@example.edu.cn", sent.maskedEmail)
         val sendReq = server.takeRequest()
+        assertEquals("cap-tok-1", sendReq.requestUrl?.queryParameter("captcha_verify_param"))
         val sendJson = JsonParser.parseString(sendReq.body.readUtf8()).asJsonObject
         assertEquals("register", sendJson.get("purpose").asString)
         assertEquals("cap-tok-1", sendJson.get("captcha_token").asString)

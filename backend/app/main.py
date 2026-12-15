@@ -5,8 +5,10 @@ from __future__ import annotations
 import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
 
 from app.api import ai, analytics, auth, bills, demo, goals, recurring, splits
 from app.db.database import init_db
@@ -40,6 +42,10 @@ app.include_router(splits.router)
 app.include_router(ai.router)
 app.include_router(recurring.router)
 app.include_router(goals.router)
+
+_STATIC_DIR = Path(__file__).resolve().parent / "static"
+if _STATIC_DIR.is_dir():
+    app.mount("/static", StaticFiles(directory=str(_STATIC_DIR)), name="static")
 
 
 @app.get("/health")

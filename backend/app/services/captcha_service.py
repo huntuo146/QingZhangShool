@@ -102,15 +102,18 @@ def extract_client_ip(request: Request, trust_proxy: bool = True) -> str:
 def get_public_security_config(settings: Settings) -> dict[str, object]:
     """生成给客户端公开消费的安全配置（绝不包含任何密钥）。"""
     provider = (settings.captcha_provider or "none").strip().lower()
-    enabled = provider in {"esa_header", "aliyun_captcha", "webhook"}
+    enabled = provider in {"esa_header", "esa_ai_captcha", "aliyun_captcha", "webhook"}
+    uses_aliyun_widget = provider in {"esa_ai_captcha", "aliyun_captcha"}
+    scene_ids = dict(settings.aliyun_captcha_scene_ids) if uses_aliyun_widget else {}
     captcha_config: dict[str, object] = {
         "enabled": enabled,
         "provider": provider if enabled else "none",
-        "scene_id": settings.aliyun_captcha_scene_id if provider == "aliyun_captcha" else "",
-        "prefix": settings.aliyun_captcha_prefix if provider == "aliyun_captcha" else "",
+        "scene_id": settings.aliyun_captcha_scene_id if uses_aliyun_widget else "",
+        "scene_ids": scene_ids,
+        "prefix": settings.aliyun_captcha_prefix if uses_aliyun_widget else "",
         "verify_url": settings.captcha_verify_page_url if enabled else "",
-        "aliyun_scene_id": settings.aliyun_captcha_scene_id if provider == "aliyun_captcha" else "",
-        "aliyun_prefix": settings.aliyun_captcha_prefix if provider == "aliyun_captcha" else "",
+        "aliyun_scene_id": settings.aliyun_captcha_scene_id if uses_aliyun_widget else "",
+        "aliyun_prefix": settings.aliyun_captcha_prefix if uses_aliyun_widget else "",
         "verify_page_url": settings.captcha_verify_page_url if enabled else "",
         "scenes": list(settings.captcha_scenes) if enabled else [],
     }
@@ -361,6 +364,10 @@ def verify_captcha(
         return
 
     client_ip = extract_client_ip(request, trust_proxy=settings.trust_proxy_headers)
+    if provider == "esa_ai_captcha":
+        # ESA AI 验证码由阿里云 ESA 边缘 http_captcha 模块在回源前自动完成验签，
+        # 配合 Nginx X-Origin-Token 防穿透锁死源站，到达源站的请求即已通过边缘校验。
+        return
     if provider == "esa_header":
         _verify_esa_header(request, settings)
     elif provider == "aliyun_captcha":

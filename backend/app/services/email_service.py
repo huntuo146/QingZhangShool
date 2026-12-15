@@ -43,11 +43,31 @@ _CONSOLE_EMAIL_OUTBOX: list[ConsoleEmailRecord] = []
 # 兼容测试直接检查最新发码缓冲区的别名
 _LAST_CONSOLE_EMAILS = _CONSOLE_EMAIL_OUTBOX
 
-_PURPOSE_LABELS: dict[str, tuple[str, str]] = {
-    "register": ("注册新账号", "你正在注册轻账校园新账号"),
-    "change_password": ("修改登录密码", "你正在修改轻账校园账号的登录密码"),
-    "bind_email": ("绑定验证邮箱", "你正在为轻账校园账号绑定验证邮箱"),
-    "reset_password": ("重置登录密码", "你正在通过邮箱验证码重置轻账校园登录密码"),
+_PURPOSE_COPY: dict[str, tuple[str, str, str, str]] = {
+    "register": (
+        "注册账号",
+        "验证你的邮箱以完成注册",
+        "你正在使用 {email} 注册轻账校园新账号。请在 App 中输入以下 6 位数字验证码：",
+        "如果你没有在轻账校园发起注册，直接忽略这封邮件即可，不会创建任何账号。",
+    ),
+    "change_password": (
+        "修改登录密码",
+        "确认修改你的登录密码",
+        "你的轻账校园账号正在修改登录密码。为确认是本人操作，请在设置页输入以下验证码：",
+        "若非本人操作，说明你的当前密码可能已泄露，建议尽快登录并重新修改密码。",
+    ),
+    "bind_email": (
+        "绑定验证邮箱",
+        "确认绑定你的验证邮箱",
+        "你正在将 {email} 绑定为轻账校园的安全验证邮箱，用于后续改密与找回账号：",
+        "如果这不是你发起的操作，请直接忽略此邮件，你的邮箱不会被绑定。",
+    ),
+    "reset_password": (
+        "重置登录密码",
+        "重置你的登录密码",
+        "我们收到了你的密码重置请求。请在登录页输入以下 6 位数字验证码以设置新密码：",
+        "若非本人发起重置，请忽略此邮件，你的原密码将继续保持有效。",
+    ),
 }
 
 
@@ -77,32 +97,90 @@ def get_latest_console_code(to_email: str, purpose: str | None = None) -> str | 
     return None
 
 
-def _render_email_content(code: str, purpose: str, ttl_seconds: int) -> tuple[str, str, str]:
-    """构造简洁克制的 HTML 与纯文本邮件正文。"""
-    action_title, action_desc = _PURPOSE_LABELS.get(
-        purpose, ("账号安全验证", "你正在进行轻账校园账号安全验证")
+def _render_email_content(
+    to_email: str,
+    code: str,
+    purpose: str,
+    ttl_seconds: int,
+    logo_url: str,
+) -> tuple[str, str, str]:
+    """构造方案 A「极简账纸」纯 Table 邮件 HTML 与纯文本正文（沿用 App Logo 与 2.0 语义色）。"""
+    action_name, heading, lead_tpl, footnote = _PURPOSE_COPY.get(
+        purpose,
+        (
+            "账号安全验证",
+            "完成你的账号安全验证",
+            "你正在进行轻账校园账号安全验证，请在客户端输入以下 6 位数字验证码：",
+            "如果这不是你本人的操作，请直接忽略这封邮件。",
+        ),
     )
+    lead = lead_tpl.format(email=to_email)
     ttl_minutes = max(1, ttl_seconds // 60)
-    subject = f"【轻账校园】{action_title}验证码：{code}"
+    subject = f"【轻账校园】{action_name}验证码：{code}"
     text = (
-        f"轻账校园安全验证\n\n"
-        f"{action_desc}，本次验证码为：{code}\n"
-        f"验证码 {ttl_minutes} 分钟内有效，请勿泄露给他人。\n"
-        f"如果这不是你的操作，请直接忽略此邮件。"
+        f"轻账校园 · CampusLedger\n\n"
+        f"{heading}\n"
+        f"{lead}\n\n"
+        f"验证码：{code}\n"
+        f"一次性验证码 · {ttl_minutes} 分钟内有效。\n\n"
+        f"请勿将验证码转发给任何人。{footnote}\n"
     )
+    logo_cell = ""
+    if logo_url.strip():
+        logo_cell = (
+            f'<td style="vertical-align:middle;padding-right:10px;">'
+            f'<img src="{logo_url.strip()}" width="32" height="32" alt="轻账校园" '
+            f'style="display:block;border-radius:8px;border:1px solid #E6E8EC;" />'
+            f"</td>"
+        )
     html = f"""<!doctype html>
 <html lang="zh-CN">
-<body style="margin:0;padding:24px;background:#F4F1EA;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'PingFang SC','Microsoft YaHei',sans-serif;color:#14171C;">
-  <div style="max-width:480px;margin:0 auto;background:#FBFAF7;border:1px solid #E7E0D2;border-radius:16px;padding:28px 24px;">
-    <div style="font-size:13px;color:#5B6270;margin-bottom:8px;">轻账校园 · CampusLedger</div>
-    <h1 style="margin:0 0 12px;font-size:20px;font-weight:600;color:#14171C;">{action_title}</h1>
-    <p style="margin:0 0 20px;font-size:14px;line-height:1.6;color:#5B6270;">{action_desc}，请在客户端输入以下 6 位数字验证码：</p>
-    <div style="background:#F1F4F6;border:1px solid #D7E2EA;border-radius:12px;padding:16px;text-align:center;margin-bottom:20px;">
-      <span style="font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:30px;font-weight:700;letter-spacing:8px;color:#2F5D7C;">{code}</span>
-    </div>
-    <p style="margin:0 0 8px;font-size:13px;line-height:1.6;color:#5B6270;">验证码将在 <strong>{ttl_minutes} 分钟</strong> 后失效，且仅限使用一次，请勿转发给他人。</p>
-    <p style="margin:0;font-size:12px;line-height:1.5;color:#8A909C;">如果这不是你本人的操作，请直接忽略本邮件，你的账号不会发生变更。</p>
-  </div>
+<body style="margin:0;padding:0;background-color:#F4F5F7;font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei','Segoe UI',sans-serif;color:#14171C;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:#F4F5F7;padding:28px 16px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:480px;background-color:#FFFFFF;border:1px solid #E6E8EC;border-radius:16px;overflow:hidden;">
+          <tr>
+            <td style="padding:24px 28px 18px 28px;border-bottom:1px solid #E6E8EC;">
+              <table role="presentation" cellpadding="0" cellspacing="0">
+                <tr>
+                  {logo_cell}
+                  <td style="vertical-align:middle;">
+                    <div style="font-size:15px;font-weight:600;color:#14171C;line-height:1.2;">轻账校园</div>
+                    <div style="font-size:11px;color:#8A909C;margin-top:2px;">CampusLedger</div>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:26px 28px 24px 28px;">
+              <h1 style="margin:0 0 10px 0;font-size:19px;font-weight:600;color:#14171C;line-height:1.35;">{heading}</h1>
+              <p style="margin:0 0 22px 0;font-size:14px;color:#5B6270;line-height:1.65;">{lead}</p>
+
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:#F0F2F5;border-radius:12px;">
+                <tr>
+                  <td style="padding:18px 20px;">
+                    <div style="font-size:11px;color:#8A909C;margin-bottom:6px;letter-spacing:0.5px;">一次性验证码 · {ttl_minutes} 分钟内有效</div>
+                    <div style="font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:30px;font-weight:700;letter-spacing:8px;color:#2D5B8C;line-height:1.2;">{code}</div>
+                  </td>
+                </tr>
+              </table>
+
+              <p style="margin:20px 0 0 0;font-size:12px;color:#8A909C;line-height:1.6;">
+                请勿将验证码转发给任何人。{footnote}
+              </p>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:14px 28px;background-color:#FAFBFD;border-top:1px solid #E6E8EC;font-size:11px;color:#8A909C;">
+              轻账校园 · 每一笔都清楚，月底不慌
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
 </body>
 </html>"""
     return subject, text, html
@@ -117,9 +195,11 @@ def send_verification_email(
     """发送邮箱验证码；支持 console 模式与 Resend REST API（含国内网络代理/反代/重试）。"""
     normalized_to = to_email.strip().lower()
     subject, text_body, html_body = _render_email_content(
+        to_email=normalized_to,
         code=code,
         purpose=purpose,
         ttl_seconds=settings.email_code_ttl_seconds,
+        logo_url=settings.email_brand_logo_url,
     )
 
     provider = (settings.email_provider or "resend").strip().lower()

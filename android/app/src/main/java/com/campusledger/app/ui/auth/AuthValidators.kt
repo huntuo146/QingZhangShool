@@ -50,10 +50,11 @@ object AuthValidators {
         ) {
             return null
         }
+        val resolvedSceneId = config.resolveSceneId(scene)
         val params = buildList {
             add("scene" to scene.trim())
             if (config.provider.isNotBlank()) add("provider" to config.provider.trim())
-            if (config.sceneId.isNotBlank()) add("sceneId" to config.sceneId.trim())
+            if (resolvedSceneId.isNotBlank()) add("sceneId" to resolvedSceneId)
             if (config.prefix.isNotBlank()) add("prefix" to config.prefix.trim())
         }
         val query = params.joinToString("&") { (k, v) ->

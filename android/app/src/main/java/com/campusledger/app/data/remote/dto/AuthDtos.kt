@@ -46,15 +46,24 @@ data class CaptchaPublicConfigOut(
     @SerializedName("enabled") val enabled: Boolean = false,
     @SerializedName("provider") val provider: String = "none",
     @SerializedName("scene_id") val sceneId: String = "",
+    @SerializedName("scene_ids") val sceneIds: Map<String, String> = emptyMap(),
     @SerializedName("prefix") val prefix: String = "",
     @SerializedName("verify_url") val verifyUrl: String = "",
     @SerializedName("scenes") val scenes: List<String> = emptyList()
 ) {
-    /** 当前场景是否需要在客户端拉起交互式人机验证（aliyun_captcha / webhook） */
+    /** 当前场景对应的真实 SceneId（优先按场景映射取，未命中回退通用 sceneId） */
+    fun resolveSceneId(scene: String): String {
+        val key = scene.trim().lowercase()
+        return sceneIds[key]?.trim()?.takeIf { it.isNotEmpty() }
+            ?: sceneIds.entries.firstOrNull { it.key.equals(key, ignoreCase = true) }?.value?.trim()?.takeIf { it.isNotEmpty() }
+            ?: sceneId.trim()
+    }
+
+    /** 当前场景是否需要在客户端拉起交互式人机验证（esa_ai_captcha / aliyun_captcha / webhook） */
     fun requiresInteractiveChallenge(scene: String): Boolean {
         if (!enabled) return false
         val p = provider.trim().lowercase()
-        if (p != "aliyun_captcha" && p != "webhook") return false
+        if (p != "esa_ai_captcha" && p != "aliyun_captcha" && p != "webhook") return false
         return scenes.any { it.equals(scene, ignoreCase = true) }
     }
 }

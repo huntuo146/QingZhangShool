@@ -72,13 +72,15 @@ class AuthRepository(
         captchaToken: String? = null,
         captchaScene: String? = null
     ): Result<SendEmailCodeResponse> = safeApiCall {
+        val cleanToken = captchaToken?.trim()?.takeIf { it.isNotEmpty() }
         api.sendEmailCode(
-            SendEmailCodeRequest(
+            body = SendEmailCodeRequest(
                 purpose = purpose,
                 email = email?.trim()?.takeIf { it.isNotEmpty() },
-                captchaToken = captchaToken?.trim()?.takeIf { it.isNotEmpty() },
+                captchaToken = cleanToken,
                 captchaScene = captchaScene?.trim()?.takeIf { it.isNotEmpty() }
-            )
+            ),
+            captchaVerifyParam = cleanToken
         )
     }
 
@@ -88,13 +90,15 @@ class AuthRepository(
         captchaToken: String? = null,
         captchaScene: String? = null
     ): Result<TokenResponse> = safeApiCall {
+        val cleanToken = captchaToken?.trim()?.takeIf { it.isNotEmpty() }
         api.login(
-            CredentialsRequest(
+            body = CredentialsRequest(
                 username = username.trim(),
                 password = password,
-                captchaToken = captchaToken?.trim()?.takeIf { it.isNotEmpty() },
+                captchaToken = cleanToken,
                 captchaScene = captchaScene?.trim()?.takeIf { it.isNotEmpty() }
-            )
+            ),
+            captchaVerifyParam = cleanToken
         )
     }.map { response ->
         persistSession(response)
@@ -109,15 +113,17 @@ class AuthRepository(
         captchaToken: String? = null,
         captchaScene: String? = null
     ): Result<TokenResponse> = safeApiCall {
+        val cleanToken = captchaToken?.trim()?.takeIf { it.isNotEmpty() }
         api.register(
-            RegisterRequest(
+            body = RegisterRequest(
                 username = username.trim(),
                 password = password,
                 email = email.trim(),
                 emailCode = emailCode.trim(),
-                captchaToken = captchaToken?.trim()?.takeIf { it.isNotEmpty() },
+                captchaToken = cleanToken,
                 captchaScene = captchaScene?.trim()?.takeIf { it.isNotEmpty() }
-            )
+            ),
+            captchaVerifyParam = cleanToken
         )
     }.map { response ->
         persistSession(response)
@@ -158,14 +164,16 @@ class AuthRepository(
         captchaToken: String? = null,
         captchaScene: String? = null
     ): Result<ResetPasswordResponse> = safeApiCall {
+        val cleanToken = captchaToken?.trim()?.takeIf { it.isNotEmpty() }
         api.resetPassword(
-            ResetPasswordRequest(
+            body = ResetPasswordRequest(
                 email = email.trim(),
                 emailCode = emailCode.trim(),
                 newPassword = newPassword,
-                captchaToken = captchaToken?.trim()?.takeIf { it.isNotEmpty() },
+                captchaToken = cleanToken,
                 captchaScene = captchaScene?.trim()?.takeIf { it.isNotEmpty() }
-            )
+            ),
+            captchaVerifyParam = cleanToken
         )
     }
 

@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>安全验证 · 轻账校园</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background-color: #F4F5F7;
+      color: #14171C;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    .wrap {
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px 16px;
+    }
+    .card {
+      width: 100%;
+      max-width: 380px;
+      background: #FFFFFF;
+      border: 1px solid #E6E8EC;
+      border-radius: 16px;
+      overflow: hidden;
+    }
+    .head {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 18px 20px 14px;
+      border-bottom: 1px solid #E6E8EC;
+    }
+    .logo {
+      width: 28px;
+      height: 28px;
+      border-radius: 7px;
+      border: 1px solid #E6E8EC;
+      display: block;
+    }
+    .brand {
+      font-size: 14px;
+      font-weight: 600;
+      color: #14171C;
+      line-height: 1.2;
+    }
+    .sub {
+      font-size: 11px;
+      color: #8A909C;
+      margin-top: 2px;
+    }
+    .body {
+      padding: 20px;
+    }
+    .title {
+      margin: 0 0 6px;
+      font-size: 16px;
+      font-weight: 600;
+      color: #14171C;
+    }
+    .desc {
+      margin: 0 0 18px;
+      font-size: 13px;
+      color: #5B6270;
+      line-height: 1.6;
+    }
+    .status {
+      padding: 12px 14px;
+      border-radius: 10px;
+      background: #F0F2F5;
+      font-size: 12px;
+      color: #5B6270;
+      line-height: 1.5;
+      margin-bottom: 14px;
+    }
+    .status.error {
+      background: #FBE7E5;
+      color: #7A1D18;
+    }
+    .status.ok {
+      background: #E3F3EA;
+      color: #0E5235;
+    }
+    .btn {
+      width: 100%;
+      height: 44px;
+      border: none;
+      border-radius: 12px;
+      background: #2D5B8C;
+      color: #FFFFFF;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+    #captcha-element {
+      margin-bottom: 12px;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <div class="head">
+        <img class="logo" src="/static/brand-logo.png" alt="轻账校园" />
+        <div>
+          <div class="brand">轻账校园</div>
+          <div class="sub">安全人机验证 · ESA</div>
+        </div>
+      </div>
+      <div class="body">
+        <h1 class="title" id="scene-title">正在进行安全验证</h1>
+        <p class="desc" id="scene-desc">请完成下方人机验证，验证通过后将自动继续当前操作。</p>
+        <div id="status-box" class="status">正在加载阿里云 ESA 安全组件…</div>
+        <div id="captcha-element"></div>
+        <button id="trigger-btn" class="btn" type="button" disabled>点击开始验证</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      var params = new URLSearchParams(window.location.search);
+      var scene = (params.get("scene") || "login").trim();
+      var prefix = (params.get("prefix") || "").trim();
+      var sceneId = (params.get("sceneId") || "").trim();
+      var region = (params.get("region") || "cn").trim();
+
+      var SCENE_LABELS = {
+        send_code: ["验证邮箱发送权限", "为防止验证码接口被恶意轰炸，请先完成拼图验证。"],
+        register: ["完成注册安全验证", "请完成验证以创建你的轻账校园账号。"],
+        login: ["完成登录安全验证", "正在通过阿里云 ESA 核验本次登录请求。"],
+        reset_password: ["完成重置密码验证", "请完成验证以继续重置登录密码。"]
+      };
+      var pair = SCENE_LABELS[scene] || SCENE_LABELS.login;
+      document.getElementById("scene-title").textContent = pair[0];
+      document.getElementById("scene-desc").textContent = pair[1];
+
+      var statusBox = document.getElementById("status-box");
+      var triggerBtn = document.getElementById("trigger-btn");
+      var captchaInstance = null;
+
+      function setStatus(text, type) {
+        statusBox.textContent = text;
+        statusBox.className = "status" + (type ? " " + type : "");
+      }
+
+      function notifySuccess(token) {
+        setStatus("验证通过，正在返回应用…", "ok");
+        if (window.CampusLedgerCaptcha && typeof window.CampusLedgerCaptcha.onSuccess === "function") {
+          window.CampusLedgerCaptcha.onSuccess(token);
+        } else if (window.parent && window.parent !== window) {
+          window.parent.postMessage({ type: "campus_captcha_success", scene: scene, token: token }, "*");
+        }
+      }
+
+      function notifyFail(reason) {
+        setStatus(reason || "人机验证未通过，请重试", "error");
+        if (window.CampusLedgerCaptcha && typeof window.CampusLedgerCaptcha.onFail === "function") {
+          window.CampusLedgerCaptcha.onFail(reason || "人机验证未通过");
+        }
+      }
+
+      if (!prefix || !sceneId) {
+        setStatus("缺少 ESA 身份标（prefix）或场景 ID（sceneId），请先在服务端 .env 中配置 ALIYUN_CAPTCHA_PREFIX。", "error");
+        return;
+      }
+
+      window.AliyunCaptchaConfig = {
+        region: region,
+        prefix: prefix
+      };
+
+      var script = document.createElement("script");
+      script.src = "https://o.alicdn.com/captcha-frontend/aliyunCaptcha/AliyunCaptcha.js";
+      script.async = true;
+      script.onload = function () {
+        if (typeof window.initAliyunCaptcha !== "function") {
+          notifyFail("阿里云验证码组件初始化失败");
+          return;
+        }
+        window.initAliyunCaptcha({
+          SceneId: sceneId,
+          mode: "popup",
+          element: "#captcha-element",
+          button: "#trigger-btn",
+          success: function (captchaVerifyParam) {
+            var token = typeof captchaVerifyParam === "string"
+              ? captchaVerifyParam
+              : (captchaVerifyParam && captchaVerifyParam.captchaVerifyParam) || "";
+            if (token) {
+              notifySuccess(token);
+            } else {
+              notifyFail("未获取到有效验签票据，请重试");
+            }
+          },
+          fail: function () {
+            notifyFail("验证未通过，请重新点击按钮尝试");
+          },
+          getInstance: function (instance) {
+            captchaInstance = instance;
+            triggerBtn.disabled = false;
+            setStatus("组件已就绪，正在自动拉起验证…", "");
+            setTimeout(function () {
+              try { triggerBtn.click(); } catch (e) {}
+            }, 120);
+          }
+        });
+      };
+      script.onerror = function () {
+        notifyFail("无法加载阿里云 ESA 验证码脚本，请检查网络后重试");
+      };
+      document.head.appendChild(script);
+    })();
+  </script>
+</body>
+</html>

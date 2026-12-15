@@ -1,0 +1,640 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>轻账校园 · 登录与注册</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100%;
+      background-color: #F4F5F7;
+      color: #14171C;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    .page {
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 32px 16px;
+    }
+    .card {
+      width: 100%;
+      max-width: 420px;
+      background-color: #FFFFFF;
+      border: 1px solid #E6E8EC;
+      border-radius: 16px;
+      overflow: hidden;
+    }
+    .card-header {
+      padding: 24px 28px 18px;
+      border-bottom: 1px solid #E6E8EC;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .brand-logo {
+      width: 36px;
+      height: 36px;
+      border-radius: 9px;
+      border: 1px solid #E6E8EC;
+      display: block;
+      flex-shrink: 0;
+    }
+    .brand-title {
+      font-size: 16px;
+      font-weight: 600;
+      color: #14171C;
+      line-height: 1.25;
+    }
+    .brand-sub {
+      font-size: 12px;
+      color: #8A909C;
+      margin-top: 2px;
+    }
+    .card-body {
+      padding: 24px 28px 26px;
+    }
+    .segmented {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      background-color: #F0F2F5;
+      border-radius: 10px;
+      padding: 3px;
+      margin-bottom: 22px;
+    }
+    .seg-btn {
+      height: 34px;
+      border: none;
+      border-radius: 8px;
+      background: transparent;
+      color: #5B6270;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+    .seg-btn.active {
+      background-color: #FFFFFF;
+      color: #14171C;
+      font-weight: 600;
+      box-shadow: 0 1px 2px rgba(20, 23, 28, 0.06);
+    }
+    .back-link {
+      display: inline-block;
+      margin-bottom: 18px;
+      font-size: 13px;
+      font-weight: 500;
+      color: #2D5B8C;
+      cursor: pointer;
+      background: none;
+      border: none;
+      padding: 0;
+    }
+    .heading {
+      margin: 0 0 6px;
+      font-size: 19px;
+      font-weight: 600;
+      color: #14171C;
+    }
+    .lead {
+      margin: 0 0 20px;
+      font-size: 13px;
+      color: #5B6270;
+      line-height: 1.6;
+    }
+    .field {
+      margin-bottom: 14px;
+    }
+    .field-label {
+      display: block;
+      font-size: 12px;
+      font-weight: 500;
+      color: #5B6270;
+      margin-bottom: 6px;
+    }
+    .input-wrap {
+      display: flex;
+      align-items: center;
+      background-color: #F0F2F5;
+      border: 1px solid transparent;
+      border-radius: 12px;
+      padding: 0 12px;
+      height: 44px;
+      transition: border-color 0.15s ease, background-color 0.15s ease;
+    }
+    .input-wrap:focus-within {
+      background-color: #FFFFFF;
+      border-color: #2D5B8C;
+    }
+    .input-wrap input {
+      flex: 1;
+      min-width: 0;
+      border: none;
+      outline: none;
+      background: transparent;
+      font-size: 14px;
+      color: #14171C;
+      height: 100%;
+    }
+    .input-wrap input::placeholder {
+      color: #8A909C;
+    }
+    .code-input {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      letter-spacing: 3px;
+      font-weight: 600;
+    }
+    .inline-action {
+      border: none;
+      background: transparent;
+      color: #2D5B8C;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      padding: 4px 2px 4px 10px;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .inline-action:disabled {
+      color: #8A909C;
+      cursor: not-allowed;
+    }
+    .helper-row {
+      display: flex;
+      justify-content: flex-end;
+      margin: -4px 0 16px;
+    }
+    .text-link {
+      border: none;
+      background: transparent;
+      color: #2D5B8C;
+      font-size: 12px;
+      cursor: pointer;
+      padding: 2px 0;
+    }
+    .banner {
+      display: none;
+      padding: 11px 13px;
+      border-radius: 10px;
+      font-size: 12px;
+      line-height: 1.55;
+      margin-bottom: 16px;
+    }
+    .banner.show { display: block; }
+    .banner.info {
+      background-color: #E3ECF6;
+      color: #173A5E;
+    }
+    .banner.error {
+      background-color: #FBE7E5;
+      color: #7A1D18;
+    }
+    .banner.ok {
+      background-color: #E3F3EA;
+      color: #0E5235;
+    }
+    .primary-btn {
+      width: 100%;
+      height: 48px;
+      border: none;
+      border-radius: 12px;
+      background-color: #2D5B8C;
+      color: #FFFFFF;
+      font-size: 15px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: opacity 0.15s ease;
+    }
+    .primary-btn:hover { opacity: 0.94; }
+    .primary-btn:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+    .card-footer {
+      padding: 14px 28px;
+      background-color: #FAFBFD;
+      border-top: 1px solid #E6E8EC;
+      font-size: 11px;
+      color: #8A909C;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <div class="card">
+      <div class="card-header">
+        <img class="brand-logo" src="/static/brand-logo.png" alt="轻账校园" />
+        <div>
+          <div class="brand-title">轻账校园</div>
+          <div class="brand-sub">每一笔都清楚，月底不慌</div>
+        </div>
+      </div>
+
+      <div class="card-body">
+        <!-- 登录 / 注册切换 -->
+        <div id="mode-tabs" class="segmented">
+          <button id="tab-login" class="seg-btn active" type="button">登录</button>
+          <button id="tab-register" class="seg-btn" type="button">注册</button>
+        </div>
+        <button id="btn-back-login" class="back-link hidden" type="button">← 返回登录</button>
+
+        <h1 class="heading" id="form-heading">欢迎回来</h1>
+        <p class="lead" id="form-lead">使用用户名或已验证邮箱登录你的账本。</p>
+
+        <div id="banner" class="banner"></div>
+
+        <form id="auth-form" novalidate>
+          <!-- 用户名（登录 / 注册显示） -->
+          <div id="field-username" class="field">
+            <label class="field-label" id="label-username" for="input-username">用户名或邮箱</label>
+            <div class="input-wrap">
+              <input id="input-username" type="text" autocomplete="username" placeholder="请输入用户名或已验证邮箱" />
+            </div>
+          </div>
+
+          <!-- 邮箱（注册 / 忘记密码显示） -->
+          <div id="field-email" class="field hidden">
+            <label class="field-label" id="label-email" for="input-email">电子邮箱</label>
+            <div class="input-wrap">
+              <input id="input-email" type="email" autocomplete="email" placeholder="用于接收 6 位验证码与找回密码" />
+            </div>
+          </div>
+
+          <!-- 邮箱验证码（注册 / 忘记密码显示） -->
+          <div id="field-code" class="field hidden">
+            <label class="field-label" for="input-code">邮箱验证码</label>
+            <div class="input-wrap">
+              <input id="input-code" class="code-input" type="text" inputmode="numeric" maxlength="6" placeholder="6 位数字验证码" />
+              <button id="btn-send-code" class="inline-action" type="button">获取验证码</button>
+            </div>
+          </div>
+
+          <!-- 密码 -->
+          <div class="field">
+            <label class="field-label" id="label-password" for="input-password">密码</label>
+            <div class="input-wrap">
+              <input id="input-password" type="password" autocomplete="current-password" placeholder="请输入密码" />
+            </div>
+          </div>
+
+          <div id="forgot-row" class="helper-row">
+            <button id="btn-forgot" class="text-link" type="button">忘记密码？</button>
+          </div>
+
+          <!-- 阿里云 ESA AI 验证码挂点 -->
+          <div id="esa-captcha-mount"></div>
+          <button id="esa-hidden-trigger" type="button" class="hidden"></button>
+
+          <button id="btn-submit" class="primary-btn" type="submit">登录</button>
+        </form>
+      </div>
+
+      <div class="card-footer">
+        <span>CampusLedger · 安全认证</span>
+        <span>ESA 边缘人机保护</span>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /**
+     * 方案 A「极简账纸」登录 / 注册 / 忘记密码 + 阿里云 ESA AI 验证码模板
+     *
+     * 使用说明：
+     * 1. 若部署在同域名后端 `/static/auth-portal.html`，页面会自动请求 `/api/v1/auth/security-config` 读取 ESA prefix 与 4 场景 SceneId。
+     * 2. 若单独托管到其他站点，可直接填写下方 CAMPUS_AUTH_CONFIG.esaPrefix 与 apiBase。
+     */
+    window.CAMPUS_AUTH_CONFIG = {
+      apiBase: "", // 同源留空；跨域可填 "https://ledger.mikufans520.top"
+      esaRegion: "cn",
+      esaPrefix: "", // 填入 ESA AI 验证码右上角身份标（例如 "esa-xxxxxxxx"），留空时自动从 security-config 获取
+      sceneIds: {
+        send_code: "ffzycnm9",
+        register: "1tqjlyi6",
+        login: "rgish1qh",
+        reset_password: "w4fgccwh"
+      }
+    };
+
+    (function () {
+      var mode = "login"; // login | register | reset
+      var cooldown = 0;
+      var cooldownTimer = null;
+      var busy = false;
+      var captchaScriptLoaded = false;
+
+      var elTabs = document.getElementById("mode-tabs");
+      var elTabLogin = document.getElementById("tab-login");
+      var elTabRegister = document.getElementById("tab-register");
+      var elBackLogin = document.getElementById("btn-back-login");
+      var elHeading = document.getElementById("form-heading");
+      var elLead = document.getElementById("form-lead");
+      var elBanner = document.getElementById("banner");
+
+      var elFieldUsername = document.getElementById("field-username");
+      var elLabelUsername = document.getElementById("label-username");
+      var elInputUsername = document.getElementById("input-username");
+      var elFieldEmail = document.getElementById("field-email");
+      var elInputEmail = document.getElementById("input-email");
+      var elFieldCode = document.getElementById("field-code");
+      var elInputCode = document.getElementById("input-code");
+      var elBtnSendCode = document.getElementById("btn-send-code");
+      var elLabelPassword = document.getElementById("label-password");
+      var elInputPassword = document.getElementById("input-password");
+      var elForgotRow = document.getElementById("forgot-row");
+      var elBtnSubmit = document.getElementById("btn-submit");
+
+      function showBanner(msg, type) {
+        if (!msg) {
+          elBanner.className = "banner";
+          elBanner.textContent = "";
+          return;
+        }
+        elBanner.textContent = msg;
+        elBanner.className = "banner show " + (type || "info");
+      }
+
+      function setMode(next) {
+        mode = next;
+        showBanner("");
+        elInputPassword.value = "";
+        elInputCode.value = "";
+
+        elTabLogin.classList.toggle("active", mode === "login");
+        elTabRegister.classList.toggle("active", mode === "register");
+        elTabs.classList.toggle("hidden", mode === "reset");
+        elBackLogin.classList.toggle("hidden", mode !== "reset");
+
+        elFieldUsername.classList.toggle("hidden", mode === "reset");
+        elFieldEmail.classList.toggle("hidden", mode === "login");
+        elFieldCode.classList.toggle("hidden", mode === "login");
+        elForgotRow.classList.toggle("hidden", mode !== "login");
+
+        if (mode === "login") {
+          elHeading.textContent = "欢迎回来";
+          elLead.textContent = "使用用户名或已验证邮箱登录你的账本。";
+          elLabelUsername.textContent = "用户名或邮箱";
+          elInputUsername.placeholder = "请输入用户名或已验证邮箱";
+          elLabelPassword.textContent = "密码";
+          elInputPassword.placeholder = "请输入密码";
+          elBtnSubmit.textContent = "登录";
+        } else if (mode === "register") {
+          elHeading.textContent = "创建新账号";
+          elLead.textContent = "完成邮箱验证，开启清晰克制的校园记账。";
+          elLabelUsername.textContent = "用户名";
+          elInputUsername.placeholder = "3–32 个字符，不能包含 @";
+          elLabelPassword.textContent = "设置密码";
+          elInputPassword.placeholder = "至少 6 位字符";
+          elBtnSubmit.textContent = "验证并注册";
+        } else {
+          elHeading.textContent = "重置登录密码";
+          elLead.textContent = "通过账号绑定的验证邮箱接收验证码并设置新密码。";
+          elLabelPassword.textContent = "新密码";
+          elInputPassword.placeholder = "请设置至少 6 位新密码";
+          elBtnSubmit.textContent = "重置密码";
+        }
+      }
+
+      function updateSendBtn() {
+        if (cooldown > 0) {
+          elBtnSendCode.disabled = true;
+          elBtnSendCode.textContent = cooldown + "s 后重发";
+        } else {
+          elBtnSendCode.disabled = busy;
+          elBtnSendCode.textContent = "获取验证码";
+        }
+      }
+
+      function startCooldown(sec) {
+        if (cooldownTimer) clearInterval(cooldownTimer);
+        cooldown = sec || 60;
+        updateSendBtn();
+        cooldownTimer = setInterval(function () {
+          cooldown -= 1;
+          if (cooldown <= 0) {
+            clearInterval(cooldownTimer);
+            cooldownTimer = null;
+            cooldown = 0;
+          }
+          updateSendBtn();
+        }, 1000);
+      }
+
+      // 动态加载后端公开安全配置（读取 prefix 与 4 场景 SceneId）
+      function loadSecurityConfig() {
+        var url = window.CAMPUS_AUTH_CONFIG.apiBase + "/api/v1/auth/security-config";
+        fetch(url)
+          .then(function (r) { return r.ok ? r.json() : null; })
+          .then(function (data) {
+            if (!data || !data.captcha) return;
+            if (data.captcha.prefix && !window.CAMPUS_AUTH_CONFIG.esaPrefix) {
+              window.CAMPUS_AUTH_CONFIG.esaPrefix = data.captcha.prefix;
+            }
+            if (data.captcha.scene_ids) {
+              Object.assign(window.CAMPUS_AUTH_CONFIG.sceneIds, data.captcha.scene_ids);
+            }
+          })
+          .catch(function () {});
+      }
+
+      function ensureCaptchaScript() {
+        return new Promise(function (resolve, reject) {
+          if (captchaScriptLoaded && typeof window.initAliyunCaptcha === "function") {
+            resolve();
+            return;
+          }
+          if (!window.CAMPUS_AUTH_CONFIG.esaPrefix) {
+            resolve(); // 未配置 prefix 时直接跳过前端弹窗
+            return;
+          }
+          window.AliyunCaptchaConfig = {
+            region: window.CAMPUS_AUTH_CONFIG.esaRegion || "cn",
+            prefix: window.CAMPUS_AUTH_CONFIG.esaPrefix
+          };
+          var s = document.createElement("script");
+          s.src = "https://o.alicdn.com/captcha-frontend/aliyunCaptcha/AliyunCaptcha.js";
+          s.async = true;
+          s.onload = function () {
+            captchaScriptLoaded = true;
+            resolve();
+          };
+          s.onerror = function () {
+            reject(new Error("阿里云 ESA 验证码脚本加载失败，请检查网络"));
+          };
+          document.head.appendChild(s);
+        });
+      }
+
+      // 按场景拉起对应 ESA AI 验证码，拿到 captchaVerifyParam 票据
+      function runEsaChallenge(scene) {
+        var prefix = window.CAMPUS_AUTH_CONFIG.esaPrefix;
+        var sceneId = (window.CAMPUS_AUTH_CONFIG.sceneIds || {})[scene];
+        if (!prefix || !sceneId) {
+          return Promise.resolve(null);
+        }
+        return ensureCaptchaScript().then(function () {
+          return new Promise(function (resolve, reject) {
+            var mount = document.getElementById("esa-captcha-mount");
+            mount.innerHTML = "";
+            var btn = document.getElementById("esa-hidden-trigger");
+            window.initAliyunCaptcha({
+              SceneId: sceneId,
+              mode: "popup",
+              element: "#esa-captcha-mount",
+              button: "#esa-hidden-trigger",
+              success: function (param) {
+                var token = typeof param === "string"
+                  ? param
+                  : (param && param.captchaVerifyParam) || "";
+                resolve(token || null);
+              },
+              fail: function () {
+                reject(new Error("人机安全验证未通过，请重试"));
+              },
+              getInstance: function () {
+                setTimeout(function () { btn.click(); }, 80);
+              }
+            });
+          });
+        });
+      }
+
+      async function postWithEsa(path, scene, bodyObj) {
+        var token = await runEsaChallenge(scene);
+        var url = window.CAMPUS_AUTH_CONFIG.apiBase + path;
+        if (token) {
+          url += (url.indexOf("?") >= 0 ? "&" : "?") + "captcha_verify_param=" + encodeURIComponent(token);
+          bodyObj.captcha_token = token;
+          bodyObj.captcha_scene = scene;
+        }
+        var resp = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(bodyObj)
+        });
+        var rawText = await resp.text();
+        var data = {};
+        try { data = JSON.parse(rawText); } catch (e) {}
+        if (!resp.ok) {
+          var verifyCode = resp.headers.get("X-Captcha-Verify-Code");
+          if (resp.status === 403 && verifyCode) {
+            throw new Error("ESA 人机验签未通过（" + verifyCode + "），请完成验证后重试");
+          }
+          throw new Error(data.detail || ("请求失败（HTTP " + resp.status + "）"));
+        }
+        return data;
+      }
+
+      elTabLogin.addEventListener("click", function () { setMode("login"); });
+      elTabRegister.addEventListener("click", function () { setMode("register"); });
+      elBackLogin.addEventListener("click", function () { setMode("login"); });
+      document.getElementById("btn-forgot").addEventListener("click", function () { setMode("reset"); });
+
+      elInputCode.addEventListener("input", function () {
+        elInputCode.value = elInputCode.value.replace(/\D/g, "").slice(0, 6);
+      });
+
+      elBtnSendCode.addEventListener("click", async function () {
+        if (busy || cooldown > 0) return;
+        var email = elInputEmail.value.trim();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+          showBanner("请输入有效的电子邮箱地址", "error");
+          return;
+        }
+        busy = true;
+        updateSendBtn();
+        showBanner("正在发送验证码…", "info");
+        try {
+          var purpose = mode === "reset" ? "reset_password" : "register";
+          var res = await postWithEsa("/api/v1/auth/email-code/send", "send_code", {
+            purpose: purpose,
+            email: email
+          });
+          startCooldown(res.cooldown_seconds || 60);
+          showBanner("验证码已发送至 " + (res.masked_email || email) + "，10 分钟内有效。", "ok");
+        } catch (err) {
+          showBanner(err.message || "验证码发送失败", "error");
+        } finally {
+          busy = false;
+          updateSendBtn();
+        }
+      });
+
+      document.getElementById("auth-form").addEventListener("submit", async function (e) {
+        e.preventDefault();
+        if (busy) return;
+        showBanner("");
+        var username = elInputUsername.value.trim();
+        var email = elInputEmail.value.trim();
+        var code = elInputCode.value.trim();
+        var password = elInputPassword.value;
+
+        if (mode === "login") {
+          if (username.length < 3) return showBanner("请输入用户名或已验证邮箱", "error");
+          if (password.length < 6) return showBanner("密码长度至少为 6 位", "error");
+        } else if (mode === "register") {
+          if (username.length < 3 || username.indexOf("@") >= 0) return showBanner("用户名需为 3–32 位且不含 @", "error");
+          if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return showBanner("请输入有效的电子邮箱地址", "error");
+          if (!/^\d{6}$/.test(code)) return showBanner("请输入 6 位数字邮箱验证码", "error");
+          if (password.length < 6) return showBanner("密码长度至少为 6 位", "error");
+        } else {
+          if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return showBanner("请输入账号绑定的电子邮箱", "error");
+          if (!/^\d{6}$/.test(code)) return showBanner("请输入 6 位数字邮箱验证码", "error");
+          if (password.length < 6) return showBanner("新密码长度至少为 6 位", "error");
+        }
+
+        busy = true;
+        elBtnSubmit.disabled = true;
+        updateSendBtn();
+        try {
+          if (mode === "login") {
+            var loginRes = await postWithEsa("/api/v1/auth/login", "login", {
+              username: username,
+              password: password
+            });
+            localStorage.setItem("campus_ledger_token", loginRes.access_token || "");
+            showBanner("登录成功，欢迎回来，" + (loginRes.user && loginRes.user.username ? loginRes.user.username : username) + "。", "ok");
+          } else if (mode === "register") {
+            var regRes = await postWithEsa("/api/v1/auth/register", "register", {
+              username: username,
+              email: email,
+              email_code: code,
+              password: password
+            });
+            localStorage.setItem("campus_ledger_token", regRes.access_token || "");
+            showBanner("注册并验证成功，账号 " + regRes.user.username + " 已登录。", "ok");
+          } else {
+            await postWithEsa("/api/v1/auth/reset-password", "reset_password", {
+              email: email,
+              email_code: code,
+              new_password: password
+            });
+            setMode("login");
+            elInputUsername.value = email;
+            showBanner("密码已重置，请使用新密码登录。", "ok");
+          }
+        } catch (err) {
+          showBanner(err.message || "操作失败，请稍后重试", "error");
+        } finally {
+          busy = false;
+          elBtnSubmit.disabled = false;
+          updateSendBtn();
+        }
+      });
+
+      loadSecurityConfig();
+      setMode("login");
+    })();
+  </script>
+</body>
+</html>
