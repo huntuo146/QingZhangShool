@@ -1639,13 +1639,14 @@ fun SettingsScreen(
         }
     }
 
-    // 设置页绑定邮箱 / 修改密码发码时的 ESA 人机验证弹层
+    // 设置页绑定邮箱 / 修改密码发码时的 ESA 无感优先人机验证
     uiState.activeCaptchaScene?.let { scene ->
         CaptchaChallengeSheet(
             config = uiState.securityConfig.captcha,
             scene = scene,
             onSuccess = viewModel::onCaptchaVerified,
-            onDismiss = viewModel::dismissCaptchaChallenge
+            onDismiss = viewModel::dismissCaptchaChallenge,
+            onError = viewModel::onCaptchaFailed
         )
     }
 

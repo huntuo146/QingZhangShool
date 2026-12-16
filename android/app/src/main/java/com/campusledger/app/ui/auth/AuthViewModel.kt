@@ -50,11 +50,24 @@ data class AuthUiState(
     val healthIsError: Boolean = false,
     val authSucceeded: Boolean = false
 ) {
+    val isVerifyingSubmitCaptcha: Boolean
+        get() = activeCaptchaScene != null && (
+            pendingAction == PendingAuthAction.LOGIN ||
+                pendingAction == PendingAuthAction.REGISTER ||
+                pendingAction == PendingAuthAction.RESET_PASSWORD
+            )
+
+    val isVerifyingSendCodeCaptcha: Boolean
+        get() = activeCaptchaScene != null && (
+            pendingAction == PendingAuthAction.SEND_REGISTER_CODE ||
+                pendingAction == PendingAuthAction.SEND_RESET_CODE
+            )
+
     val canSubmit: Boolean
-        get() = !isSubmitting
+        get() = !isSubmitting && activeCaptchaScene == null
 
     val canSendCode: Boolean
-        get() = !isSendingCode && codeCooldownSeconds <= 0 && !isSubmitting
+        get() = !isSendingCode && codeCooldownSeconds <= 0 && !isSubmitting && activeCaptchaScene == null
 }
 
 /**
@@ -157,6 +170,16 @@ class AuthViewModel(
 
     fun dismissCaptchaChallenge() {
         _uiState.update { it.copy(activeCaptchaScene = null, pendingAction = null) }
+    }
+
+    fun onCaptchaFailed(message: String) {
+        _uiState.update {
+            it.copy(
+                activeCaptchaScene = null,
+                pendingAction = null,
+                errorMessage = message.ifBlank { "安全验证未通过，请重试" }
+            )
+        }
     }
 
     // ---------------- 发送邮箱验证码 ----------------

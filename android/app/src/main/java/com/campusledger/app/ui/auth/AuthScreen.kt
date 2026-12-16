@@ -216,9 +216,9 @@ fun AuthScreen(
                         code = uiState.emailCode,
                         onCodeChange = viewModel::updateEmailCode,
                         canSend = uiState.canSendCode,
-                        isSending = uiState.isSendingCode,
+                        isSending = uiState.isSendingCode || uiState.isVerifyingSendCodeCaptcha,
                         cooldownSeconds = uiState.codeCooldownSeconds,
-                        enabled = !uiState.isSubmitting,
+                        enabled = !uiState.isSubmitting && !uiState.isVerifyingSubmitCaptcha,
                         onSendClick = viewModel::requestEmailCode,
                         onNext = { focusManager.moveFocus(FocusDirection.Down) }
                     )
@@ -263,9 +263,9 @@ fun AuthScreen(
                         code = uiState.emailCode,
                         onCodeChange = viewModel::updateEmailCode,
                         canSend = uiState.canSendCode,
-                        isSending = uiState.isSendingCode,
+                        isSending = uiState.isSendingCode || uiState.isVerifyingSendCodeCaptcha,
                         cooldownSeconds = uiState.codeCooldownSeconds,
-                        enabled = !uiState.isSubmitting,
+                        enabled = !uiState.isSubmitting && !uiState.isVerifyingSubmitCaptcha,
                         onSendClick = viewModel::requestEmailCode,
                         onNext = { focusManager.moveFocus(FocusDirection.Down) }
                     )
@@ -310,7 +310,7 @@ fun AuthScreen(
                 AuthMode.REGISTER -> "验证并注册"
                 AuthMode.RESET_PASSWORD -> "重置密码"
             },
-            loading = uiState.isSubmitting,
+            loading = uiState.isSubmitting || uiState.isVerifyingSubmitCaptcha,
             enabled = uiState.canSubmit,
             height = 52.dp,
             onClick = {
@@ -323,13 +323,14 @@ fun AuthScreen(
         Spacer(modifier = Modifier.height(32.dp))
     }
 
-    // 预留 ESA / 阿里云验证码 2.0 交互式验证弹层
+    // 无感优先、异常再弹窗的阿里云 ESA 人机验证
     uiState.activeCaptchaScene?.let { scene ->
         CaptchaChallengeSheet(
             config = uiState.securityConfig.captcha,
             scene = scene,
             onSuccess = viewModel::onCaptchaVerified,
-            onDismiss = viewModel::dismissCaptchaChallenge
+            onDismiss = viewModel::dismissCaptchaChallenge,
+            onError = viewModel::onCaptchaFailed
         )
     }
 }

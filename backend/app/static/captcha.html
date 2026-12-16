@@ -31,7 +31,7 @@
     }
     .status {
       width: 100%;
-      max-width: 340px;
+      max-width: 320px;
       padding: 10px 12px;
       border-radius: 10px;
       background: #F4F5F7;
@@ -57,14 +57,18 @@
       align-items: center;
       touch-action: none;
     }
-    /* 让阿里云嵌入式验证码贴合 App 白卡，无多余外阴影 */
-    #aliyunCaptcha-window-embed {
-      box-shadow: none !important;
-      margin: 0 auto !important;
+    /* 让阿里云二次弹窗自然融入 App 白卡，去除双层灰底遮罩与外阴影 */
+    #aliyunCaptcha-mask {
+      background: rgba(255, 255, 255, 0.01) !important;
     }
+    #aliyunCaptcha-window-popup {
+      box-shadow: none !important;
+      border-radius: 12px !important;
+    }
+    /* 隐藏触发按钮（无痕验证自动点击；仅异常失败需手动重试时展示） */
     .btn {
       width: 100%;
-      max-width: 300px;
+      max-width: 280px;
       height: 42px;
       margin-top: 10px;
       border: none;
@@ -75,22 +79,36 @@
       font-weight: 600;
       cursor: pointer;
     }
-    .btn.hidden { display: none; }
+    .btn.sr-trigger {
+      position: fixed;
+      left: -9999px;
+      top: -9999px;
+      width: 1px;
+      height: 1px;
+      opacity: 0;
+      pointer-events: none;
+    }
     .btn:disabled { opacity: 0.55; cursor: not-allowed; }
   </style>
 </head>
 <body>
   <div class="stage">
-    <div id="status-box" class="status">正在加载安全验证组件…</div>
+    <div id="status-box" class="status hidden"></div>
     <div id="captcha-element"></div>
-    <button id="trigger-btn" class="btn hidden" type="button" disabled>重新发起验证</button>
+    <button id="trigger-btn" class="btn sr-trigger" type="button">安全验证</button>
   </div>
 
   <script>
     (function () {
-      // 阻止页面本体随手势滚动，所有横向滑动完全交给拼图滑块处理
+      // 仅允许阿里云验证码弹窗/滑块区域接收触摸滑动，彻底锁死页面本体滚动
       document.addEventListener("touchmove", function (e) {
-        if (!e.target || !e.target.closest("#captcha-element")) {
+        var t = e.target;
+        var insideCaptcha = t && (
+          t.closest("#aliyunCaptcha-window-popup") ||
+          t.closest("#captcha-element") ||
+          t.closest('[id^="aliyunCaptcha-"]')
+        );
+        if (!insideCaptcha) {
           e.preventDefault();
         }
       }, { passive: false });
@@ -100,17 +118,18 @@
       var prefix = (params.get("prefix") || "").trim();
       var sceneId = (params.get("sceneId") || "").trim();
       var region = (params.get("region") || "cn").trim();
-      var forcedMode = (params.get("mode") || "").trim().toLowerCase();
-
-      // 阿里云官方规范：拼图/滑块/一点即过支持 embed 原生内嵌（无灰遮罩套娃）；
-      // 无痕验证（login / reset_password）必须使用 popup 自动静默触发。
-      var isSilentScene = (scene === "login" || scene === "reset_password");
-      var captchaMode = forcedMode === "embed" || forcedMode === "popup"
-        ? forcedMode
-        : (isSilentScene ? "popup" : "embed");
 
       var statusBox = document.getElementById("status-box");
       var triggerBtn = document.getElementById("trigger-btn");
+      var bridge = window.CampusLedgerCaptcha || null;
+
+      var finished = false;
+      var interactiveNotified = false;
+      var closeCheckTimer = null;
+      var silentWatchdog = null;
+      var pollTimer = null;
+      var observer = null;
+      var autoTriggered = false;
 
       function setStatus(text, type) {
         if (!text) {
@@ -122,30 +141,171 @@
         statusBox.className = "status" + (type ? " " + type : "");
       }
 
+      function clearTimers() {
+        if (silentWatchdog) {
+          clearTimeout(silentWatchdog);
+          silentWatchdog = null;
+        }
+        if (closeCheckTimer) {
+          clearTimeout(closeCheckTimer);
+          closeCheckTimer = null;
+        }
+        if (pollTimer) {
+          clearInterval(pollTimer);
+          pollTimer = null;
+        }
+        if (observer) {
+          try { observer.disconnect(); } catch (e) {}
+          observer = null;
+        }
+      }
+
       function notifySuccess(token) {
+        if (finished) return;
+        finished = true;
+        clearTimers();
         setStatus("验证通过，正在继续…", "ok");
-        if (window.CampusLedgerCaptcha && typeof window.CampusLedgerCaptcha.onSuccess === "function") {
-          window.CampusLedgerCaptcha.onSuccess(token);
+        if (bridge && typeof bridge.onSuccess === "function") {
+          bridge.onSuccess(token);
         } else if (window.parent && window.parent !== window) {
           window.parent.postMessage({ type: "campus_captcha_success", scene: scene, token: token }, "*");
         }
       }
 
       function notifyFail(reason) {
-        setStatus(reason || "人机验证未通过，请重试", "error");
-        if (captchaMode === "popup") {
-          triggerBtn.classList.remove("hidden");
-          triggerBtn.disabled = false;
+        if (finished) return;
+        var msg = reason || "安全验证未通过，请重试";
+        if (!interactiveNotified) {
+          // 无感静默阶段失败（如网络/超时/异常），直接结束静默并回报客户端提示
+          finished = true;
+          clearTimers();
+        } else {
+          // 已弹出二次滑块阶段单次滑错：保留弹窗，阿里云会自动刷新滑块供用户重试
+          setStatus(msg, "error");
         }
-        if (window.CampusLedgerCaptcha && typeof window.CampusLedgerCaptcha.onFail === "function") {
-          window.CampusLedgerCaptcha.onFail(reason || "人机验证未通过");
+        if (bridge && typeof bridge.onFail === "function") {
+          bridge.onFail(msg);
         }
       }
 
+      function notifyInteractiveRequired() {
+        if (finished || interactiveNotified) return;
+        interactiveNotified = true;
+        // 已升级为二次交互滑块，关闭静默阶段超时看门狗，给用户充足滑动时间
+        if (silentWatchdog) {
+          clearTimeout(silentWatchdog);
+          silentWatchdog = null;
+        }
+        setStatus("", "");
+        if (bridge && typeof bridge.onInteractiveRequired === "function") {
+          bridge.onInteractiveRequired();
+        }
+      }
+
+      function notifyCancel() {
+        if (finished) return;
+        finished = true;
+        clearTimers();
+        if (bridge && typeof bridge.onCancel === "function") {
+          bridge.onCancel();
+        }
+      }
+
+      // 检测阿里云是否渲染了可见的二次验证弹窗（滑块 / 拼图 / 图像复原等）
+      function hasVisibleInteractiveChallenge() {
+        var popup = document.getElementById("aliyunCaptcha-window-popup");
+        if (popup) {
+          var st = window.getComputedStyle(popup);
+          var rect = popup.getBoundingClientRect();
+          if (
+            st.display !== "none" &&
+            st.visibility !== "hidden" &&
+            parseFloat(st.opacity || "1") > 0.05 &&
+            rect.width >= 150 &&
+            rect.height >= 100
+          ) {
+            return true;
+          }
+        }
+        var selectors = [
+          '[id^="aliyunCaptcha-window"]',
+          '[class*="aliyunCaptcha-window"]',
+          '#aliyunCaptcha-sliding-slider',
+          '#aliyunCaptcha-img-box',
+          '#aliyunCaptcha-puzzle'
+        ];
+        var nodes = document.querySelectorAll(selectors.join(","));
+        for (var i = 0; i < nodes.length; i++) {
+          var el = nodes[i];
+          var cst = window.getComputedStyle(el);
+          var crect = el.getBoundingClientRect();
+          if (
+            cst.display !== "none" &&
+            cst.visibility !== "hidden" &&
+            parseFloat(cst.opacity || "1") > 0.05 &&
+            crect.width >= 120 &&
+            crect.height >= 40
+          ) {
+            return true;
+          }
+        }
+        return false;
+      }
+
+      function inspectDomState() {
+        if (finished) return;
+        var visible = hasVisibleInteractiveChallenge();
+        if (visible) {
+          if (closeCheckTimer) {
+            clearTimeout(closeCheckTimer);
+            closeCheckTimer = null;
+          }
+          if (!interactiveNotified) {
+            notifyInteractiveRequired();
+          }
+        } else if (interactiveNotified && !closeCheckTimer) {
+          // 用户主动点掉了阿里云自带的关闭按钮：防抖 450ms 确认不是滑块刷新闪烁
+          closeCheckTimer = setTimeout(function () {
+            closeCheckTimer = null;
+            if (!finished && !hasVisibleInteractiveChallenge()) {
+              notifyCancel();
+            }
+          }, 450);
+        }
+      }
+
+      function startDomWatcher() {
+        try {
+          observer = new MutationObserver(inspectDomState);
+          observer.observe(document.body, {
+            childList: true,
+            subtree: true,
+            attributes: true,
+            attributeFilter: ["style", "class", "hidden"]
+          });
+        } catch (e) {}
+        pollTimer = setInterval(inspectDomState, 120);
+      }
+
       if (!prefix || !sceneId) {
-        setStatus("缺少 ESA 身份标（prefix）或场景 ID（sceneId），请检查服务端配置。", "error");
+        notifyFail("缺少 ESA 身份标或场景 ID，请检查服务端配置");
         return;
       }
+
+      // 清理可能残留的旧节点
+      var oldPopup = document.getElementById("aliyunCaptcha-window-popup");
+      if (oldPopup && oldPopup.parentNode) oldPopup.parentNode.removeChild(oldPopup);
+      var oldMask = document.getElementById("aliyunCaptcha-mask");
+      if (oldMask && oldMask.parentNode) oldMask.parentNode.removeChild(oldMask);
+
+      // 静默阶段 12 秒看门狗：既没静默通过又没弹出二次滑块时自动报错释放按钮
+      silentWatchdog = setTimeout(function () {
+        if (!finished && !interactiveNotified) {
+          notifyFail("安全验证超时，请检查网络连接后重试");
+        }
+      }, 12000);
+
+      startDomWatcher();
 
       window.AliyunCaptchaConfig = {
         region: region,
@@ -157,16 +317,20 @@
       script.async = true;
       script.onload = function () {
         if (typeof window.initAliyunCaptcha !== "function") {
-          notifyFail("安全验证组件初始化失败");
+          notifyFail("安全验证组件初始化失败，请重试");
           return;
         }
 
-        var slideWidth = Math.min(316, Math.max(256, window.innerWidth - 36));
-        var options = {
+        // 所有场景统一使用 mode: "popup"：
+        // - 无痕（无感）场景正常情况在后台静默通过并直接回调 success，零打扰；
+        // - 检测异常触发风控时，阿里云自动弹出滑块/拼图二次验证，由监听器无缝唤醒 App 弹窗。
+        var slideWidth = Math.min(308, Math.max(252, window.innerWidth - 40));
+        window.initAliyunCaptcha({
           SceneId: sceneId,
-          mode: captchaMode,
+          mode: "popup",
           element: "#captcha-element",
-          immediate: true,
+          button: "#trigger-btn",
+          immediate: false,
           language: "cn",
           slideStyle: {
             width: slideWidth,
@@ -183,27 +347,18 @@
             }
           },
           fail: function () {
-            notifyFail("验证未通过，请重新拖动拼图或点击重试");
+            notifyFail("安全验证未通过，请重新拖动滑块重试");
           },
           getInstance: function () {
-            if (captchaMode === "embed") {
-              // 嵌入式拼图直接铺开，隐藏顶部提示条避免挤压视觉空间
-              setStatus("", "");
-            } else {
-              setStatus("正在进行无痕安全校验…", "");
-              triggerBtn.disabled = false;
-              setTimeout(function () {
+            if (autoTriggered || finished) return;
+            autoTriggered = true;
+            setTimeout(function () {
+              if (!finished) {
                 try { triggerBtn.click(); } catch (e) {}
-              }, 80);
-            }
+              }
+            }, 60);
           }
-        };
-
-        if (captchaMode === "popup") {
-          options.button = "#trigger-btn";
-        }
-
-        window.initAliyunCaptcha(options);
+        });
       };
       script.onerror = function () {
         notifyFail("无法加载安全验证组件，请检查网络后重试");
