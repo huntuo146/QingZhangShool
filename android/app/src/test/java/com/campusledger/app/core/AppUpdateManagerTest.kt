@@ -2,6 +2,7 @@ package com.campusledger.app.core
 
 import com.google.gson.JsonParser
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -11,46 +12,84 @@ class AppUpdateManagerTest {
 
     @Test
     fun compareVersionHandlesSemverAndVPrefix() {
-        assertTrue(AppUpdateManager.compareVersion("v3.2.0", "3.1.5") > 0)
-        assertTrue(AppUpdateManager.compareVersion("3.1.10", "3.1.9") > 0)
-        assertTrue(AppUpdateManager.compareVersion("v4.0", "3.9.9") > 0)
-        assertEquals(0, AppUpdateManager.compareVersion("v3.1.5", "3.1.5"))
-        assertTrue(AppUpdateManager.compareVersion("3.1.4", "3.1.5") < 0)
+        assertTrue(AppUpdateManager.compareVersion("v1.3", "1.2") > 0)
+        assertTrue(AppUpdateManager.compareVersion("1.2.1", "1.2") > 0)
+        assertTrue(AppUpdateManager.compareVersion("v2.0", "1.9.9") > 0)
+        assertEquals(0, AppUpdateManager.compareVersion("v1.2", "1.2"))
+        assertTrue(AppUpdateManager.compareVersion("1.1", "1.2") < 0)
     }
 
     @Test
     fun parseReleaseObjectPrefersReleaseApkAndSkipsDraft() {
         val json = """
             {
-              "tag_name": "v3.2.0",
-              "name": "轻账校园 v3.2.0",
+              "tag_name": "v1.2",
+              "name": "轻账校园 v1.2",
               "draft": false,
-              "body": "- 新增应用内检查更新",
-              "html_url": "https://github.com/huntuo146/QingZhangShool/releases/tag/v3.2.0",
+              "body": "- 新增国内镜像检查更新",
+              "html_url": "https://github.com/huntuo146/QingZhangShool/releases/tag/v1.2",
               "published_at": "2026-12-16T05:00:00Z",
               "assets": [
                 {
-                  "name": "campus-ledger-v3.2.0-debug.apk",
+                  "name": "campus-ledger-v1.2-debug.apk",
                   "size": 123456,
-                  "browser_download_url": "https://github.com/huntuo146/QingZhangShool/releases/download/v3.2.0/campus-ledger-v3.2.0-debug.apk"
+                  "browser_download_url": "https://github.com/huntuo146/QingZhangShool/releases/download/v1.2/campus-ledger-v1.2-debug.apk"
                 },
                 {
-                  "name": "campus-ledger-v3.2.0-release.apk",
+                  "name": "campus-ledger-v1.2-release.apk",
                   "size": 2516582,
-                  "browser_download_url": "https://github.com/huntuo146/QingZhangShool/releases/download/v3.2.0/campus-ledger-v3.2.0-release.apk"
+                  "browser_download_url": "https://github.com/huntuo146/QingZhangShool/releases/download/v1.2/campus-ledger-v1.2-release.apk"
                 }
               ]
             }
         """.trimIndent()
         val parsed = AppUpdateManager.parseReleaseObject(JsonParser.parseString(json).asJsonObject)
         assertNotNull(parsed)
-        assertEquals("v3.2.0", parsed!!.tagName)
-        assertEquals("3.2.0", parsed.versionName)
-        assertEquals("campus-ledger-v3.2.0-release.apk", parsed.apkName)
+        assertEquals("v1.2", parsed!!.tagName)
+        assertEquals("1.2", parsed.versionName)
+        assertEquals("campus-ledger-v1.2-release.apk", parsed.apkName)
         assertEquals(2516582L, parsed.apkSizeBytes)
 
-        val draftJson = """{"tag_name": "v3.2.1", "draft": true, "assets": []}"""
+        val draftJson = """{"tag_name": "v1.3", "draft": true, "assets": []}"""
         assertNull(AppUpdateManager.parseReleaseObject(JsonParser.parseString(draftJson).asJsonObject))
+    }
+
+    @Test
+    fun parseReleasesAtomXmlExtractsLatestTagAndApkUrl() {
+        val xml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <feed xmlns="http://www.w3.org/2005/Atom">
+              <entry>
+                <updated>2026-12-16T08:00:00Z</updated>
+                <link rel="alternate" type="text/html" href="https://github.com/huntuo146/QingZhangShool/releases/tag/v1.2"/>
+                <title>轻账校园 v1.2</title>
+                <content type="html">&lt;ul&gt;&lt;li&gt;新增国内镜像更新&lt;/li&gt;&lt;/ul&gt;</content>
+              </entry>
+            </feed>
+        """.trimIndent()
+        val parsed = AppUpdateManager.parseReleasesAtomXml(xml)
+        assertNotNull(parsed)
+        assertEquals("v1.2", parsed!!.tagName)
+        assertEquals("1.2", parsed.versionName)
+        assertEquals(
+            "https://github.com/huntuo146/QingZhangShool/releases/download/v1.2/campus-ledger-v1.2-release.apk",
+            parsed.apkDownloadUrl
+        )
+        assertTrue(parsed.releaseNotes.contains("新增国内镜像更新"))
+    }
+
+    @Test
+    fun chinaNetworkAndMirrorUrlHelpersWork() {
+        assertTrue(AppUpdateManager.isChinaNetworkEnvironment("Asia/Shanghai", "US", "en"))
+        assertTrue(AppUpdateManager.isChinaNetworkEnvironment("UTC", "CN", "en"))
+        assertFalse(AppUpdateManager.isChinaNetworkEnvironment("America/New_York", "US", "en"))
+        assertEquals(
+            "https://gh-proxy.com/https://github.com/huntuo146/QingZhangShool/releases.atom",
+            AppUpdateManager.buildMirrorUrl(
+                "https://github.com/huntuo146/QingZhangShool/releases.atom",
+                "https://gh-proxy.com/"
+            )
+        )
     }
 
     @Test

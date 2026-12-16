@@ -27,8 +27,8 @@ class Settings:
     # Resend 邮箱验证配置（适配国内 ECS 网络环境：支持边缘反代、代理、超时与重试）
     email_provider: str = "resend"
     resend_api_key: str = ""
-    resend_from_email: str = "轻账校园 <auth@yumeacg.com>"
-    email_brand_logo_url: str = "https://ledger.mikufans520.top/static/brand-logo.png"
+    resend_from_email: str = "轻账校园 <noreply@example.com>"
+    email_brand_logo_url: str = ""
     resend_api_base_url: str = "https://api.resend.com"
     resend_http_proxy: str = ""
     resend_timeout_sec: int = 12
@@ -157,11 +157,11 @@ def get_settings() -> Settings:
         email_provider=(_env_str("EMAIL_PROVIDER", "resend") or "resend").lower(),
         resend_api_key=_env_str("RESEND_API_KEY", ""),
         resend_from_email=_env_str(
-            "RESEND_FROM_EMAIL", "轻账校园 <auth@yumeacg.com>"
+            "RESEND_FROM_EMAIL", "轻账校园 <noreply@example.com>"
         ),
         email_brand_logo_url=_env_str(
             "EMAIL_BRAND_LOGO_URL",
-            "https://ledger.mikufans520.top/static/brand-logo.png",
+            "",
         ),
         resend_api_base_url=(
             _env_str("RESEND_API_BASE_URL", "https://api.resend.com")

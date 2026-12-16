@@ -1237,15 +1237,10 @@ fun SettingsScreen(
                 LedgerHairlineDivider(startIndent = 16.dp)
                 SettingsRow(
                     title = "检查更新",
-                    subtitle = if (uiState.isCheckingUpdate) {
-                        "正在从 GitHub Releases 检查最新版本…"
-                    } else {
-                        "自动获取最新 Release 安装包并拉起系统安装器"
-                    },
-                    trailingValue = if (uiState.isCheckingUpdate) "检查中…" else "检查",
+                    trailingValue = if (uiState.isCheckingUpdate) "检查中…" else null,
                     trailingValueColor = colors.brand,
                     showChevron = true,
-                    onClick = viewModel::checkAppUpdate
+                    onClick = { viewModel.checkAppUpdate() }
                 )
                 LedgerHairlineDivider(startIndent = 16.dp)
                 SettingsRow(
@@ -1788,7 +1783,11 @@ fun SettingsScreen(
                         )
                     }
                     Text(
-                        text = "点击更新将按需向你申请文件与「安装未知应用」权限，下载完成后自动拉起系统安装器。",
+                        text = if (uiState.useChinaUpdateMirror) {
+                            "当前下载通道：国内镜像加速（点击更新将按需申请文件与安装权限）"
+                        } else {
+                            "点击更新将按需向你申请文件与「安装未知应用」权限，下载完成后自动拉起系统安装器。"
+                        },
                         style = LedgerTheme.typography.caption,
                         color = colors.textTertiary
                     )
@@ -1856,6 +1855,59 @@ fun SettingsScreen(
                 TextButton(onClick = viewModel::dismissUpdateDialog) {
                     Text(
                         text = if (uiState.isDownloadingUpdate) "取消下载" else "稍后再说",
+                        style = LedgerTheme.typography.body,
+                        color = colors.textSecondary
+                    )
+                }
+            }
+        )
+    }
+
+    // 中国网络环境下 GitHub 直连长时间无响应或失败时，询问是否切换到国内镜像
+    if (uiState.mirrorPromptTrigger != null) {
+        AlertDialog(
+            onDismissRequest = viewModel::dismissMirrorPrompt,
+            containerColor = colors.sheet,
+            shape = LedgerShapes.dialog,
+            title = {
+                Text(
+                    text = "切换国内镜像",
+                    style = LedgerTheme.typography.barTitle,
+                    color = colors.textPrimary
+                )
+            },
+            text = {
+                Text(
+                    text = "当前网络环境可能无法通过 GitHub 直连下载，是否切换到国内镜像？",
+                    style = LedgerTheme.typography.bodySmall,
+                    color = colors.textSecondary
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.confirmSwitchToChinaMirror(context) { apkFile ->
+                            if (AppUpdateManager.canRequestPackageInstalls(context)) {
+                                launchApkInstaller(apkFile)
+                            } else {
+                                unknownSourcesLauncher.launch(
+                                    AppUpdateManager.buildUnknownSourcesSettingsIntent(context)
+                                )
+                            }
+                        }
+                    }
+                ) {
+                    Text(
+                        text = "切换到国内镜像",
+                        style = LedgerTheme.typography.label,
+                        color = colors.brand
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = viewModel::dismissMirrorPrompt) {
+                    Text(
+                        text = "取消",
                         style = LedgerTheme.typography.body,
                         color = colors.textSecondary
                     )

@@ -75,9 +75,9 @@ class AuthEmailAndCaptchaTest {
             provider = "esa_ai_captcha",
             sceneId = "fallback_scene",
             sceneIds = mapOf(
-                "login" to "rgish1qh",
-                "send_code" to "ffzycnm9",
-                "register" to "1tqjlyi6"
+                "login" to "scene_login_demo",
+                "send_code" to "scene_send_demo",
+                "register" to "scene_reg_demo"
             ),
             prefix = "pre_02",
             verifyUrl = "https://verify.example.com/challenge",
@@ -90,7 +90,7 @@ class AuthEmailAndCaptchaTest {
         assertNotNull(built)
         assertTrue(built!!.startsWith("https://verify.example.com/challenge?"))
         assertTrue(built.contains("scene=login"))
-        assertTrue(built.contains("sceneId=rgish1qh"))
+        assertTrue(built.contains("sceneId=scene_login_demo"))
         assertTrue(built.contains("prefix=pre_02"))
         assertNull(
             AuthValidators.buildCaptchaChallengeUrl(

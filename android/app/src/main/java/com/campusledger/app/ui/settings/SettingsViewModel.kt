@@ -39,6 +39,12 @@ sealed class PendingSettingsEmailAction {
     data object ChangePassword : PendingSettingsEmailAction()
 }
 
+/** 触发提示用户切换到国内 GitHub 镜像的阶段 */
+enum class UpdateMirrorPromptTrigger {
+    CHECK_UPDATE,
+    DOWNLOAD_APK
+}
+
 /** 设置页状态 */
 data class SettingsUiState(
     // 账号
@@ -104,7 +110,7 @@ data class SettingsUiState(
     val isClearingCache: Boolean = false,
     // 演示数据
     val isWorkingDemo: Boolean = false,
-    // 应用内自动检查更新（GitHub Releases）
+    // 应用内自动检查更新（GitHub Releases + 国内镜像容灾）
     val isCheckingUpdate: Boolean = false,
     val availableUpdate: AppReleaseInfo? = null,
     val isDownloadingUpdate: Boolean = false,
@@ -112,6 +118,8 @@ data class SettingsUiState(
     val updateTotalBytes: Long = 0L,
     val updateErrorMessage: String? = null,
     val downloadedApkFile: File? = null,
+    val useChinaUpdateMirror: Boolean = false,
+    val mirrorPromptTrigger: UpdateMirrorPromptTrigger? = null,
     val snackbarMessage: String? = null
 ) {
     /** 当前是否已配置在线 AI Key */
@@ -1360,16 +1368,45 @@ class SettingsViewModel(
         return null
     }
 
+    private var updateCheckJob: Job? = null
     private var updateDownloadJob: Job? = null
 
-    /** 检查 GitHub Releases 最新版本 APK */
-    fun checkAppUpdate() {
+    /** 检查 GitHub Releases 最新版本 APK（中国网络环境直连超时/失败时自动提示切国内镜像） */
+    fun checkAppUpdate(useMirror: Boolean = _uiState.value.useChinaUpdateMirror) {
         val state = _uiState.value
         if (state.isCheckingUpdate || state.isDownloadingUpdate) return
-        _uiState.update { it.copy(isCheckingUpdate = true, updateErrorMessage = null) }
-        viewModelScope.launch {
-            AppUpdateManager.checkLatestRelease(BuildConfig.VERSION_NAME)
-                .onSuccess { result ->
+        updateCheckJob?.cancel()
+        _uiState.update {
+            it.copy(
+                isCheckingUpdate = true,
+                updateErrorMessage = null,
+                mirrorPromptTrigger = null,
+                useChinaUpdateMirror = useMirror
+            )
+        }
+        val isChinaEnv = AppUpdateManager.isChinaNetworkEnvironment()
+        val job = viewModelScope.launch {
+            var watchdog: Job? = null
+            if (!useMirror && isChinaEnv) {
+                watchdog = viewModelScope.launch {
+                    delay(7_500L)
+                    if (_uiState.value.isCheckingUpdate && !_uiState.value.useChinaUpdateMirror) {
+                        updateCheckJob?.cancel()
+                        _uiState.update {
+                            it.copy(
+                                isCheckingUpdate = false,
+                                mirrorPromptTrigger = UpdateMirrorPromptTrigger.CHECK_UPDATE
+                            )
+                        }
+                    }
+                }
+            }
+            try {
+                AppUpdateManager.checkLatestRelease(
+                    currentVersion = BuildConfig.VERSION_NAME,
+                    useChinaMirror = useMirror
+                ).onSuccess { result ->
+                    watchdog?.cancel()
                     when (result) {
                         is UpdateCheckResult.UpdateAvailable -> {
                             _uiState.update {
@@ -1400,20 +1437,38 @@ class SettingsViewModel(
                             }
                         }
                     }
-                }
-                .onFailure { failure ->
-                    _uiState.update {
-                        it.copy(
-                            isCheckingUpdate = false,
-                            snackbarMessage = failure.message ?: "检查更新失败，请检查网络连接后重试"
-                        )
+                }.onFailure { failure ->
+                    watchdog?.cancel()
+                    if (failure is CancellationException) return@onFailure
+                    if (!useMirror && isChinaEnv) {
+                        _uiState.update {
+                            it.copy(
+                                isCheckingUpdate = false,
+                                mirrorPromptTrigger = UpdateMirrorPromptTrigger.CHECK_UPDATE
+                            )
+                        }
+                    } else {
+                        _uiState.update {
+                            it.copy(
+                                isCheckingUpdate = false,
+                                snackbarMessage = failure.message ?: "检查更新失败，请检查网络连接后重试"
+                            )
+                        }
                     }
                 }
+            } finally {
+                watchdog?.cancel()
+            }
         }
+        updateCheckJob = job
     }
 
-    /** 下载最新 Release APK，完成后通过回调交给界面拉起系统安装器 */
-    fun startUpdateDownload(context: Context, onReadyToInstall: (File) -> Unit) {
+    /** 下载最新 Release APK，支持直连长时间无响应时自动弹窗询问切换国内镜像 */
+    fun startUpdateDownload(
+        context: Context,
+        useMirror: Boolean = _uiState.value.useChinaUpdateMirror,
+        onReadyToInstall: (File) -> Unit
+    ) {
         val state = _uiState.value
         val release = state.availableUpdate ?: return
         if (state.isDownloadingUpdate) return
@@ -1430,40 +1485,95 @@ class SettingsViewModel(
                 isDownloadingUpdate = true,
                 updateDownloadedBytes = 0L,
                 updateTotalBytes = release.apkSizeBytes,
-                updateErrorMessage = null
+                updateErrorMessage = null,
+                mirrorPromptTrigger = null,
+                useChinaUpdateMirror = useMirror
             )
         }
         val appContext = context.applicationContext
-        updateDownloadJob = viewModelScope.launch {
-            AppUpdateManager.downloadApk(
-                context = appContext,
-                release = release,
-                onProgress = { downloaded, total ->
-                    _uiState.update {
-                        it.copy(
-                            updateDownloadedBytes = downloaded,
-                            updateTotalBytes = total
-                        )
+        val isChinaEnv = AppUpdateManager.isChinaNetworkEnvironment()
+        val job = viewModelScope.launch {
+            var stallWatchdog: Job? = null
+            if (!useMirror && isChinaEnv) {
+                stallWatchdog = viewModelScope.launch {
+                    delay(8_000L)
+                    val cur = _uiState.value
+                    if (cur.isDownloadingUpdate && !cur.useChinaUpdateMirror && cur.updateDownloadedBytes < 16L * 1024L) {
+                        updateDownloadJob?.cancel()
+                        _uiState.update {
+                            it.copy(
+                                isDownloadingUpdate = false,
+                                mirrorPromptTrigger = UpdateMirrorPromptTrigger.DOWNLOAD_APK
+                            )
+                        }
                     }
                 }
-            ).onSuccess { apkFile ->
-                _uiState.update {
-                    it.copy(
-                        isDownloadingUpdate = false,
-                        downloadedApkFile = apkFile,
-                        updateErrorMessage = null
-                    )
-                }
-                onReadyToInstall(apkFile)
-            }.onFailure { failure ->
-                if (failure is CancellationException) return@onFailure
-                _uiState.update {
-                    it.copy(
-                        isDownloadingUpdate = false,
-                        updateErrorMessage = failure.message ?: "下载安装包失败，请重试"
-                    )
-                }
             }
+            try {
+                AppUpdateManager.downloadApk(
+                    context = appContext,
+                    release = release,
+                    useChinaMirror = useMirror,
+                    onProgress = { downloaded, total ->
+                        _uiState.update {
+                            it.copy(
+                                updateDownloadedBytes = downloaded,
+                                updateTotalBytes = total
+                            )
+                        }
+                    }
+                ).onSuccess { apkFile ->
+                    stallWatchdog?.cancel()
+                    _uiState.update {
+                        it.copy(
+                            isDownloadingUpdate = false,
+                            downloadedApkFile = apkFile,
+                            updateErrorMessage = null
+                        )
+                    }
+                    onReadyToInstall(apkFile)
+                }.onFailure { failure ->
+                    stallWatchdog?.cancel()
+                    if (failure is CancellationException) return@onFailure
+                    if (!useMirror && isChinaEnv) {
+                        _uiState.update {
+                            it.copy(
+                                isDownloadingUpdate = false,
+                                mirrorPromptTrigger = UpdateMirrorPromptTrigger.DOWNLOAD_APK
+                            )
+                        }
+                    } else {
+                        _uiState.update {
+                            it.copy(
+                                isDownloadingUpdate = false,
+                                updateErrorMessage = failure.message ?: "下载安装包失败，请重试"
+                            )
+                        }
+                    }
+                }
+            } finally {
+                stallWatchdog?.cancel()
+            }
+        }
+        updateDownloadJob = job
+    }
+
+    /** 关闭切换国内镜像询问弹窗 */
+    fun dismissMirrorPrompt() {
+        _uiState.update { it.copy(mirrorPromptTrigger = null) }
+    }
+
+    /** 确认切换到国内镜像并自动继续检查或下载 */
+    fun confirmSwitchToChinaMirror(context: Context, onReadyToInstall: (File) -> Unit) {
+        val trigger = _uiState.value.mirrorPromptTrigger ?: return
+        _uiState.update { it.copy(mirrorPromptTrigger = null, useChinaUpdateMirror = true) }
+        when (trigger) {
+            UpdateMirrorPromptTrigger.CHECK_UPDATE -> checkAppUpdate(useMirror = true)
+            UpdateMirrorPromptTrigger.DOWNLOAD_APK -> startUpdateDownload(
+                context = context,
+                useMirror = true,
+                onReadyToInstall = onReadyToInstall
+            )
         }
     }
 
@@ -1478,7 +1588,8 @@ class SettingsViewModel(
                 updateDownloadedBytes = 0L,
                 updateTotalBytes = 0L,
                 updateErrorMessage = null,
-                downloadedApkFile = null
+                downloadedApkFile = null,
+                mirrorPromptTrigger = null
             )
         }
     }

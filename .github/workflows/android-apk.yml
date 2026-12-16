@@ -166,10 +166,19 @@ jobs:
           cp "$APK_SRC" "$APK_ASSET"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$APK_ASSET" --clobber
+            if [ -f "RELEASE_NOTES.md" ]; then
+              gh release edit "$TAG" --title "轻账校园 ${TAG}" --notes-file RELEASE_NOTES.md
+            fi
           else
-            gh release create "$TAG" "$APK_ASSET" \
-              --title "轻账校园 ${TAG}" \
-              --generate-notes
+            if [ -f "RELEASE_NOTES.md" ]; then
+              gh release create "$TAG" "$APK_ASSET" \
+                --title "轻账校园 ${TAG}" \
+                --notes-file RELEASE_NOTES.md
+            else
+              gh release create "$TAG" "$APK_ASSET" \
+                --title "轻账校园 ${TAG}" \
+                --generate-notes
+            fi
           fi
 
       - name: Upload unit test reports

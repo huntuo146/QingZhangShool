@@ -55,7 +55,7 @@ def test_esa_ai_captcha_scene_ids_and_static_assets(
     monkeypatch.setenv("ALIYUN_CAPTCHA_PREFIX", "esa-demo-prefix")
     monkeypatch.setenv(
         "ALIYUN_CAPTCHA_SCENE_IDS",
-        "send_code:ffzycnm9,register:1tqjlyi6,login:rgish1qh,reset_password:w4fgccwh",
+        "send_code:scene_send_demo,register:scene_reg_demo,login:scene_login_demo,reset_password:scene_reset_demo",
     )
     monkeypatch.setenv("CAPTCHA_VERIFY_PAGE_URL", "https://example.com/static/captcha.html")
 
@@ -65,10 +65,10 @@ def test_esa_ai_captcha_scene_ids_and_static_assets(
     assert cap["enabled"] is True
     assert cap["provider"] == "esa_ai_captcha"
     assert cap["prefix"] == "esa-demo-prefix"
-    assert cap["scene_ids"]["send_code"] == "ffzycnm9"
-    assert cap["scene_ids"]["register"] == "1tqjlyi6"
-    assert cap["scene_ids"]["login"] == "rgish1qh"
-    assert cap["scene_ids"]["reset_password"] == "w4fgccwh"
+    assert cap["scene_ids"]["send_code"] == "scene_send_demo"
+    assert cap["scene_ids"]["register"] == "scene_reg_demo"
+    assert cap["scene_ids"]["login"] == "scene_login_demo"
+    assert cap["scene_ids"]["reset_password"] == "scene_reset_demo"
 
     # 静态托管的真实 App Logo、方案 A 验证页与登录注册页均可正常访问
     logo = client.get("/static/brand-logo.png")
@@ -81,7 +81,7 @@ def test_esa_ai_captcha_scene_ids_and_static_assets(
 
     auth_page = client.get("/static/auth-portal.html")
     assert auth_page.status_code == 200
-    assert "ffzycnm9" in auth_page.text
+    assert "/api/v1/auth/security-config" in auth_page.text
 
     # esa_ai_captcha 后端兜底：缺票据直接 403，带有效 captcha_verify_param 放行
     blocked = client.post(

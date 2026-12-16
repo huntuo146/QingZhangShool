@@ -1,127 +1,127 @@
 # 轻账校园（CampusLedger）
 
-> 面向中国高校大学生的**多语言原生安卓智能记账、宿舍分账与自定义 AI 消费顾问**系统。  
-> **技术栈**：Android 原生 Kotlin（Jetpack Compose + Material 3） + Python 3.12（FastAPI + SQLAlchemy 2.0 + pandas + scikit-learn + OpenCV + RapidOCR）+ SQLite + Docker Compose + GitHub Actions CI/云编 APK。
+> 面向高校学生的**原生 Android 智能记账、宿舍 AA 分账与强脱敏自定义 AI 消费顾问**。  
+> **技术栈**：Android Kotlin（Jetpack Compose + Material 3） · Python 3.12（FastAPI + SQLAlchemy 2.0 + pandas + scikit-learn + OpenCV + RapidOCR）· SQLite · Docker Compose · GitHub Actions。
 
 ---
 
-## 一、核心功能与亮点
+## 核心特性
 
-| 模块 | 解决的大学生痛点 | 核心技术实现 |
-| :--- | :--- | :--- |
-| **1. 生活费账单洞察 & 完整日常记账** | 微信/支付宝账单难合并、月初潇洒月底吃土、日常零花与自定义分类记不清 | 支持微信 `.csv`/`.xlsx`、支付宝 `.csv` 自动识别与交易单号去重；支持手写自定义收支名称/备注/自定义分类 CRUD；三级混合分类（用户商户规则 > 校园词典 > `scikit-learn` TF-IDF + LogisticRegression）；预算 80%/100% 预警、拿铁因子分析、IQR 大额异常检测与 `scikit-learn` Ridge+线性融合月底结余预测；原生 Compose `Canvas` 甜甜圈与每日趋势图 |
-| **2. 双模式小票/外卖截图 OCR & 智能宿舍 AA 清账** | 宿舍聚餐小票长、美团/饿了么拼单带配送费与满减、几个人垫付后转账来回绕晕 | 支持纸质小票拍照（`TakePicture` + `FileProvider`）与外卖截图选图（`PickVisualMedia`）；客户端 EXIF 校正 + ≤1280px JPEG85 压缩；服务端低内存短生命周期子进程 OpenCV + RapidOCR（`Semaphore(1)` 串行保护，适合 2C2G 服务器）；支持**顶对齐/底对齐**外卖价格布局解析与总额差异 `diff_cents` 预警；全整数分（`*_cents`）最大余数法比例分摊配送费/满减；**最少转账（Min-Cash-Flow）** 算法（例如 9 笔原始欠款压至 ≤3 笔），支持两阶段单笔标记已还/撤销、复制微信群结算文案与整组一键结清 |
-| **3. 可自定义模型 & 强脱敏 AI 消费顾问** | 担心账单隐私泄露、不想被单一收费大模型锁死、没有 API Key 也想看分析 | 支持 **DeepSeek / 通义千问 / Kimi / 智谱 GLM / 硅基流动 / 本地 Ollama / 自定义 OpenAI 兼容接口**；API Key 仅使用 Android `EncryptedSharedPreferences` 加密存于本机、服务端零落盘零日志；内置 DNS/IP/IPv4-mapped IPv6 SSRF 防护与 `follow_redirects=False`；支持**按月数据库聚合分析**与**直接上传微信/支付宝导出文件两步强脱敏预览**（剥离表头实名 + 正则抹除手机号/身份证/≥12位单号/邮箱/宿舍地址/个人转账姓名）；无 Key 时可一键生成离线规则简报 |
-| **4. 轻量账号隔离 & 一键演示模式** | 多人联调与课堂答辩需要零门槛快速体验完整数据 | 用户名+密码注册登录（PBKDF2-SHA256 20 万轮哈希 + 7 天 JWT Bearer Token + 401 全局自动登出）；幂等一键载入/清除模拟大学生月度账单、预算与 402 宿舍分账组（清除时保留用户真实数据） |
+### 1. 生活费洞察与全功能日常记账
+- **微信 / 支付宝账单导入**：自动识别微信 `.csv` / `.xlsx` 与支付宝 `.csv`，按交易单号自动去重，避免重复入账。
+- **日常记账与周期账单**：支持手写收支、自定义分类管理、周期固定账单（房租 / 话费 / 会员自动生成）、全局搜索与高级筛选、按月 / 全量 CSV 导出。
+- **智能消费分析与预算预警**：三级混合自动分类（用户商户规则 > 校园词典 > `scikit-learn` TF-IDF + LogisticRegression）、预算 80% / 100% 通知预警、拿铁因子分析、IQR 大额异常检测与 Ridge + 线性融合月底结余预测。
+- **原生体验与隐私保护**：内置浅色 / 深色 / 跟随系统主题、金额一键隐身模式、原生桌面小组件（Widget）与每日记账提醒。
 
----
+### 2. 双引擎小票 / 外卖截图 OCR 与宿舍 AA 清账
+- **视觉大模型 + 本地 OCR 自动切换**：支持配置任意 OpenAI 兼容视觉模型（如 Qwen-VL / Gemini / GPT-4o）高精度识别外卖拼单与纸质小票；未配置或网络异常时**自动切换本地 RapidOCR 子进程**（`Semaphore(1)` 串行内存隔离，适合 2C2G 小内存服务器）。
+- **精准分摊与最少转账算法**：全整数分（`*_cents`）最大余数法按比例分摊配送费与满减；基于 **Min-Cash-Flow 最少转账算法**压缩宿舍多人垫付账目，支持单笔核销 / 撤销、一键复制微信群结算文案与整组结清。
 
-## 二、系统架构
+### 3. 自定义大模型与强脱敏 AI 消费顾问
+- **零绑定多模型接入**：内置 DeepSeek、通义千问、Kimi、智谱 GLM、硅基流动、本地 Ollama 及自定义 OpenAI 兼容接口；支持**自动拉取上游模型列表**、自定义分析人设、思考强度与最大输出长度配置；无 Key 时支持离线规则简报。
+- **隐私优先设计**：用户填写的 AI / 视觉 API Key 仅通过 Android `EncryptedSharedPreferences` 加密保存于本机，服务端零落盘、零日志；账单分析支持本地两步强脱敏预览（剥离实名表头并正则抹除手机号、身份证、长单号、邮箱与宿舍地址）；后端内置 DNS / IP SSRF 防护与 `follow_redirects=False`。
 
-```mermaid
-flowchart LR
-    subgraph Android["Android 客户端 (Kotlin + Jetpack Compose + Material 3)"]
-        UI["4 Tab 页面 + 设置页\n(洞察 / 账单 / 分账 / AI 顾问)"]
-        CORE["UrlNormalizer · MoneyFormat(BigDecimal)\nImageCompressor(EXIF+1280px) · SecurePrefs"]
-        NET["Retrofit + OkHttp\n动态 BaseURL · Auth 401 · 脱敏日志"]
-        UI --> CORE --> NET
-    end
-
-    subgraph Cloud["阿里云 2C2G 服务器 (宝塔 Nginx HTTPS + Docker Compose)"]
-        NGX["Nginx HTTPS 反向代理\n(独立二级域名, 不影响已有备案站点)"]
-        API["FastAPI 单 Worker (127.0.0.1:8000)\n内存限制 800MB"]
-        ML["pandas + scikit-learn\n分类 / IQR / Ridge 预测"]
-        OCR["短生命周期 RapidOCR 子进程\nSemaphore(1) · 用完即释内存"]
-        DB[("SQLite 10 表\n外键级联 + user_id 隔离")]
-        NGX --> API
-        API --> ML
-        API --> OCR
-        API --> DB
-    end
-
-    LLM["用户自选 OpenAI 兼容大模型\n(DeepSeek / Qwen / Kimi / GLM 等)"]
-
-    NET -- "HTTPS JSON / Multipart" --> NGX
-    API -- "脱敏摘要 + 当次请求 Key (不落盘)" --> LLM
-```
+### 4. 账号安全与自动化分发
+- **邮箱验证 + 无感人机防刷**：集成 Resend 邮箱验证码（内置 CID 内联 Logo 模板，适配 Gmail 与国内主流邮箱），支持强制邮箱验证注册、老账号补绑、邮箱验证码改密与忘记密码找回；支持阿里云 ESA 无感优先验证（正常用户后台静默通过零打扰，命中风控自动无缝弹出滑块二次验证）与 IP / 账号 / 全局三级防轰炸限流。
+- **应用内自动检查更新**：支持读取 GitHub Releases 最新 APK、语义版本比对、按需申请文件与「安装未知应用」权限后拉起系统安装器；中国网络环境直连超时时自动提示并切换至国内加速镜像下载。
 
 ---
 
-## 三、目录结构
+## 目录结构
 
 ```text
 .
 ├── .github/workflows/
-│   ├── backend-ci.yml         # Python 3.12 后端 50 项 pytest 自动化 CI
-│   └── android-apk.yml        # JDK 17 + Gradle 8.9 跑安卓单测并自动产出 Debug APK
-├── backend/                   # Python 3.12 + FastAPI 后端
-│   ├── Dockerfile             # 适配国内镜像源 + 构建期预热 RapidOCR ONNX 模型
-│   ├── requirements.txt
+│   ├── backend-ci.yml         # Python 3.12 后端 pytest 自动化测试
+│   └── android-apk.yml        # JDK 17 + Gradle 8.9 单元测试、R8 正式包打包与自动发布 Release
+├── android/                   # 原生 Android 客户端（Kotlin + Jetpack Compose + Material 3）
+│   ├── app/src/main/java/com/campusledger/app/
+│   │   ├── core/              # 安全存储、EndpointVault、图片压缩、更新管理、权限与通知
+│   │   ├── data/              # Retrofit / OkHttp 网络层与仓库封装
+│   │   ├── ui/                # 认证、洞察、账单、分账、AI 顾问、设置页与主题组件
+│   │   └── widget/            # 原生桌面小组件
+│   └── app/src/test/          # JVM 单元测试
+├── backend/                   # Python 3.12 + FastAPI 后端服务
+│   ├── Dockerfile             # 适配国内镜像源并预热 RapidOCR ONNX 模型
 │   ├── app/
-│   │   ├── api/               # auth / demo / bills / analytics / splits / ai
-│   │   ├── core/              # config / security (PBKDF2 + PyJWT)
-│   │   ├── db/                # SQLAlchemy 2.0 + 10 张 SQLite 表
-│   │   ├── schemas/           # Pydantic v2 契约
-│   │   └── services/          # 账单解析 / 混合分类 / 统计预测 / OCR / AA清账 / 强脱敏AI
-│   └── tests/                 # 50 项端到端 & 算法 & 安全测试（0 warnings）
-├── android/                   # 原生 Kotlin + Jetpack Compose 安卓客户端
-│   └── app/src/
-│       ├── main/java/com/campusledger/app/
-│       │   ├── core/          # UrlNormalizer / MoneyFormat / BillFileValidator / ImageCompressor / SecurePrefs
-│       │   ├── data/          # ApiService / NetworkClient / DTOs / 4 Repositories
-│       │   └── ui/            # auth / dashboard / bills / splits / ai / settings / navigation
-│       └── test/java/com/campusledger/app/   # 6 套纯 JVM 单元测试（含 MockWebServer）
-├── docker-compose.yml         # 仅监听 127.0.0.1:8000，mem_limit: 800m
-└── docs/
-    ├── deploy-baota.md        # 阿里云 2C2G 宝塔面板 10 分钟部署手册
-    └── superpowers/           # 完整设计规范与前后端实施计划
+│   │   ├── api/               # 认证、账单、分账、周期账单、预算、AI 顾问路由
+│   │   ├── core/              # 配置、数据库、JWT 安全与启动自迁移
+│   │   ├── services/          # OCR、ML 洞察、强脱敏、Resend 邮件与人机验签
+│   │   └── static/            # 无感人机验证页、网页认证页与内联 Brand Logo
+│   ├── tests/                 # 后端自动化测试套件
+│   └── .env.example           # 脱敏环境变量模板
+├── docs/                      # 部署手册与设计文档
+├── docker-compose.yml         # 生产容器编排（127.0.0.1:8000，含健康检查与内存限额）
+└── RELEASE_NOTES.md           # 当前版本发布说明
 ```
 
 ---
 
-## 四、本地运行后端与测试
+## 快速开始
 
-```powershell
-# 1. 创建虚拟环境并安装依赖（国内推荐清华 PyPI 源）
+### 一、部署后端服务（Docker Compose）
+
+1. 复制环境变量模板并按需填写自己的凭据（**切勿将真实 `.env` 提交到 Git**）：
+
+```bash
+cp backend/.env.example .env
+chmod 600 .env
+```
+
+2. 在 `.env` 中配置核心变量（均为示例占位，请替换为自己的实际值）：
+
+| 变量名 | 说明 | 示例值 |
+| :--- | :--- | :--- |
+| `JWT_SECRET_KEY` | JWT 签名密钥（建议 32 位以上随机字符串） | `replace-with-strong-random-secret` |
+| `EMAIL_PROVIDER` | 邮件驱动：`resend`（生产）或 `console`（本地调试） | `resend` |
+| `RESEND_API_KEY` | Resend 控制台颁发的 API Key | `re_your_api_key_here` |
+| `RESEND_FROM_EMAIL` | 已完成 SPF/DKIM 验证的发信地址 | `轻账校园 <noreply@example.com>` |
+| `CAPTCHA_PROVIDER` | 人机验证模式：`none` / `esa_ai_captcha` / `aliyun_captcha` / `webhook` | `none` |
+| `ALIYUN_CAPTCHA_PREFIX` | 阿里云 ESA / 验证码 2.0 身份标（启用时填写） | `esa-xxxxxxxx` |
+| `ALIYUN_CAPTCHA_SCENE_IDS` | 各场景 SceneId 映射 | `send_code:xxx,register:xxx,login:xxx,reset_password:xxx` |
+| `CAPTCHA_VERIFY_PAGE_URL` | 客户端内嵌人机验证页地址 | `https://api.example.com/static/captcha.html` |
+
+3. 启动容器并检查健康状态：
+
+```bash
+docker compose build --build-arg APT_MIRROR=mirrors.aliyun.com
+docker compose up -d
+curl http://127.0.0.1:8000/health
+```
+
+> 若部署在宝塔 Nginx / 阿里云 ESA 后方，可参考 [docs/deploy-baota.md](docs/deploy-baota.md) 配置 HTTPS 反代、长请求超时（建议 `proxy_read_timeout 130s`）与源站防穿透策略。
+
+---
+
+### 二、构建 Android 客户端
+
+#### 方式 1：GitHub Actions 云端自动构建（推荐）
+1. Fork 或克隆本仓库，在 GitHub 仓库的 **Settings → Secrets and variables → Actions → Secrets** 中按需配置：
+   - `DEFAULT_API_BASE_URL`：你的后端根地址（如 `https://api.example.com/`），编译期会经滚动掩码混淆写入 `EndpointVault`，不以明文出现在源码或 DEX 中。
+   - `RELEASE_KEYSTORE_BASE64`、`RELEASE_KEYSTORE_PASSWORD`、`RELEASE_KEY_ALIAS`、`RELEASE_KEY_PASSWORD`（可选，配置后使用自有签名正式发布）。
+2. 推送至 `main` 分支后，工作流会自动运行单元测试、构建 R8 正式包并发布至 GitHub Releases。
+
+#### 方式 2：本地 Gradle 构建（需 JDK 17 + Android SDK）
+
+```bash
+gradle -p android \
+  -PdefaultApiBaseUrl="https://api.example.com/" \
+  testDebugUnitTest assembleRelease
+```
+
+---
+
+### 三、本地运行后端测试
+
+```bash
 cd backend
-python -m venv ..\.venv
-..\.venv\Scripts\pip install -i https://pypi.tuna.tsinghua.edu.cn/simple -r requirements.txt
-
-# 2. 启动开发服务器（http://127.0.0.1:8000，Swagger 文档：/docs）
-uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
-
-# 3. 运行全量 50 项后端单元测试
-cd ..
-pytest backend/tests/ -vv
+python -m venv ../.venv
+../.venv/Scripts/pytest tests -q --ignore=tests/test_ocr.py
 ```
 
 ---
 
-## 五、阿里云 2C2G（宝塔面板）部署
+## 安全与开源声明
 
-完整图文步骤见 **[docs/deploy-baota.md](docs/deploy-baota.md)**，核心设计确保**与已有备案网站和平共处、绝不 OOM**：
-
-1. 在宝塔面板开启 **2GB Linux Swap**；
-2. 拉取仓库并执行 `docker compose up -d --build`（容器内存上限 `800m`，仅绑定 `127.0.0.1:8000`，绝不抢占宿主 80/443）；
-3. 在宝塔新增独立二级域名站点（如 `ledger.yourdomain.com`），申请免费 Let's Encrypt SSL 证书并配置反向代理至 `http://127.0.0.1:8000`（设置 `client_max_body_size 10m`、`proxy_read_timeout 90s`）；
-4. 访问 `https://ledger.yourdomain.com/health` 返回 `{"status":"ok","version":"1.0.0"}` 即部署成功。
-
----
-
-## 六、GitHub Actions 云端自动构建 APK（本地免装 Android Studio）
-
-本仓库已配置 **[.github/workflows/android-apk.yml](.github/workflows/android-apk.yml)**：
-
-- 每次推送 `android/**` 到 `main` 自动执行 `gradle -p android testDebugUnitTest assembleDebug`；
-- 也可在仓库 **Settings → Secrets and variables → Actions → Variables** 添加 `DEFAULT_API_BASE_URL`（例如 `https://ledger.yourdomain.com/`），或在 **Actions → Android APK Build → Run workflow** 手动填入默认服务器地址直接编出定制 APK；
-- 构建完成后在 Workflow 页面的 **Artifacts** 中下载 `campus-ledger-debug-apk` 即可安装到 Android 8.0+ 真机（App 登录页与设置页也支持运行时免重编随时切换服务器地址）。
-
----
-
-## 七、5 分钟课程答辩演示脚本
-
-1. **连通与轻量登录（30 秒）**：打开手机端 APK → 展开「配置服务器地址」点击「保存并测试连接」展示 HTTPS 后端 `/health` 绿灯 → 注册新账号登录进入 4 Tab 主框架。
-2. **生活费洞察与算法预测（1 分钟）**：在「洞察」空状态点击 **「一键载入模拟大学生数据」** → 展示月度收支概览、80%/100% 预算预警条、`scikit-learn` Ridge 月底结余预测（含置信度）、原生 Canvas 分类环图与每日趋势图、拿铁因子与 IQR 大额异常标记。
-3. **日常记账、导入与规则学习（1 分钟）**：切到「账单」Tab → 点右下角 **「+ 记一笔」**，新建一个自定义分类并手写记一笔自定义消费与收入；演示导入真实微信/支付宝 CSV（自动去重统计），点击一笔账单修改分类并勾选 **「记住该商户分类规则」+「同步修正历史同商户账单」**，展示历史批量回刷提示。
-4. **双模式小票/外卖 OCR & 最少转账清账（1.5 分钟）**：切到「分账」Tab → 展示 402 宿舍示例组的 **「算法优化：原需 9 笔 → 现仅需 ≤3 笔」** 清账卡，演示单笔「标记已还」/「撤销」与「复制微信结算文案」；再演示 **「拍小票」/「外卖截图」** → 压缩上传 RapidOCR → 人工微调商品、配送费与满减（展示 `diff_cents` 预警与实时每人应付试算）→ 保存分账单。
-5. **自定义 AI 模型 & 账单文件强脱敏（1 分钟）**：点右上角「设置」选择 DeepSeek/通义千问预设、填入 API Key（掩码 + 本地加密）点「测试连接」→ 切到「AI 顾问」Tab 演示 **「按月消费分析」**，以及核心亮点 **「选择微信/支付宝导出文件 → 弹出两步强脱敏预览（展示已剥离表头与脱敏计数/前 15 行样本）→ 确认发给 AI 分析」**（若无 Key 亦可展示一键离线规则简报）。
+- 本仓库已清除所有生产域名、服务器 IP、邮箱 API Key 与人机验证真实场景 ID，所有配置均通过 `.env` 或 GitHub Actions Secrets 在运行时/构建期注入。
+- 请勿在公开仓库、Issue 或 PR 中提交任何真实密钥、签名证书或个人账单数据。

@@ -315,14 +315,14 @@
      * 2. 若单独托管到其他站点，可直接填写下方 CAMPUS_AUTH_CONFIG.esaPrefix 与 apiBase。
      */
     window.CAMPUS_AUTH_CONFIG = {
-      apiBase: "", // 同源留空；跨域可填 "https://ledger.mikufans520.top"
+      apiBase: "", // 同源留空；跨域可填 "https://api.example.com"
       esaRegion: "cn",
       esaPrefix: "", // 填入 ESA AI 验证码右上角身份标（例如 "esa-xxxxxxxx"），留空时自动从 security-config 获取
       sceneIds: {
-        send_code: "ffzycnm9",
-        register: "1tqjlyi6",
-        login: "rgish1qh",
-        reset_password: "w4fgccwh"
+        send_code: "",
+        register: "",
+        login: "",
+        reset_password: ""
       }
     };
 

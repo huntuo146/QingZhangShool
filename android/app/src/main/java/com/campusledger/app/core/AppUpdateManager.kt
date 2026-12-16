@@ -23,6 +23,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.util.Locale
+import java.util.TimeZone
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.coroutineContext
 
@@ -48,35 +49,91 @@ sealed interface UpdateCheckResult {
 
 /**
  * GitHub Releases 应用内自动检查更新与 APK 安装器：
- * - 读取 `huntuo146/QingZhangShool` 最新 Release 中的 `.apk` 附件
- * - 支持语义版本号比对、流式带进度下载与完整性校验
+ * - 默认走 GitHub 官方 Releases 接口与直链下载
+ * - 内置中国网络环境识别与国内多节点 GitHub 镜像（支持拉取最新 Release 信息与加速下载 APK）
  * - 统一处理旧版 Android 存储写入权限与 Android 8+「安装未知应用」权限引导
  */
 object AppUpdateManager {
 
     const val GITHUB_REPO_URL = "https://github.com/huntuo146/QingZhangShool"
     const val GITHUB_RELEASES_PAGE_URL = "$GITHUB_REPO_URL/releases"
+    private const val GITHUB_RELEASES_ATOM_URL = "$GITHUB_REPO_URL/releases.atom"
     private const val GITHUB_LATEST_RELEASE_API =
         "https://api.github.com/repos/huntuo146/QingZhangShool/releases/latest"
     private const val GITHUB_RELEASES_LIST_API =
         "https://api.github.com/repos/huntuo146/QingZhangShool/releases?per_page=5"
 
-    private val apiClient: OkHttpClient by lazy {
+    /** 已实测可用的国内 GitHub 加速镜像池（按优先级自动故障转移） */
+    val CHINA_MIRROR_PREFIXES: List<String> = listOf(
+        "https://gh-proxy.com/",
+        "https://hk.gh-proxy.com/",
+        "https://ghproxy.cfd/"
+    )
+
+    private val CHINA_TIMEZONE_IDS: Set<String> = setOf(
+        "Asia/Shanghai",
+        "Asia/Chongqing",
+        "Asia/Harbin",
+        "Asia/Urumqi",
+        "Asia/Beijing",
+        "PRC",
+        "Asia/Hong_Kong",
+        "Asia/Macau"
+    )
+
+    private val directApiClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(20, TimeUnit.SECONDS)
+            .connectTimeout(7, TimeUnit.SECONDS)
+            .readTimeout(8, TimeUnit.SECONDS)
             .followRedirects(true)
             .followSslRedirects(true)
             .build()
     }
 
-    private val downloadClient: OkHttpClient by lazy {
+    private val mirrorApiClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
-            .connectTimeout(20, TimeUnit.SECONDS)
-            .readTimeout(60, TimeUnit.SECONDS)
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
             .followRedirects(true)
             .followSslRedirects(true)
             .build()
+    }
+
+    private val directDownloadClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(12, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .build()
+    }
+
+    private val mirrorDownloadClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(12, TimeUnit.SECONDS)
+            .readTimeout(45, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .build()
+    }
+
+    /** 判定当前设备是否处于中国网络环境（按系统时区与区域语言综合判断，零额外外部探测请求） */
+    fun isChinaNetworkEnvironment(
+        timeZoneId: String = TimeZone.getDefault().id,
+        country: String = Locale.getDefault().country,
+        language: String = Locale.getDefault().language
+    ): Boolean {
+        if (timeZoneId in CHINA_TIMEZONE_IDS) return true
+        if (country.equals("CN", ignoreCase = true)) return true
+        if (language.equals("zh", ignoreCase = true)) return true
+        return false
+    }
+
+    /** 将 GitHub 原始链接包装为国内镜像链接 */
+    fun buildMirrorUrl(rawUrl: String, mirrorPrefix: String): String {
+        val cleanedPrefix = if (mirrorPrefix.endsWith("/")) mirrorPrefix else "$mirrorPrefix/"
+        val cleanedUrl = rawUrl.trim()
+        return if (cleanedUrl.startsWith(cleanedPrefix)) cleanedUrl else cleanedPrefix + cleanedUrl
     }
 
     /** 规范化版本号（去除前缀 v/V 及空白） */
@@ -130,7 +187,6 @@ object AppUpdateManager {
             val name = asset.optString("name")
             val url = asset.optString("browser_download_url")
             if (name.endsWith(".apk", ignoreCase = true) && url.startsWith("http")) {
-                // 若存在多个 APK，优先选名称带 release 的正式包
                 if (chosenAsset == null || name.contains("release", ignoreCase = true)) {
                     chosenAsset = asset
                 }
@@ -152,14 +208,80 @@ object AppUpdateManager {
         )
     }
 
-    /** 从 GitHub Releases 接口检测是否存在更新版本 */
+    /**
+     * 解析 GitHub `releases.atom`（用于国内镜像通道在无法直连 `api.github.com` 时获取最新 Release 元信息）。
+     */
+    internal fun parseReleasesAtomXml(xml: String): AppReleaseInfo? {
+        val entryMatch = Regex("<entry>([\\s\\S]*?)</entry>").find(xml) ?: return null
+        val entry = entryMatch.groupValues[1]
+
+        val linkMatch = Regex("""href=["']([^"']*/releases/tag/([^"'/?#]+))["']""").find(entry)
+            ?: return null
+        val htmlUrl = linkMatch.groupValues[1].trim()
+        val tagName = linkMatch.groupValues[2].trim()
+        if (tagName.isBlank()) return null
+
+        val title = Regex("<title[^>]*>([\\s\\S]*?)</title>")
+            .find(entry)?.groupValues?.getOrNull(1)
+            ?.let(::unescapeXmlText)
+            ?.trim()
+            .orEmpty()
+            .ifBlank { tagName }
+
+        val updated = Regex("<updated>([\\s\\S]*?)</updated>")
+            .find(entry)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+
+        val rawContent = Regex("<content[^>]*>([\\s\\S]*?)</content>")
+            .find(entry)?.groupValues?.getOrNull(1).orEmpty()
+        val notes = stripHtmlToPlainText(unescapeXmlText(rawContent))
+
+        val apkName = "campus-ledger-$tagName-release.apk"
+        val apkDownloadUrl = "$GITHUB_REPO_URL/releases/download/$tagName/$apkName"
+
+        return AppReleaseInfo(
+            tagName = tagName,
+            versionName = normalizeVersion(tagName),
+            releaseTitle = title,
+            releaseNotes = notes,
+            htmlUrl = htmlUrl.ifBlank { "$GITHUB_REPO_URL/releases/tag/$tagName" },
+            apkName = apkName,
+            apkDownloadUrl = apkDownloadUrl,
+            apkSizeBytes = 0L,
+            publishedAt = updated
+        )
+    }
+
+    private fun unescapeXmlText(raw: String): String {
+        return raw
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&quot;", "\"")
+            .replace("&#39;", "'")
+            .replace("&amp;", "&")
+    }
+
+    private fun stripHtmlToPlainText(html: String): String {
+        return html
+            .replace(Regex("<br\\s*/?>", RegexOption.IGNORE_CASE), "\n")
+            .replace(Regex("</(p|li|h[1-6]|div|tr)>", RegexOption.IGNORE_CASE), "\n")
+            .replace(Regex("<li[^>]*>", RegexOption.IGNORE_CASE), "• ")
+            .replace(Regex("<[^>]+>"), "")
+            .replace(Regex("\n{3,}"), "\n\n")
+            .trim()
+    }
+
+    /** 从 GitHub Releases 检测是否存在更新版本（支持 GitHub 直连或国内镜像通道） */
     suspend fun checkLatestRelease(
-        currentVersion: String = BuildConfig.VERSION_NAME
+        currentVersion: String = BuildConfig.VERSION_NAME,
+        useChinaMirror: Boolean = false
     ): Result<UpdateCheckResult> = withContext(Dispatchers.IO) {
         runCatching {
-            val latest = fetchSingleRelease(GITHUB_LATEST_RELEASE_API)
-                ?: fetchFirstReleaseFromList(GITHUB_RELEASES_LIST_API)
-                ?: return@runCatching UpdateCheckResult.NoReleasePublished
+            val latest = if (useChinaMirror) {
+                fetchLatestReleaseViaChinaMirrors()
+            } else {
+                fetchSingleRelease(GITHUB_LATEST_RELEASE_API)
+                    ?: fetchFirstReleaseFromList(GITHUB_RELEASES_LIST_API)
+            } ?: return@runCatching UpdateCheckResult.NoReleasePublished
 
             if (compareVersion(latest.versionName, currentVersion) > 0) {
                 UpdateCheckResult.UpdateAvailable(latest)
@@ -172,6 +294,57 @@ object AppUpdateManager {
         }
     }
 
+    private fun fetchLatestReleaseViaChinaMirrors(): AppReleaseInfo? {
+        var lastError: Throwable? = null
+        for (mirror in CHINA_MIRROR_PREFIXES) {
+            try {
+                val atomUrl = buildMirrorUrl(GITHUB_RELEASES_ATOM_URL, mirror)
+                val req = Request.Builder()
+                    .url(atomUrl)
+                    .header("Accept", "application/atom+xml, application/xml, text/xml")
+                    .header("User-Agent", "CampusLedger-Android/${BuildConfig.VERSION_NAME}")
+                    .get()
+                    .build()
+                val parsed = mirrorApiClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) {
+                        throw IOException("镜像节点返回 HTTP ${resp.code}")
+                    }
+                    val body = resp.body?.string().orEmpty()
+                    if (body.isBlank()) return@use null
+                    parseReleasesAtomXml(body)
+                } ?: continue
+
+                // 轻量探测一次 APK 大小，便于弹窗展示准确体积
+                val detectedSize = probeApkSizeViaMirror(mirror, parsed.apkDownloadUrl)
+                return if (detectedSize > 0L) {
+                    parsed.copy(apkSizeBytes = detectedSize)
+                } else {
+                    parsed
+                }
+            } catch (e: Throwable) {
+                lastError = e
+            }
+        }
+        if (lastError != null) {
+            throw IOException("国内镜像拉取更新失败，请稍后重试或前往仓库手动下载", lastError)
+        }
+        return null
+    }
+
+    private fun probeApkSizeViaMirror(mirrorPrefix: String, rawApkUrl: String): Long {
+        return runCatching {
+            val headReq = Request.Builder()
+                .url(buildMirrorUrl(rawApkUrl, mirrorPrefix))
+                .header("User-Agent", "CampusLedger-Android/${BuildConfig.VERSION_NAME}")
+                .head()
+                .build()
+            mirrorApiClient.newCall(headReq).execute().use { resp ->
+                if (!resp.isSuccessful) 0L
+                else resp.header("Content-Length")?.toLongOrNull() ?: 0L
+            }
+        }.getOrDefault(0L)
+    }
+
     private fun fetchSingleRelease(url: String): AppReleaseInfo? {
         val req = Request.Builder()
             .url(url)
@@ -179,10 +352,10 @@ object AppUpdateManager {
             .header("User-Agent", "CampusLedger-Android/${BuildConfig.VERSION_NAME}")
             .get()
             .build()
-        apiClient.newCall(req).execute().use { resp ->
+        directApiClient.newCall(req).execute().use { resp ->
             if (resp.code == 404) return null
             if (resp.code == 403 || resp.code == 429) {
-                throw IOException("GitHub 接口访问受限，请稍后重试或点击「仓库地址」前往下载")
+                throw IOException("GitHub 接口访问受限，请稍后重试或切换国内镜像")
             }
             if (!resp.isSuccessful) {
                 throw IOException("检查更新失败（HTTP ${resp.code}），请稍后重试")
@@ -202,10 +375,10 @@ object AppUpdateManager {
             .header("User-Agent", "CampusLedger-Android/${BuildConfig.VERSION_NAME}")
             .get()
             .build()
-        apiClient.newCall(req).execute().use { resp ->
+        directApiClient.newCall(req).execute().use { resp ->
             if (resp.code == 404) return null
             if (resp.code == 403 || resp.code == 429) {
-                throw IOException("GitHub 接口访问受限，请稍后重试或点击「仓库地址」前往下载")
+                throw IOException("GitHub 接口访问受限，请稍后重试或切换国内镜像")
             }
             if (!resp.isSuccessful) {
                 throw IOException("检查更新失败（HTTP ${resp.code}），请稍后重试")
@@ -224,17 +397,17 @@ object AppUpdateManager {
         }
     }
 
-    /** 下载最新 Release APK 到应用专属下载目录，并实时回调字节进度 */
+    /** 下载最新 Release APK 到应用专属下载目录，支持 GitHub 直连或国内镜像池自动容灾 */
     suspend fun downloadApk(
         context: Context,
         release: AppReleaseInfo,
+        useChinaMirror: Boolean = false,
         onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit
     ): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
             val baseDir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
                 ?: context.cacheDir
             val updatesDir = File(baseDir, "updates").apply { mkdirs() }
-            // 清理历史残留安装包，节省机身空间
             updatesDir.listFiles()?.forEach { old ->
                 if (old.isFile && (old.name.endsWith(".apk") || old.name.endsWith(".part"))) {
                     old.delete()
@@ -247,46 +420,36 @@ object AppUpdateManager {
             val partFile = File(updatesDir, "$safeName.part")
             val finalFile = File(updatesDir, safeName)
 
-            val request = Request.Builder()
-                .url(release.apkDownloadUrl)
-                .header("Accept", "application/octet-stream")
-                .header("User-Agent", "CampusLedger-Android/${BuildConfig.VERSION_NAME}")
-                .get()
-                .build()
+            val candidateUrls = if (useChinaMirror) {
+                CHINA_MIRROR_PREFIXES.map { buildMirrorUrl(release.apkDownloadUrl, it) }
+            } else {
+                listOf(release.apkDownloadUrl)
+            }
+            val client = if (useChinaMirror) mirrorDownloadClient else directDownloadClient
 
-            downloadClient.newCall(request).execute().use { resp ->
-                if (!resp.isSuccessful) {
-                    throw IOException("下载安装包失败（HTTP ${resp.code}），可改用浏览器打开下载")
-                }
-                val body = resp.body ?: throw IOException("安装包响应为空，请重试")
-                val totalBytes = body.contentLength().takeIf { it > 0L } ?: release.apkSizeBytes
-                var downloaded = 0L
-                var lastEmitTime = 0L
-
-                onProgress(0L, totalBytes)
-                body.byteStream().use { input ->
-                    FileOutputStream(partFile).use { output ->
-                        val buffer = ByteArray(8 * 1024)
-                        while (true) {
-                            coroutineContext.ensureActive()
-                            val read = input.read(buffer)
-                            if (read == -1) break
-                            output.write(buffer, 0, read)
-                            downloaded += read
-                            val now = System.currentTimeMillis()
-                            if (now - lastEmitTime >= 100L || (totalBytes > 0L && downloaded >= totalBytes)) {
-                                lastEmitTime = now
-                                onProgress(downloaded, totalBytes)
-                            }
-                        }
-                        output.flush()
-                    }
-                }
-
-                if (downloaded <= 0L || (totalBytes > 0L && downloaded < totalBytes)) {
+            var lastError: Throwable? = null
+            var succeeded = false
+            for (downloadUrl in candidateUrls) {
+                coroutineContext.ensureActive()
+                try {
+                    streamDownloadToFile(
+                        client = client,
+                        url = downloadUrl,
+                        fallbackTotalBytes = release.apkSizeBytes,
+                        partFile = partFile,
+                        onProgress = onProgress
+                    )
+                    succeeded = true
+                    break
+                } catch (e: Throwable) {
                     partFile.delete()
-                    throw IOException("安装包下载不完整，请重试")
+                    lastError = e
+                    coroutineContext.ensureActive()
                 }
+            }
+
+            if (!succeeded) {
+                throw lastError ?: IOException("下载安装包失败，请稍后重试")
             }
 
             if (finalFile.exists()) finalFile.delete()
@@ -295,6 +458,55 @@ object AppUpdateManager {
                 partFile.delete()
             }
             finalFile
+        }
+    }
+
+    private suspend fun streamDownloadToFile(
+        client: OkHttpClient,
+        url: String,
+        fallbackTotalBytes: Long,
+        partFile: File,
+        onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit
+    ) {
+        val request = Request.Builder()
+            .url(url)
+            .header("Accept", "application/octet-stream")
+            .header("User-Agent", "CampusLedger-Android/${BuildConfig.VERSION_NAME}")
+            .get()
+            .build()
+
+        client.newCall(request).execute().use { resp ->
+            if (!resp.isSuccessful) {
+                throw IOException("下载安装包失败（HTTP ${resp.code}）")
+            }
+            val body = resp.body ?: throw IOException("安装包响应为空，请重试")
+            val totalBytes = body.contentLength().takeIf { it > 0L } ?: fallbackTotalBytes
+            var downloaded = 0L
+            var lastEmitTime = 0L
+
+            onProgress(0L, totalBytes)
+            body.byteStream().use { input ->
+                FileOutputStream(partFile).use { output ->
+                    val buffer = ByteArray(8 * 1024)
+                    while (true) {
+                        coroutineContext.ensureActive()
+                        val read = input.read(buffer)
+                        if (read == -1) break
+                        output.write(buffer, 0, read)
+                        downloaded += read
+                        val now = System.currentTimeMillis()
+                        if (now - lastEmitTime >= 100L || (totalBytes > 0L && downloaded >= totalBytes)) {
+                            lastEmitTime = now
+                            onProgress(downloaded, totalBytes)
+                        }
+                    }
+                    output.flush()
+                }
+            }
+
+            if (downloaded <= 0L || (totalBytes > 0L && downloaded < totalBytes)) {
+                throw IOException("安装包下载不完整，请重试")
+            }
         }
     }
 
