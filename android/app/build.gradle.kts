@@ -73,8 +73,8 @@ android {
         applicationId = "com.campusledger.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 14
-        versionName = "3.1.2"
+        versionCode = 15
+        versionName = "3.1.3"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

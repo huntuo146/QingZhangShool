@@ -513,9 +513,9 @@ class SettingsViewModel(
             it.copy(
                 ocrFallbackToLocal = prefs.ocrFallbackToLocal,
                 snackbarMessage = if (next) {
-                    "AI 识图失败将自动回退本地 OCR"
+                    "AI 识图失败将自动切换本地 OCR"
                 } else {
-                    "已关闭自动回退，AI 失败时直接报错"
+                    "已关闭自动切换，AI 失败时直接报错"
                 }
             )
         }

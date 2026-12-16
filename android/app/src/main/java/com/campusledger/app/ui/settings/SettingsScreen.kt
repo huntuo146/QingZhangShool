@@ -631,7 +631,7 @@ fun SettingsScreen(
                             exit = shrinkVertically() + fadeOut()
                         ) {
                             Column(verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s16)) {
-                                // 2) 本地 OCR 自动兜底
+                                // 2) 本地 OCR 自动切换
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -642,12 +642,12 @@ fun SettingsScreen(
                                         verticalArrangement = Arrangement.spacedBy(2.dp)
                                     ) {
                                         Text(
-                                            text = "本地 OCR 自动兜底",
+                                            text = "本地 OCR 自动切换",
                                             style = LedgerTheme.typography.body,
                                             color = colors.textPrimary
                                         )
                                         Text(
-                                            text = "AI 视觉未配 Key、不支持图片或请求失败时自动兜底本地 OCR",
+                                            text = "AI 视觉未配 Key、不支持图片或请求失败时自动切换本地 OCR",
                                             style = LedgerTheme.typography.caption,
                                             color = colors.textSecondary
                                         )
@@ -680,7 +680,7 @@ fun SettingsScreen(
                                 if (uiState.ocrVisionSource == AiPresets.VISION_SOURCE_FOLLOW) {
                                     Text(
                                         text = "当前跟随上方模型：${uiState.aiModelName.ifBlank { "未配置" }}" +
-                                            "（需所选模型支持图片输入，否则自动兜底本地 OCR）",
+                                            "（需所选模型支持图片输入，否则自动切换本地 OCR）",
                                         style = LedgerTheme.typography.caption,
                                         color = colors.textTertiary
                                     )

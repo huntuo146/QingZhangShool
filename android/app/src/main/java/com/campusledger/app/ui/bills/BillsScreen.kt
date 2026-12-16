@@ -1142,7 +1142,7 @@ fun BillsScreen(
                 )
                 Text(
                     text = if (uiState.ocrEngine == AiPresets.OCR_ENGINE_AI) {
-                        "优先由 AI 视觉模型直读，未配置或异常时自动兜底本地 OCR"
+                        "优先由 AI 视觉模型直读，未配置或异常时自动切换本地 OCR"
                     } else {
                         "仅使用本地 OCR 引擎离线识别，不上传给第三方 AI 模型"
                     },

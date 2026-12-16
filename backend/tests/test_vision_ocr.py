@@ -163,7 +163,7 @@ def test_ocr_ai_failure_falls_back_to_local_ocr(
     assert body["items"][0]["price_cents"] == 1500
     reason = body["fallback_reason"]
     assert isinstance(reason, str) and reason.strip()
-    assert "已自动回退本地 OCR" in reason
+    assert "已自动切换本地 OCR" in reason
     assert SECRET_KEY not in reason
     assert SECRET_KEY not in response.text
 

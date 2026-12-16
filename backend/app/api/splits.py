@@ -225,7 +225,7 @@ async def ocr_bill_image(
         return local_result.model_copy(
             update={
                 "engine_used": "local_ocr",
-                "fallback_reason": "未配置 AI 视觉模型凭据，已自动回退本地 OCR",
+                "fallback_reason": "未配置 AI 视觉模型凭据，已自动切换本地 OCR",
             }
         )
 
@@ -262,7 +262,7 @@ async def ocr_bill_image(
             update={
                 "engine_used": "local_ocr",
                 "fallback_reason": (
-                    f"AI 视觉识别失败（{sanitized_err}），已自动回退本地 OCR"
+                    f"AI 视觉识别失败（{sanitized_err}），已自动切换本地 OCR"
                 ),
             }
         )
