@@ -212,7 +212,7 @@ def send_email_code(
             detail=str(exc),
         ) from None
     return SendEmailCodeResponse(
-        message="验证码已发送，请查收邮件",
+        message="验证码已发送，请查收邮件（如长时间未收到验证码，请检查垃圾箱）",
         masked_email=masked_email,
         cooldown_seconds=cooldown_seconds,
         expires_in_seconds=ttl_seconds,

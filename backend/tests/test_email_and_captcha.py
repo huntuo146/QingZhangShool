@@ -195,6 +195,13 @@ def test_resend_http_delivery_supports_custom_base_url_proxy_and_retry(
     assert captured[1]["url"] == "https://resend-proxy.example.cn/v1/emails"
     assert captured[1]["headers"]["Authorization"] == "Bearer re_secret_never_leak_999"
     assert captured[1]["json"]["to"] == ["student@example.edu.cn"]
+    assert "cid:campus-ledger-brand-logo" in captured[1]["json"]["html"]
+    attachments = captured[1]["json"].get("attachments") or []
+    assert len(attachments) == 1
+    assert attachments[0]["content_id"] == "campus-ledger-brand-logo"
+    assert attachments[0]["content_type"] == "image/png"
+    assert len(attachments[0]["content"]) > 100
+    assert "垃圾箱" in resp.json()["message"]
 
 
 def test_email_code_cooldown_expiry_max_attempts_and_replay_protection(

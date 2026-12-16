@@ -19,7 +19,7 @@ on:
         type: string
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: android-apk-${{ github.ref }}
@@ -148,6 +148,29 @@ jobs:
           path: android/app/build/outputs/apk/release/app-release.apk
           retention-days: 30
           if-no-files-found: warn
+
+      - name: Publish GitHub Release with hardened APK
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          VERSION_NAME="$(sed -n 's/.*versionName *= *"\([^"]*\)".*/\1/p' android/app/build.gradle.kts | head -n 1)"
+          if [ -z "$VERSION_NAME" ]; then
+            echo "::error::Unable to extract versionName from android/app/build.gradle.kts"
+            exit 1
+          fi
+          TAG="v${VERSION_NAME}"
+          APK_SRC="android/app/build/outputs/apk/release/app-release.apk"
+          APK_ASSET="/tmp/campus-ledger-${TAG}-release.apk"
+          cp "$APK_SRC" "$APK_ASSET"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK_ASSET" --clobber
+          else
+            gh release create "$TAG" "$APK_ASSET" \
+              --title "轻账校园 ${TAG}" \
+              --generate-notes
+          fi
 
       - name: Upload unit test reports
         if: always()

@@ -48,6 +48,7 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -66,6 +67,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -76,10 +78,12 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.campusledger.app.BuildConfig
+import com.campusledger.app.R
 import com.campusledger.app.core.AmountFormatter
 import com.campusledger.app.core.AppPermissionSpec
 import com.campusledger.app.core.AppPermissions
 import com.campusledger.app.core.AppPermissions.findActivity
+import com.campusledger.app.core.AppUpdateManager
 import com.campusledger.app.core.DailyReminderScheduler
 import com.campusledger.app.core.LedgerNotifier
 import com.campusledger.app.ui.ai.AiPresets
@@ -176,6 +180,66 @@ fun SettingsScreen(
                 hasRequestedBefore = true
             )
         }
+    }
+
+    fun launchApkInstaller(apkFile: java.io.File) {
+        val launched = runCatching {
+            context.startActivity(AppUpdateManager.buildInstallApkIntent(context, apkFile))
+            true
+        }.getOrDefault(false)
+        if (!launched) {
+            viewModel.showUpdateMessage("拉起系统安装器失败，请检查安装权限或改用浏览器下载")
+        }
+    }
+
+    val unknownSourcesLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        if (AppUpdateManager.canRequestPackageInstalls(context)) {
+            val downloaded = uiState.downloadedApkFile
+            if (downloaded != null && downloaded.exists()) {
+                launchApkInstaller(downloaded)
+            } else if (uiState.availableUpdate != null) {
+                viewModel.startUpdateDownload(context) { apkFile ->
+                    launchApkInstaller(apkFile)
+                }
+            }
+        } else {
+            viewModel.showUpdateMessage("未开启「安装未知应用」权限，暂无法拉起安装器")
+        }
+    }
+
+    fun requestInstallPermissionOrDownload() {
+        if (!AppUpdateManager.canRequestPackageInstalls(context)) {
+            viewModel.showUpdateMessage("请开启「允许来自此来源的应用」，返回后将自动继续更新")
+            unknownSourcesLauncher.launch(AppUpdateManager.buildUnknownSourcesSettingsIntent(context))
+            return
+        }
+        viewModel.startUpdateDownload(context) { apkFile ->
+            if (AppUpdateManager.canRequestPackageInstalls(context)) {
+                launchApkInstaller(apkFile)
+            } else {
+                unknownSourcesLauncher.launch(AppUpdateManager.buildUnknownSourcesSettingsIntent(context))
+            }
+        }
+    }
+
+    val updateStoragePermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            requestInstallPermissionOrDownload()
+        } else {
+            viewModel.showUpdateMessage("需要文件写入权限才能保存更新安装包")
+        }
+    }
+
+    fun triggerUpdateWithPermissions() {
+        if (AppUpdateManager.needsLegacyStoragePermission(context)) {
+            updateStoragePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+            return
+        }
+        requestInstallPermissionOrDownload()
     }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
@@ -1168,7 +1232,40 @@ fun SettingsScreen(
                 LedgerHairlineDivider(startIndent = 16.dp)
                 SettingsRow(
                     title = "版本",
-                    trailingValue = BuildConfig.VERSION_NAME
+                    trailingValue = "v${BuildConfig.VERSION_NAME}"
+                )
+                LedgerHairlineDivider(startIndent = 16.dp)
+                SettingsRow(
+                    title = "检查更新",
+                    subtitle = if (uiState.isCheckingUpdate) {
+                        "正在从 GitHub Releases 检查最新版本…"
+                    } else {
+                        "自动获取最新 Release 安装包并拉起系统安装器"
+                    },
+                    trailingValue = if (uiState.isCheckingUpdate) "检查中…" else "检查",
+                    trailingValueColor = colors.brand,
+                    showChevron = true,
+                    onClick = viewModel::checkAppUpdate
+                )
+                LedgerHairlineDivider(startIndent = 16.dp)
+                SettingsRow(
+                    title = "仓库地址",
+                    subtitle = "github.com/huntuo146/QingZhangShool",
+                    leading = {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_github_logo),
+                            contentDescription = "GitHub",
+                            tint = colors.textPrimary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    },
+                    trailingValue = "GitHub",
+                    showChevron = true,
+                    onClick = {
+                        if (!AppUpdateManager.openExternalUrl(context, AppUpdateManager.GITHUB_REPO_URL)) {
+                            onShowSnackbar("未检测到可用浏览器")
+                        }
+                    }
                 )
                 LedgerHairlineDivider(startIndent = 16.dp)
                 SettingsRow(
@@ -1647,6 +1744,123 @@ fun SettingsScreen(
             onSuccess = viewModel::onCaptchaVerified,
             onDismiss = viewModel::dismissCaptchaChallenge,
             onError = viewModel::onCaptchaFailed
+        )
+    }
+
+    // 应用内检查更新弹窗（支持文件/安装权限引导、下载进度与系统安装器拉起）
+    uiState.availableUpdate?.let { release ->
+        val progress = if (uiState.updateTotalBytes > 0L) {
+            (uiState.updateDownloadedBytes.toFloat() / uiState.updateTotalBytes.toFloat()).coerceIn(0f, 1f)
+        } else {
+            null
+        }
+        val alreadyDownloaded = uiState.downloadedApkFile?.exists() == true
+        AlertDialog(
+            onDismissRequest = {
+                if (!uiState.isDownloadingUpdate) viewModel.dismissUpdateDialog()
+            },
+            containerColor = colors.sheet,
+            shape = LedgerShapes.dialog,
+            title = {
+                Text(
+                    text = "发现新版本 ${release.tagName}",
+                    style = LedgerTheme.typography.barTitle,
+                    color = colors.textPrimary
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "当前版本 v${BuildConfig.VERSION_NAME} → 最新版本 ${release.tagName}（${AppUpdateManager.formatFileSize(release.apkSizeBytes)}）",
+                        style = LedgerTheme.typography.caption,
+                        color = colors.textSecondary
+                    )
+                    if (release.releaseNotes.isNotBlank()) {
+                        Text(
+                            text = release.releaseNotes,
+                            style = LedgerTheme.typography.bodySmall,
+                            color = colors.textPrimary
+                        )
+                    }
+                    Text(
+                        text = "点击更新将按需向你申请文件与「安装未知应用」权限，下载完成后自动拉起系统安装器。",
+                        style = LedgerTheme.typography.caption,
+                        color = colors.textTertiary
+                    )
+                    if (uiState.isDownloadingUpdate) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (progress != null) {
+                                LinearProgressIndicator(
+                                    progress = { progress },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    color = colors.brand
+                                )
+                                val percent = (progress * 100).toInt()
+                                Text(
+                                    text = "正在下载安装包… $percent%（${AppUpdateManager.formatFileSize(uiState.updateDownloadedBytes)} / ${AppUpdateManager.formatFileSize(uiState.updateTotalBytes)}）",
+                                    style = LedgerTheme.typography.caption,
+                                    color = colors.textSecondary
+                                )
+                            } else {
+                                LinearProgressIndicator(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    color = colors.brand
+                                )
+                                Text(
+                                    text = "正在下载安装包… ${AppUpdateManager.formatFileSize(uiState.updateDownloadedBytes)}",
+                                    style = LedgerTheme.typography.caption,
+                                    color = colors.textSecondary
+                                )
+                            }
+                        }
+                    }
+                    uiState.updateErrorMessage?.let { err ->
+                        LedgerBanner(title = err, tone = BannerTone.Danger)
+                        TextButton(
+                            onClick = {
+                                AppUpdateManager.openExternalUrl(context, release.htmlUrl)
+                            }
+                        ) {
+                            Text(
+                                text = "在浏览器中打开 Release 页面下载",
+                                style = LedgerTheme.typography.caption,
+                                color = colors.brand
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !uiState.isDownloadingUpdate,
+                    onClick = { triggerUpdateWithPermissions() }
+                ) {
+                    Text(
+                        text = when {
+                            uiState.isDownloadingUpdate -> "下载中…"
+                            alreadyDownloaded -> "立即安装"
+                            uiState.updateErrorMessage != null -> "重试下载"
+                            else -> "立即更新"
+                        },
+                        style = LedgerTheme.typography.label,
+                        color = if (uiState.isDownloadingUpdate) colors.textTertiary else colors.brand
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = viewModel::dismissUpdateDialog) {
+                    Text(
+                        text = if (uiState.isDownloadingUpdate) "取消下载" else "稍后再说",
+                        style = LedgerTheme.typography.body,
+                        color = colors.textSecondary
+                    )
+                }
+            }
         )
     }
 

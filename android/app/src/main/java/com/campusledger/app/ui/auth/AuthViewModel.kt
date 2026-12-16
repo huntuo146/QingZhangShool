@@ -237,7 +237,7 @@ class AuthViewModel(
                     it.copy(
                         isSendingCode = false,
                         errorMessage = null,
-                        infoMessage = "验证码已发送至 $target，请在 10 分钟内查收邮件"
+                        infoMessage = "验证码已发送至 $target，请在 10 分钟内查收邮件（如长时间未收到验证码，请检查垃圾箱）"
                     )
                 }
             }.onFailure { err ->

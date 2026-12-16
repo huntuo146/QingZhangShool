@@ -2,15 +2,33 @@
 
 from __future__ import annotations
 
+import base64
 import logging
 import time
 from dataclasses import dataclass
+from functools import lru_cache
+from pathlib import Path
 
 import httpx
 
 from app.core.config import Settings
 
 logger = logging.getLogger(__name__)
+_INLINE_LOGO_CID = "campus-ledger-brand-logo"
+_STATIC_BRAND_LOGO_PATH = Path(__file__).resolve().parents[1] / "static" / "brand-logo.png"
+
+
+@lru_cache(maxsize=1)
+def _load_inline_brand_logo_base64() -> str | None:
+    """读取本地 App Logo 并转为 Base64，供 Resend 通过 MIME CID 内联嵌入，避免 Gmail 代理拦图。"""
+    try:
+        if _STATIC_BRAND_LOGO_PATH.is_file():
+            raw = _STATIC_BRAND_LOGO_PATH.read_bytes()
+            if raw:
+                return base64.b64encode(raw).decode("ascii")
+    except OSError:
+        logger.warning("读取内联邮件 Logo 失败：%s", _STATIC_BRAND_LOGO_PATH)
+    return None
 
 
 class EmailConfigError(RuntimeError):
@@ -192,14 +210,18 @@ def send_verification_email(
     purpose: str,
     settings: Settings,
 ) -> None:
-    """发送邮箱验证码；支持 console 模式与 Resend REST API（含国内网络代理/反代/重试）。"""
+    """发送邮箱验证码；支持 console 模式与 Resend REST API（含 CID 内联 Logo 与国内重试）。"""
     normalized_to = to_email.strip().lower()
+    inline_logo_b64 = _load_inline_brand_logo_base64()
+    effective_logo_src = (
+        f"cid:{_INLINE_LOGO_CID}" if inline_logo_b64 else settings.email_brand_logo_url
+    )
     subject, text_body, html_body = _render_email_content(
         to_email=normalized_to,
         code=code,
         purpose=purpose,
         ttl_seconds=settings.email_code_ttl_seconds,
-        logo_url=settings.email_brand_logo_url,
+        logo_url=effective_logo_src,
     )
 
     provider = (settings.email_provider or "resend").strip().lower()
@@ -232,13 +254,22 @@ def send_verification_email(
 
     base_url = (settings.resend_api_base_url or "https://api.resend.com").strip().rstrip("/")
     endpoint = f"{base_url}/emails"
-    payload = {
+    payload: dict[str, object] = {
         "from": from_email,
         "to": [normalized_to],
         "subject": subject,
         "html": html_body,
         "text": text_body,
     }
+    if inline_logo_b64:
+        payload["attachments"] = [
+            {
+                "filename": "brand-logo.png",
+                "content": inline_logo_b64,
+                "content_type": "image/png",
+                "content_id": _INLINE_LOGO_CID,
+            }
+        ]
     headers = {
         "Authorization": f"Bearer {api_key}",
         "Content-Type": "application/json",

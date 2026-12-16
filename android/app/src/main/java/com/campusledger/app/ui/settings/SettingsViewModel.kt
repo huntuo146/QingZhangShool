@@ -1,10 +1,15 @@
 package com.campusledger.app.ui.settings
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.campusledger.app.BuildConfig
 import com.campusledger.app.core.AppPreferences
+import com.campusledger.app.core.AppReleaseInfo
+import com.campusledger.app.core.AppUpdateManager
 import com.campusledger.app.core.SecurePrefs
+import com.campusledger.app.core.UpdateCheckResult
 import com.campusledger.app.core.UrlNormalizer
 import com.campusledger.app.data.remote.dto.AuthSecurityConfigOut
 import com.campusledger.app.data.repository.AiRepository
@@ -12,6 +17,7 @@ import com.campusledger.app.data.repository.AuthRepository
 import com.campusledger.app.data.repository.BillRepository
 import com.campusledger.app.ui.ai.AiPresets
 import com.campusledger.app.ui.auth.AuthValidators
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -98,6 +104,14 @@ data class SettingsUiState(
     val isClearingCache: Boolean = false,
     // 演示数据
     val isWorkingDemo: Boolean = false,
+    // 应用内自动检查更新（GitHub Releases）
+    val isCheckingUpdate: Boolean = false,
+    val availableUpdate: AppReleaseInfo? = null,
+    val isDownloadingUpdate: Boolean = false,
+    val updateDownloadedBytes: Long = 0L,
+    val updateTotalBytes: Long = 0L,
+    val updateErrorMessage: String? = null,
+    val downloadedApkFile: File? = null,
     val snackbarMessage: String? = null
 ) {
     /** 当前是否已配置在线 AI Key */
@@ -1016,7 +1030,7 @@ class SettingsViewModel(
                 _uiState.update {
                     it.copy(
                         isSendingEmailCode = false,
-                        snackbarMessage = "验证码已发送至 $target，请查收邮件"
+                        snackbarMessage = "验证码已发送至 $target，请查收邮件（如长时间未收到验证码，请检查垃圾箱）"
                     )
                 }
             }.onFailure { failure ->
@@ -1117,7 +1131,7 @@ class SettingsViewModel(
                 _uiState.update {
                     it.copy(
                         isSendingEmailCode = false,
-                        snackbarMessage = "验证码已发送至 $target，请查收邮件"
+                        snackbarMessage = "验证码已发送至 $target，请查收邮件（如长时间未收到验证码，请检查垃圾箱）"
                     )
                 }
             }.onFailure { failure ->
@@ -1344,6 +1358,133 @@ class SettingsViewModel(
 
         _uiState.update { it.copy(aiBaseUrl = baseUrl) }
         return null
+    }
+
+    private var updateDownloadJob: Job? = null
+
+    /** 检查 GitHub Releases 最新版本 APK */
+    fun checkAppUpdate() {
+        val state = _uiState.value
+        if (state.isCheckingUpdate || state.isDownloadingUpdate) return
+        _uiState.update { it.copy(isCheckingUpdate = true, updateErrorMessage = null) }
+        viewModelScope.launch {
+            AppUpdateManager.checkLatestRelease(BuildConfig.VERSION_NAME)
+                .onSuccess { result ->
+                    when (result) {
+                        is UpdateCheckResult.UpdateAvailable -> {
+                            _uiState.update {
+                                it.copy(
+                                    isCheckingUpdate = false,
+                                    availableUpdate = result.release,
+                                    downloadedApkFile = null,
+                                    updateDownloadedBytes = 0L,
+                                    updateTotalBytes = result.release.apkSizeBytes,
+                                    updateErrorMessage = null
+                                )
+                            }
+                        }
+                        is UpdateCheckResult.UpToDate -> {
+                            _uiState.update {
+                                it.copy(
+                                    isCheckingUpdate = false,
+                                    snackbarMessage = "当前已是最新版本（v${result.currentVersion}）"
+                                )
+                            }
+                        }
+                        UpdateCheckResult.NoReleasePublished -> {
+                            _uiState.update {
+                                it.copy(
+                                    isCheckingUpdate = false,
+                                    snackbarMessage = "仓库暂未发布 Release 安装包，可点击「仓库地址」查看"
+                                )
+                            }
+                        }
+                    }
+                }
+                .onFailure { failure ->
+                    _uiState.update {
+                        it.copy(
+                            isCheckingUpdate = false,
+                            snackbarMessage = failure.message ?: "检查更新失败，请检查网络连接后重试"
+                        )
+                    }
+                }
+        }
+    }
+
+    /** 下载最新 Release APK，完成后通过回调交给界面拉起系统安装器 */
+    fun startUpdateDownload(context: Context, onReadyToInstall: (File) -> Unit) {
+        val state = _uiState.value
+        val release = state.availableUpdate ?: return
+        if (state.isDownloadingUpdate) return
+
+        val existing = state.downloadedApkFile
+        if (existing != null && existing.exists() && existing.length() > 0L) {
+            onReadyToInstall(existing)
+            return
+        }
+
+        updateDownloadJob?.cancel()
+        _uiState.update {
+            it.copy(
+                isDownloadingUpdate = true,
+                updateDownloadedBytes = 0L,
+                updateTotalBytes = release.apkSizeBytes,
+                updateErrorMessage = null
+            )
+        }
+        val appContext = context.applicationContext
+        updateDownloadJob = viewModelScope.launch {
+            AppUpdateManager.downloadApk(
+                context = appContext,
+                release = release,
+                onProgress = { downloaded, total ->
+                    _uiState.update {
+                        it.copy(
+                            updateDownloadedBytes = downloaded,
+                            updateTotalBytes = total
+                        )
+                    }
+                }
+            ).onSuccess { apkFile ->
+                _uiState.update {
+                    it.copy(
+                        isDownloadingUpdate = false,
+                        downloadedApkFile = apkFile,
+                        updateErrorMessage = null
+                    )
+                }
+                onReadyToInstall(apkFile)
+            }.onFailure { failure ->
+                if (failure is CancellationException) return@onFailure
+                _uiState.update {
+                    it.copy(
+                        isDownloadingUpdate = false,
+                        updateErrorMessage = failure.message ?: "下载安装包失败，请重试"
+                    )
+                }
+            }
+        }
+    }
+
+    /** 取消下载并关闭更新弹窗 */
+    fun dismissUpdateDialog() {
+        updateDownloadJob?.cancel()
+        updateDownloadJob = null
+        _uiState.update {
+            it.copy(
+                availableUpdate = null,
+                isDownloadingUpdate = false,
+                updateDownloadedBytes = 0L,
+                updateTotalBytes = 0L,
+                updateErrorMessage = null,
+                downloadedApkFile = null
+            )
+        }
+    }
+
+    fun showUpdateMessage(message: String) {
+        _uiState.update { it.copy(snackbarMessage = message) }
     }
 
     private fun isTempImageFile(file: File): Boolean {

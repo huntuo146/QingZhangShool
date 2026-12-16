@@ -16,6 +16,12 @@
     <uses-permission
         android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
+    <!-- Android 8~9 下载更新包到外部目录时需要写入权限 -->
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="28" />
+    <!-- Android 8+ 应用内下载 APK 后拉起系统安装器 -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- Android 13+ 通知权限：用于本月消费接近/超出预算时的预警提醒 -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />

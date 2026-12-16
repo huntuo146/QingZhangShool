@@ -561,7 +561,7 @@
             email: email
           });
           startCooldown(res.cooldown_seconds || 60);
-          showBanner("验证码已发送至 " + (res.masked_email || email) + "，10 分钟内有效。", "ok");
+          showBanner("验证码已发送至 " + (res.masked_email || email) + "，10 分钟内有效。如长时间未收到验证码，请检查垃圾箱。", "ok");
         } catch (err) {
           showBanner(err.message || "验证码发送失败", "error");
         } finally {
