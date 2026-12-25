@@ -5,13 +5,14 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pandas as pd
 
 from app.schemas.ai import DesensitizedBillRowOut, RedactionStatsOut
-from app.services.bill_parser import parse_bill_file
+from app.services.bill_parser import BillParseResult, parse_bill_file, parse_bill_path
 from app.services.categorizer import HybridCategorizer
 
 _ID_CARD_RE = re.compile(r"(?<!\d)[1-9]\d{5}(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{3}[\dXx](?!\d)")
@@ -256,14 +257,12 @@ def _select_samples(
     return [rows[index] for index in sorted(indices)[:limit]]
 
 
-def desensitize_bill_file(
-    filename: str,
-    content: bytes,
+def _desensitize_parsed(
+    parsed: BillParseResult,
     max_sample_rows: int = 80,
     user_rules: dict[str, str] | None = None,
 ) -> DesensitizedBillBundle:
-    """解析账单文件并生成强脱敏汇总、预览与 LLM 抽样。"""
-    parsed = parse_bill_file(filename, content)
+    """将已解析的账单结果转换为强脱敏汇总、预览与 LLM 抽样。"""
 
     header_names: list[str] = []
     for line in parsed.header_lines:
@@ -368,4 +367,34 @@ def desensitize_bill_file(
             item.row
             for item in _select_samples(rows, max_sample_rows)
         ],
+    )
+
+
+def desensitize_bill_path(
+    filename: str,
+    file_path: Path,
+    max_sample_rows: int = 80,
+    user_rules: dict[str, str] | None = None,
+) -> DesensitizedBillBundle:
+    """从临时文件路径流式解析账单并生成强脱敏汇总、预览与 LLM 抽样。"""
+    parsed = parse_bill_path(filename, file_path)
+    return _desensitize_parsed(
+        parsed,
+        max_sample_rows=max_sample_rows,
+        user_rules=user_rules,
+    )
+
+
+def desensitize_bill_file(
+    filename: str,
+    content: bytes,
+    max_sample_rows: int = 80,
+    user_rules: dict[str, str] | None = None,
+) -> DesensitizedBillBundle:
+    """解析账单文件字节并生成强脱敏汇总、预览与 LLM 抽样。"""
+    parsed = parse_bill_file(filename, content)
+    return _desensitize_parsed(
+        parsed,
+        max_sample_rows=max_sample_rows,
+        user_rules=user_rules,
     )

@@ -99,6 +99,8 @@ import com.campusledger.app.ui.components.MemberAvatar
 import com.campusledger.app.ui.components.SkeletonBox
 import com.campusledger.app.ui.components.SegmentedControl
 import com.campusledger.app.ui.ai.AiPresets
+import com.campusledger.app.ui.theme.AdaptiveCenteredContainer
+import com.campusledger.app.ui.theme.AdaptiveTwoColumnRow
 import com.campusledger.app.ui.theme.LedgerShapes
 import com.campusledger.app.ui.theme.LedgerSpacing
 import com.campusledger.app.ui.theme.LedgerTheme
@@ -120,6 +122,7 @@ fun SplitsScreen(
     modifier: Modifier = Modifier
 ) {
     val colors = LedgerTheme.colors
+    val layout = LedgerTheme.layout
     val isPrivate = LedgerTheme.isPrivacyMode
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -281,159 +284,216 @@ fun SplitsScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = LedgerSpacing.s20),
-            verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s16)
+                .padding(horizontal = layout.horizontalPadding),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            uiState.errorMessage?.let { message ->
-                LedgerBanner(
-                    title = message,
-                    tone = BannerTone.Danger,
-                    actionLabel = "重试",
-                    onAction = viewModel::refreshAll
-                )
-            }
-
-            if (uiState.isLoadingGroups && uiState.groups.isEmpty()) {
-                SplitsSkeleton()
-            } else if (selectedGroup == null) {
-                LedgerCardContent {
-                    LedgerEmptyState(
-                        icon = Icons.Rounded.Groups,
-                        title = "和室友一起记账",
-                        subtitle = "建个宿舍或出游分账组，拍小票或选外卖截图自动算出每人该付多少。",
-                        primaryActionText = "新建分账组",
-                        onPrimaryAction = { showCreateGroupSheet = true }
-                    )
-                }
-            } else {
-                // 分账组切换器
-                GroupSwitcherRow(
-                    group = selectedGroup,
-                    onClick = { showGroupPickerSheet = true }
-                )
-
-                // 识图引擎切换（AI 视觉 / 本地 OCR）
-                Row(
+            AdaptiveCenteredContainer(maxWidth = layout.twoPaneMaxWidth) {
+                Column(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s16)
                 ) {
-                    Text(
-                        text = "识图引擎",
-                        style = LedgerTheme.typography.caption,
-                        color = colors.textSecondary,
-                        modifier = Modifier.weight(1f)
-                    )
-                    SegmentedControl(
-                        options = listOf(
-                            AiPresets.OCR_ENGINE_AI to "AI 视觉",
-                            AiPresets.OCR_ENGINE_LOCAL to "本地 OCR"
-                        ),
-                        selected = uiState.ocrEngine,
-                        onSelect = viewModel::selectOcrEngine,
-                        height = 32.dp,
-                        modifier = Modifier.width(176.dp)
-                    )
-                }
+                    uiState.errorMessage?.let { message ->
+                        LedgerBanner(
+                            title = message,
+                            tone = BannerTone.Danger,
+                            actionLabel = "重试",
+                            onAction = viewModel::refreshAll
+                        )
+                    }
 
-                // 三宫格发起工具块
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(LedgerSpacing.s12)
-                ) {
-                    SplitActionBlock(
-                        icon = Icons.Rounded.PhotoCamera,
-                        label = "拍小票",
-                        enabled = !uiState.isRunningOcr,
-                        onClick = {
-                            if (AppPermissions.hasCameraPermission(context)) {
-                                launchCameraOcr()
-                            } else {
-                                cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
-                            }
-                        },
-                        modifier = Modifier.weight(1f)
-                    )
-                    SplitActionBlock(
-                        icon = Icons.Rounded.PhotoLibrary,
-                        label = "外卖截图",
-                        enabled = !uiState.isRunningOcr,
-                        onClick = {
-                            pickImageLauncher.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                            )
-                        },
-                        modifier = Modifier.weight(1f)
-                    )
-                    SplitActionBlock(
-                        icon = Icons.Rounded.Edit,
-                        label = "手动记",
-                        enabled = !uiState.isRunningOcr,
-                        onClick = viewModel::openManualReview,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                if (uiState.isRunningOcr) {
-                    LedgerCardInset {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                strokeWidth = 2.dp,
-                                color = colors.brand
-                            )
-                            Text(
-                                text = "正在识别小票 / 外卖截图，请稍候…",
-                                style = LedgerTheme.typography.bodySmall,
-                                color = colors.textPrimary
+                    if (uiState.isLoadingGroups && uiState.groups.isEmpty()) {
+                        SplitsSkeleton()
+                    } else if (selectedGroup == null) {
+                        LedgerCardContent {
+                            LedgerEmptyState(
+                                icon = Icons.Rounded.Groups,
+                                title = "和室友一起记账",
+                                subtitle = "建个宿舍或出游分账组，拍小票或选外卖截图自动算出每人该付多少。",
+                                primaryActionText = "新建分账组",
+                                onPrimaryAction = { showCreateGroupSheet = true }
                             )
                         }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(4.dp))
-
-                // 清账方案核心卡
-                SettlementPlanCard(
-                    settlement = uiState.settlement,
-                    hasAnyBills = uiState.bills.isNotEmpty(),
-                    isPrivate = isPrivate,
-                    isSubmitting = uiState.isSubmitting,
-                    onMarkPaid = viewModel::markTransferPaid,
-                    onUndoSettlement = viewModel::undoSettlement,
-                    onCopyShareText = { text ->
-                        copyTextToClipboard(context, text)
-                        onShowSnackbar("已复制，可以粘贴到微信群")
-                    },
-                    onRequestSettleAll = { showSettleAllConfirm = true }
-                )
-
-                // 分账记录列表
-                if (uiState.bills.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "分账记录",
-                        style = LedgerTheme.typography.sectionTitle,
-                        color = colors.textPrimary
-                    )
-                    LedgerCardList {
-                        uiState.bills.forEachIndexed { idx, bill ->
-                            SplitBillRow(
-                                bill = bill,
-                                onDelete = { deletingBill = bill }
+                    } else {
+                        // 顶栏组切换 + 识图引擎（大屏同排，手机/中屏双行）
+                        if (layout.useTwoPane) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(LedgerSpacing.s16),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(modifier = Modifier.weight(1f)) {
+                                    GroupSwitcherRow(
+                                        group = selectedGroup,
+                                        onClick = { showGroupPickerSheet = true }
+                                    )
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Text(
+                                        text = "识图引擎",
+                                        style = LedgerTheme.typography.caption,
+                                        color = colors.textSecondary
+                                    )
+                                    SegmentedControl(
+                                        options = listOf(
+                                            AiPresets.OCR_ENGINE_AI to "AI 视觉",
+                                            AiPresets.OCR_ENGINE_LOCAL to "本地 OCR"
+                                        ),
+                                        selected = uiState.ocrEngine,
+                                        onSelect = viewModel::selectOcrEngine,
+                                        height = 32.dp,
+                                        modifier = Modifier.width(176.dp)
+                                    )
+                                }
+                            }
+                        } else {
+                            GroupSwitcherRow(
+                                group = selectedGroup,
+                                onClick = { showGroupPickerSheet = true }
                             )
-                            if (idx < uiState.bills.lastIndex) {
-                                LedgerHairlineDivider(startIndent = 64.dp)
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = "识图引擎",
+                                    style = LedgerTheme.typography.caption,
+                                    color = colors.textSecondary,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                SegmentedControl(
+                                    options = listOf(
+                                        AiPresets.OCR_ENGINE_AI to "AI 视觉",
+                                        AiPresets.OCR_ENGINE_LOCAL to "本地 OCR"
+                                    ),
+                                    selected = uiState.ocrEngine,
+                                    onSelect = viewModel::selectOcrEngine,
+                                    height = 32.dp,
+                                    modifier = Modifier.width(176.dp)
+                                )
                             }
                         }
+
+                        // 主体双栏：左列「快捷发起 + 清账方案」，右列「分账记录明细」
+                        AdaptiveTwoColumnRow(
+                            spacing = LedgerSpacing.s20,
+                            verticalSpacing = LedgerSpacing.s16,
+                            leftWeight = 1.05f,
+                            rightWeight = 0.95f,
+                            left = {
+                                Column(verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s16)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(LedgerSpacing.s12)
+                                    ) {
+                                        SplitActionBlock(
+                                            icon = Icons.Rounded.PhotoCamera,
+                                            label = "拍小票",
+                                            enabled = !uiState.isRunningOcr,
+                                            onClick = {
+                                                if (AppPermissions.hasCameraPermission(context)) {
+                                                    launchCameraOcr()
+                                                } else {
+                                                    cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                                                }
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        SplitActionBlock(
+                                            icon = Icons.Rounded.PhotoLibrary,
+                                            label = "外卖截图",
+                                            enabled = !uiState.isRunningOcr,
+                                            onClick = {
+                                                pickImageLauncher.launch(
+                                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                                )
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        SplitActionBlock(
+                                            icon = Icons.Rounded.Edit,
+                                            label = "手动记",
+                                            enabled = !uiState.isRunningOcr,
+                                            onClick = viewModel::openManualReview,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+
+                                    if (uiState.isRunningOcr) {
+                                        LedgerCardInset {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                            ) {
+                                                CircularProgressIndicator(
+                                                    modifier = Modifier.size(18.dp),
+                                                    strokeWidth = 2.dp,
+                                                    color = colors.brand
+                                                )
+                                                Text(
+                                                    text = "正在识别小票 / 外卖截图，请稍候…",
+                                                    style = LedgerTheme.typography.bodySmall,
+                                                    color = colors.textPrimary
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    SettlementPlanCard(
+                                        settlement = uiState.settlement,
+                                        hasAnyBills = uiState.bills.isNotEmpty(),
+                                        isPrivate = isPrivate,
+                                        isSubmitting = uiState.isSubmitting,
+                                        onMarkPaid = viewModel::markTransferPaid,
+                                        onUndoSettlement = viewModel::undoSettlement,
+                                        onCopyShareText = { text ->
+                                            copyTextToClipboard(context, text)
+                                            onShowSnackbar("已复制，可以粘贴到微信群")
+                                        },
+                                        onRequestSettleAll = { showSettleAllConfirm = true }
+                                    )
+                                }
+                            },
+                            right = {
+                                if (uiState.bills.isNotEmpty()) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s12)) {
+                                        Text(
+                                            text = "分账记录",
+                                            style = LedgerTheme.typography.sectionTitle,
+                                            color = colors.textPrimary
+                                        )
+                                        LedgerCardList {
+                                            uiState.bills.forEachIndexed { idx, bill ->
+                                                SplitBillRow(
+                                                    bill = bill,
+                                                    onDelete = { deletingBill = bill }
+                                                )
+                                                if (idx < uiState.bills.lastIndex) {
+                                                    LedgerHairlineDivider(startIndent = 64.dp)
+                                                }
+                                            }
+                                        }
+                                    }
+                                } else if (layout.useTwoPane) {
+                                    LedgerCardContent {
+                                        LedgerEmptyState(
+                                            icon = Icons.Rounded.Groups,
+                                            title = "暂无分账记录",
+                                            subtitle = "从左侧拍小票、选外卖截图或手动记一笔，系统会自动计算最少转账方案。"
+                                        )
+                                    }
+                                }
+                            }
+                        )
                     }
+
+                    Spacer(modifier = Modifier.height(36.dp))
                 }
             }
-
-            Spacer(modifier = Modifier.height(36.dp))
         }
     }
 
@@ -985,6 +1045,7 @@ private fun GroupPickerSheet(
     onDismiss: () -> Unit
 ) {
     val colors = LedgerTheme.colors
+    val layout = LedgerTheme.layout
     val isPrivate = LedgerTheme.isPrivacyMode
     ModalBottomSheet(
         onDismissRequest = onDismiss,

@@ -543,6 +543,41 @@ class BillsViewModel(
         }
     }
 
+    /** 流式上传本地暂存账单文件（支持最大 50MB），上传完成后自动清理本机临时文件。 */
+    fun importBillTempFile(fileName: String?, tempFile: File) {
+        if (_uiState.value.isImporting) {
+            runCatching { tempFile.delete() }
+            return
+        }
+        _uiState.update { it.copy(isImporting = true) }
+
+        viewModelScope.launch {
+            try {
+                billRepository.importBillFile(fileName.orEmpty(), tempFile)
+                    .onSuccess { result ->
+                        _uiState.update {
+                            it.copy(
+                                isImporting = false,
+                                lastImportResult = result,
+                                snackbarMessage = "导入完成：新增 ${result.importedCount} 笔，" +
+                                    "重复 ${result.duplicateCount} 笔，跳过 ${result.skippedCount} 笔"
+                            )
+                        }
+                    }
+                    .onFailure { error ->
+                        _uiState.update {
+                            it.copy(
+                                isImporting = false,
+                                snackbarMessage = error.message ?: "账单导入失败"
+                            )
+                        }
+                    }
+            } finally {
+                runCatching { tempFile.delete() }
+            }
+        }
+    }
+
     // ---------------- 手写收支 ----------------
 
     fun createBill(request: BillCreateRequest, onSuccess: () -> Unit) {

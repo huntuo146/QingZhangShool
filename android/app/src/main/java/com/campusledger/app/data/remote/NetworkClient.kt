@@ -257,7 +257,7 @@ class NetworkClient(
 
         private const val CONNECT_TIMEOUT_SECONDS = 10L
         private const val READ_TIMEOUT_SECONDS = 135L
-        private const val WRITE_TIMEOUT_SECONDS = 60L
+        private const val WRITE_TIMEOUT_SECONDS = 120L
         private const val PING_INTERVAL_SECONDS = 25L
     }
 }

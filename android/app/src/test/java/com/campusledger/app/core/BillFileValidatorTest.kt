@@ -9,7 +9,13 @@ import org.junit.Test
  */
 class BillFileValidatorTest {
 
-    private val maxBytes = 10L * 1024L * 1024L
+    private val maxBytes = 50L * 1024L * 1024L
+
+    @Test
+    fun limitConstantsReflect50Mb() {
+        assertEquals(50, BillFileValidator.MAX_BILL_FILE_MB)
+        assertEquals(maxBytes, BillFileValidator.MAX_BILL_FILE_BYTES)
+    }
 
     // ---------------- 合法文件 ----------------
 
@@ -83,7 +89,9 @@ class BillFileValidatorTest {
 
     @Test
     fun rejectsOversizedFile() {
-        assertRejected("bills.csv", maxBytes + 1L)
+        val csvResult = BillFileValidator.validate("bills.csv", maxBytes + 1L)
+        assertTrue(csvResult.isFailure)
+        assertTrue(csvResult.exceptionOrNull()?.message.orEmpty().contains("50MB"))
         assertRejected("bills.xlsx", maxBytes + 1L)
     }
 

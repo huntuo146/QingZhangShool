@@ -54,10 +54,15 @@ from app.services.analytics_service import (
     compute_monthly_analytics,
     compute_period_analytics,
 )
-from app.services.bill_desensitizer import desensitize_bill_file
+from app.services.bill_desensitizer import desensitize_bill_path
+from app.services.ephemeral_upload import (
+    MAX_BILL_UPLOAD_BYTES,
+    BillFileTooLargeError,
+    async_ephemeral_bill_upload,
+)
 from app.services.quick_parse_service import parse_quick_bills
 
-MAX_FILE_BYTES = 10 * 1024 * 1024
+MAX_FILE_BYTES = MAX_BILL_UPLOAD_BYTES
 
 router = APIRouter(prefix="/api/v1/ai", tags=["ai"])
 
@@ -533,18 +538,14 @@ async def preview_desensitized_file(
     file: UploadFile = File(...),
     current_user: User = Depends(get_current_user),
 ) -> FileDesensitizePreviewOut:
-    """上传账单导出文件并返回强脱敏预览。"""
+    """上传账单导出文件（最大 50MB）并返回强脱敏预览，解析后立即销毁原始临时文件。"""
     del current_user
-    content = await file.read(MAX_FILE_BYTES + 1)
-    if len(content) > MAX_FILE_BYTES:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="账单文件超过 10MB 上限",
-        )
-
     try:
-        bundle = desensitize_bill_file(file.filename or "", content)
-    except ValueError as exc:
+        async with async_ephemeral_bill_upload(
+            file, max_bytes=MAX_FILE_BYTES
+        ) as temp_path:
+            bundle = desensitize_bill_path(file.filename or "", temp_path)
+    except (BillFileTooLargeError, ValueError) as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(exc),
@@ -577,17 +578,13 @@ async def analyze_exported_file(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> AIReportOut:
-    """对导出的账单文件做强脱敏后调用 AI 分析并落库。"""
-    content = await file.read(MAX_FILE_BYTES + 1)
-    if len(content) > MAX_FILE_BYTES:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="账单文件超过 10MB 上限",
-        )
-
+    """对导出的账单文件（最大 50MB）做强脱敏后调用 AI 分析并落库，解析完成后即焚原文件。"""
     try:
-        bundle = desensitize_bill_file(file.filename or "", content)
-    except ValueError as exc:
+        async with async_ephemeral_bill_upload(
+            file, max_bytes=MAX_FILE_BYTES
+        ) as temp_path:
+            bundle = desensitize_bill_path(file.filename or "", temp_path)
+    except (BillFileTooLargeError, ValueError) as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(exc),

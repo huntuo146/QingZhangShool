@@ -45,12 +45,17 @@ from app.schemas.bills import (
     clean_tag,
     normalize_tags,
 )
-from app.services.bill_parser import parse_bill_file
+from app.services.bill_parser import parse_bill_path
 from app.services.categorizer import EXPENSE_CATEGORIES, INCOME_CATEGORIES, HybridCategorizer
+from app.services.ephemeral_upload import (
+    MAX_BILL_UPLOAD_BYTES,
+    BillFileTooLargeError,
+    ephemeral_bill_upload,
+)
 
 router = APIRouter(prefix="/api/v1", tags=["bills"])
 
-MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+MAX_UPLOAD_BYTES = MAX_BILL_UPLOAD_BYTES
 DEFAULT_BUDGET_CENTS = 150_000
 MONTH_PATTERN = r"^\d{4}-(0[1-9]|1[0-2])$"
 HISTORY_SAMPLE_LIMIT = 200
@@ -161,14 +166,11 @@ def import_bills(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> ImportResult:
-    """导入微信 / 支付宝 / 标准账单，自动分类并按交易单号去重。"""
-    content = file.file.read(MAX_UPLOAD_BYTES + 1)
-    if len(content) > MAX_UPLOAD_BYTES:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="账单文件超过 10MB 上限")
-
+    """导入微信 / 支付宝 / 标准账单（最大 50MB），流式解析完成后即刻销毁原始临时文件。"""
     try:
-        parsed = parse_bill_file(file.filename or "", content)
-    except ValueError as exc:
+        with ephemeral_bill_upload(file, max_bytes=MAX_UPLOAD_BYTES) as temp_path:
+            parsed = parse_bill_path(file.filename or "", temp_path)
+    except (BillFileTooLargeError, ValueError) as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
         ) from exc

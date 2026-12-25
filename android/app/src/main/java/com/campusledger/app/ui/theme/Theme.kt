@@ -3,14 +3,18 @@ package com.campusledger.app.ui.theme
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 
-/** 语义化主题访问入口：`LedgerTheme.colors` / `LedgerTheme.typography` / `LedgerTheme.isPrivacyMode` */
+/** 语义化主题访问入口：`LedgerTheme.colors` / `LedgerTheme.typography` / `LedgerTheme.isPrivacyMode` / `LedgerTheme.layout` */
 object LedgerTheme {
     val colors: LedgerColors
         @Composable
@@ -26,6 +30,11 @@ object LedgerTheme {
         @Composable
         @ReadOnlyComposable
         get() = LocalPrivacyMode.current
+
+    val layout: LedgerLayoutSpec
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalLedgerLayout.current
 }
 
 @Composable
@@ -90,16 +99,25 @@ fun CampusLedgerTheme(
 
     val colorScheme = if (darkTheme) LedgerDarkColorScheme else LedgerLightColorScheme
 
-    CompositionLocalProvider(
-        LocalLedgerColors provides animatedColors,
-        LocalLedgerTypography provides DefaultLedgerTypography,
-        LocalPrivacyMode provides privacyMode
-    ) {
-        MaterialTheme(
-            colorScheme = colorScheme,
-            typography = LedgerMaterialTypography,
-            shapes = LedgerMaterialShapes,
-            content = content
-        )
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val widthDp = maxWidth.value.toInt()
+        val heightDp = maxHeight.value.toInt()
+        val layoutSpec = remember(widthDp, heightDp) {
+            LedgerLayoutSpec.fromWindowSize(widthDp = widthDp, heightDp = heightDp)
+        }
+
+        CompositionLocalProvider(
+            LocalLedgerColors provides animatedColors,
+            LocalLedgerTypography provides DefaultLedgerTypography,
+            LocalPrivacyMode provides privacyMode,
+            LocalLedgerLayout provides layoutSpec
+        ) {
+            MaterialTheme(
+                colorScheme = colorScheme,
+                typography = LedgerMaterialTypography,
+                shapes = LedgerMaterialShapes,
+                content = content
+            )
+        }
     }
 }

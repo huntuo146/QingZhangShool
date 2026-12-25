@@ -13,13 +13,15 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.io.File
 import java.time.YearMonth
 
 /** 已脱敏、等待用户确认后才上传分析的账单文件 */
 data class PendingBillFile(
     val fileName: String,
-    val bytes: ByteArray,
-    val preview: FileDesensitizePreviewOut
+    val bytes: ByteArray = ByteArray(0),
+    val preview: FileDesensitizePreviewOut,
+    val tempFile: File? = null
 )
 
 /** AI 消费顾问页状态 */
@@ -327,6 +329,7 @@ class AiViewModel(
         viewModelScope.launch {
             aiRepository.desensitizeBillFile(safeName, bytes)
                 .onSuccess { preview ->
+                    cleanupPendingTempFile(_uiState.value.pendingFilePreview)
                     _uiState.update {
                         it.copy(
                             isDesensitizingFile = false,
@@ -349,6 +352,43 @@ class AiViewModel(
         }
     }
 
+    /** 流式上传本地暂存账单文件做强脱敏预览（支持最大 50MB，失败或取消时自动清理本地临时文件）。 */
+    fun previewBillTempFile(fileName: String?, tempFile: File) {
+        if (_uiState.value.isDesensitizingFile) {
+            runCatching { tempFile.delete() }
+            return
+        }
+
+        val safeName = fileName.orEmpty()
+        _uiState.update { it.copy(isDesensitizingFile = true, errorMessage = null) }
+
+        viewModelScope.launch {
+            aiRepository.desensitizeBillFile(safeName, tempFile)
+                .onSuccess { preview ->
+                    cleanupPendingTempFile(_uiState.value.pendingFilePreview)
+                    _uiState.update {
+                        it.copy(
+                            isDesensitizingFile = false,
+                            pendingFilePreview = PendingBillFile(
+                                fileName = safeName,
+                                preview = preview,
+                                tempFile = tempFile
+                            )
+                        )
+                    }
+                }
+                .onFailure { error ->
+                    runCatching { tempFile.delete() }
+                    _uiState.update {
+                        it.copy(
+                            isDesensitizingFile = false,
+                            snackbarMessage = error.message ?: "账单文件脱敏预览失败"
+                        )
+                    }
+                }
+        }
+    }
+
     fun confirmAnalyzePendingFile(forceOfflineFallback: Boolean = false) {
         val state = _uiState.value
         val pending = state.pendingFilePreview ?: return
@@ -356,6 +396,7 @@ class AiViewModel(
 
         when (val config = AiPresets.buildFileAnalyzeConfig(prefs, forceOfflineFallback)) {
             is AiFileAnalyzeConfig.MissingApiKey -> {
+                cleanupPendingTempFile(pending)
                 _uiState.update {
                     it.copy(
                         pendingFilePreview = null,
@@ -366,6 +407,7 @@ class AiViewModel(
             }
 
             is AiFileAnalyzeConfig.InvalidConfig -> {
+                cleanupPendingTempFile(pending)
                 _uiState.update {
                     it.copy(pendingFilePreview = null, snackbarMessage = config.message)
                 }
@@ -385,21 +427,41 @@ class AiViewModel(
                     } else {
                         null
                     }
-                    aiRepository.analyzeBillFile(
-                        fileName = pending.fileName,
-                        bytes = pending.bytes,
-                        persona = state.persona,
-                        customPersonaPrompt = customPrompt,
-                        useOfflineFallback = config.useOfflineFallback,
-                        baseUrl = config.baseUrl,
-                        apiKey = config.apiKey,
-                        modelName = config.modelName,
-                        enableThinking = config.enableThinking,
-                        reasoningEffort = config.reasoningEffort,
-                        maxTokens = config.maxTokens,
-                        temperature = config.temperature
-                    )
+                    val tempFile = pending.tempFile
+                    val result = if (tempFile != null && tempFile.exists()) {
+                        aiRepository.analyzeBillFile(
+                            fileName = pending.fileName,
+                            file = tempFile,
+                            persona = state.persona,
+                            customPersonaPrompt = customPrompt,
+                            useOfflineFallback = config.useOfflineFallback,
+                            baseUrl = config.baseUrl,
+                            apiKey = config.apiKey,
+                            modelName = config.modelName,
+                            enableThinking = config.enableThinking,
+                            reasoningEffort = config.reasoningEffort,
+                            maxTokens = config.maxTokens,
+                            temperature = config.temperature
+                        )
+                    } else {
+                        aiRepository.analyzeBillFile(
+                            fileName = pending.fileName,
+                            bytes = pending.bytes,
+                            persona = state.persona,
+                            customPersonaPrompt = customPrompt,
+                            useOfflineFallback = config.useOfflineFallback,
+                            baseUrl = config.baseUrl,
+                            apiKey = config.apiKey,
+                            modelName = config.modelName,
+                            enableThinking = config.enableThinking,
+                            reasoningEffort = config.reasoningEffort,
+                            maxTokens = config.maxTokens,
+                            temperature = config.temperature
+                        )
+                    }
+                    result
                         .onSuccess { report ->
+                            cleanupPendingTempFile(pending)
                             if (report.reportMarkdown.isBlank()) {
                                 val emptyMsg = "上游模型本次未返回有效正文，请点击重试或切换标准对话模型"
                                 _uiState.update { current ->
@@ -438,7 +500,18 @@ class AiViewModel(
     }
 
     fun dismissFilePreview() {
+        cleanupPendingTempFile(_uiState.value.pendingFilePreview)
         _uiState.update { it.copy(pendingFilePreview = null) }
+    }
+
+    override fun onCleared() {
+        cleanupPendingTempFile(_uiState.value.pendingFilePreview)
+        super.onCleared()
+    }
+
+    private fun cleanupPendingTempFile(pending: PendingBillFile?) {
+        val file = pending?.tempFile ?: return
+        runCatching { file.delete() }
     }
 
     fun dismissMissingKeyBanner() {

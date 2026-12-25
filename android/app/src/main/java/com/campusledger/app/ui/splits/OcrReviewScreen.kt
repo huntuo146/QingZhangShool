@@ -68,6 +68,7 @@ import com.campusledger.app.ui.components.LedgerSwitch
 import com.campusledger.app.ui.components.LedgerTextField
 import com.campusledger.app.ui.components.MemberAvatar
 import com.campusledger.app.ui.components.SegmentedControl
+import com.campusledger.app.ui.theme.AdaptiveCenteredContainer
 import com.campusledger.app.ui.theme.LedgerShapes
 import com.campusledger.app.ui.theme.LedgerSpacing
 import com.campusledger.app.ui.theme.LedgerTheme
@@ -108,6 +109,7 @@ fun OcrReviewScreen(
     modifier: Modifier = Modifier
 ) {
     val colors = LedgerTheme.colors
+    val layout = LedgerTheme.layout
     val scrollState = rememberScrollState()
     var pendingRescanMode by remember { mutableStateOf<String?>(null) }
     var rawLinesExpanded by remember { mutableStateOf(false) }
@@ -170,12 +172,13 @@ fun OcrReviewScreen(
                         .imePadding()
                 ) {
                     LedgerHairlineDivider()
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = LedgerSpacing.s20, vertical = 14.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
+                    AdaptiveCenteredContainer(maxWidth = layout.singleColumnMaxWidth) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = layout.horizontalPadding, vertical = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
@@ -245,6 +248,7 @@ fun OcrReviewScreen(
                             height = 52.dp,
                             modifier = Modifier.fillMaxWidth()
                         )
+                        }
                     }
                 }
             }
@@ -259,9 +263,14 @@ fun OcrReviewScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .verticalScroll(scrollState)
-                    .padding(horizontal = LedgerSpacing.s20, vertical = LedgerSpacing.s12),
-                verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s16)
+                    .padding(horizontal = layout.horizontalPadding, vertical = LedgerSpacing.s12),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
+                AdaptiveCenteredContainer(maxWidth = layout.singleColumnMaxWidth) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s16)
+                    ) {
                 if (draft.sourceImageUri != null) {
                     SegmentedControl(
                         options = listOf(
@@ -563,6 +572,8 @@ fun OcrReviewScreen(
                 }
 
                 Spacer(modifier = Modifier.height(16.dp))
+                    }
+                }
             }
 
             // 重新识别遮罩层

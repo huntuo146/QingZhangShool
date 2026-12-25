@@ -30,8 +30,10 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
+import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import retrofit2.HttpException
+import java.io.File
 
 /**
  * 账单 / 分类 / 预算 / 月度洞察仓库。
@@ -185,7 +187,7 @@ class BillRepository(
     // ---------------- 文件导入 ----------------
 
     /**
-     * 上传账单文件字节。先本地校验（扩展名 / 空文件 / 10MB 上限），
+     * 上传账单文件字节。先本地校验（扩展名 / 空文件 / 50MB 上限），
      * 通过后才构造 multipart 提交，成功后自增数据版本。
      */
     suspend fun importBillBytes(fileName: String, bytes: ByteArray): Result<ImportResult> {
@@ -205,6 +207,31 @@ class BillRepository(
                 "file",
                 validName,
                 bytes.toRequestBody(mediaType)
+            )
+            api.importBills(part)
+        }
+    }
+
+    /**
+     * 流式上传账单本地临时文件（支持最大 50MB，零整文件内存拷贝）。
+     */
+    suspend fun importBillFile(fileName: String, file: File): Result<ImportResult> {
+        val validation = BillFileValidator.validate(fileName, file.length())
+        val validName = validation.getOrNull()
+            ?: return Result.failure(
+                validation.exceptionOrNull() ?: IllegalArgumentException("文件校验失败")
+            )
+
+        val mediaType = when (validName.substringAfterLast('.').lowercase()) {
+            "csv" -> "text/csv"
+            else -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        }.toMediaTypeOrNull()
+
+        return writeCall {
+            val part = MultipartBody.Part.createFormData(
+                "file",
+                validName,
+                file.asRequestBody(mediaType)
             )
             api.importBills(part)
         }

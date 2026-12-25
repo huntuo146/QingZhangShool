@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import codecs
 import csv
 import hashlib
 import io
 import re
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
@@ -139,16 +141,41 @@ def _decode_csv(content: bytes) -> str:
     raise ValueError("无法识别账单文件编码，请使用 UTF-8 或 GB18030/GBK")
 
 
-def _read_csv_rows(content: bytes) -> list[list[object]]:
+def _detect_csv_encoding(file_path: Path) -> str:
+    """按 64KB 分块增量校验编码（utf-8-sig → gb18030 → gbk），避免 50MB 一次性载入内存。"""
+    for encoding in ("utf-8-sig", "gb18030", "gbk"):
+        decoder = codecs.getincrementaldecoder(encoding)()
+        try:
+            with file_path.open("rb") as handle:
+                while True:
+                    chunk = handle.read(65536)
+                    if not chunk:
+                        break
+                    decoder.decode(chunk, final=False)
+                decoder.decode(b"", final=True)
+            return encoding
+        except UnicodeDecodeError:
+            continue
+    raise ValueError("无法识别账单文件编码，请使用 UTF-8 或 GB18030/GBK")
+
+
+def _iter_csv_rows(content: bytes) -> Iterator[list[object]]:
     text = _decode_csv(content)
-    return [list(row) for row in csv.reader(io.StringIO(text))]
+    for row in csv.reader(io.StringIO(text)):
+        yield list(row)
 
 
-def _read_xlsx_rows(content: bytes) -> list[list[object]]:
+def _parse_csv_from_path(file_path: Path) -> BillParseResult:
+    encoding = _detect_csv_encoding(file_path)
+    with file_path.open("r", encoding=encoding, newline="") as handle:
+        return _parse_rows(list(row) for row in csv.reader(handle))
+
+
+def _parse_xlsx_source(source: Path | io.BytesIO) -> BillParseResult:
     from openpyxl import load_workbook
 
     try:
-        workbook = load_workbook(io.BytesIO(content), read_only=True, data_only=True)
+        workbook = load_workbook(source, read_only=True, data_only=True)
     except Exception as exc:
         raise ValueError("无法读取 Excel 账单文件，文件可能已损坏") from exc
 
@@ -156,10 +183,10 @@ def _read_xlsx_rows(content: bytes) -> list[list[object]]:
         if not workbook.worksheets:
             raise ValueError("Excel 账单中没有工作表")
         worksheet = workbook.worksheets[0]
-        return [
+        return _parse_rows(
             [_stringify_cell(value) for value in row]
             for row in worksheet.iter_rows(values_only=True)
-        ]
+        )
     except ValueError:
         raise
     except Exception as exc:
@@ -325,13 +352,24 @@ def _resolve_columns(headers: list[object]) -> dict[str, int | None]:
     }
 
 
-def _parse_rows(rows: list[list[object]]) -> BillParseResult:
-    header_index = _locate_header_index(rows)
-    if header_index is None:
+def _parse_rows(rows: Iterable[list[object]]) -> BillParseResult:
+    row_iter = iter(rows)
+    header_row: list[object] | None = None
+    pre_header_rows: list[list[object]] = []
+
+    for row in row_iter:
+        normalized = [_normalize_header(cell) for cell in row]
+        has_time = any(_is_time_header(cell) for cell in normalized)
+        has_amount = any(_is_amount_header(cell) for cell in normalized)
+        if has_time and has_amount:
+            header_row = row
+            break
+        pre_header_rows.append(row)
+
+    if header_row is None:
         raise ValueError("未找到有效账单表头：需要同时包含时间列与金额列")
 
-    header_row = rows[header_index]
-    header_lines = _extract_header_lines(rows[:header_index])
+    header_lines = _extract_header_lines(pre_header_rows)
     detected_source = _detect_source(header_lines, header_row)
     columns = _resolve_columns(header_row)
 
@@ -345,7 +383,7 @@ def _parse_rows(rows: list[list[object]]) -> BillParseResult:
     def skip(reason: str) -> None:
         skipped_reasons[reason] = skipped_reasons.get(reason, 0) + 1
 
-    for row in rows[header_index + 1 :]:
+    for row in row_iter:
         if not any(_clean_text(cell) for cell in row):
             continue
 
@@ -416,8 +454,21 @@ def _parse_rows(rows: list[list[object]]) -> BillParseResult:
     )
 
 
+def parse_bill_path(filename: str, file_path: Path) -> BillParseResult:
+    """从磁盘受控临时路径流式解析账单文件；扩展名不支持、内容损坏或无有效表头时抛出 ValueError。"""
+    suffix = Path(filename or "").suffix.lower()
+    if suffix not in _SUPPORTED_EXTENSIONS:
+        raise ValueError("仅支持 .csv 或 .xlsx 格式的账单文件")
+    if not file_path.exists() or file_path.stat().st_size <= 0:
+        raise ValueError("账单文件内容为空")
+
+    if suffix == ".xlsx":
+        return _parse_xlsx_source(file_path)
+    return _parse_csv_from_path(file_path)
+
+
 def parse_bill_file(filename: str, content: bytes) -> BillParseResult:
-    """解析账单文件；扩展名不支持、内容损坏或无有效表头时抛出 ValueError。"""
+    """解析账单文件字节；扩展名不支持、内容损坏或无有效表头时抛出 ValueError。"""
     suffix = Path(filename or "").suffix.lower()
     if suffix not in _SUPPORTED_EXTENSIONS:
         raise ValueError("仅支持 .csv 或 .xlsx 格式的账单文件")
@@ -425,7 +476,5 @@ def parse_bill_file(filename: str, content: bytes) -> BillParseResult:
         raise ValueError("账单文件内容为空")
 
     if suffix == ".xlsx":
-        rows = _read_xlsx_rows(content)
-    else:
-        rows = _read_csv_rows(content)
-    return _parse_rows(rows)
+        return _parse_xlsx_source(io.BytesIO(content))
+    return _parse_rows(_iter_csv_rows(content))

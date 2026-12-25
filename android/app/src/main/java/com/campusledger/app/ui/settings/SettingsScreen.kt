@@ -113,6 +113,7 @@ import com.campusledger.app.ui.legal.PermissionDeniedNoticeDialog
 import com.campusledger.app.ui.legal.PermissionStatusSheet
 import com.campusledger.app.ui.planning.RecurringBillsSheet
 import com.campusledger.app.ui.planning.RecurringBillsViewModel
+import com.campusledger.app.ui.theme.AdaptiveCenteredContainer
 import com.campusledger.app.ui.theme.LedgerShapes
 import com.campusledger.app.ui.theme.LedgerSpacing
 import com.campusledger.app.ui.theme.LedgerTheme
@@ -137,6 +138,7 @@ fun SettingsScreen(
     recurringBillsViewModel: RecurringBillsViewModel? = null
 ) {
     val colors = LedgerTheme.colors
+    val layout = LedgerTheme.layout
     val isPrivate = LedgerTheme.isPrivacyMode
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -309,12 +311,17 @@ fun SettingsScreen(
                 .padding(innerPadding)
                 .imePadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = LedgerSpacing.s20),
-            verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s8)
+                .padding(horizontal = layout.horizontalPadding),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Spacer(modifier = Modifier.height(4.dp))
+            AdaptiveCenteredContainer(maxWidth = layout.singleColumnMaxWidth) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s8)
+                ) {
+                    Spacer(modifier = Modifier.height(4.dp))
 
-            // ==================== 1. AI 消费顾问（统一分组，无冲突大绿卡） ====================
+                    // ==================== 1. AI 消费顾问（统一分组，无冲突大绿卡） ====================
             GroupSectionHeader(text = "AI 消费顾问")
             LedgerCardList {
                 // 直接进入分析页的清爽行
@@ -1290,6 +1297,8 @@ fun SettingsScreen(
             }
 
             Spacer(modifier = Modifier.height(36.dp))
+                }
+            }
         }
     }
 

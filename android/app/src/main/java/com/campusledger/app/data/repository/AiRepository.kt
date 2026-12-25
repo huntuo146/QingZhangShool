@@ -19,8 +19,10 @@ import okhttp3.MediaType
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
+import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import retrofit2.HttpException
+import java.io.File
 
 /**
  * AI 消费顾问仓库：连接测试、月度分析、账单文件强脱敏预览与文件分析。
@@ -79,6 +81,19 @@ class AiRepository(
         return safeCall { api.desensitizeBillFile(buildFilePart(validName, bytes)) }
     }
 
+    suspend fun desensitizeBillFile(
+        fileName: String,
+        file: File
+    ): Result<FileDesensitizePreviewOut> {
+        val validation = BillFileValidator.validate(fileName, file.length())
+        val validName = validation.getOrNull()
+            ?: return Result.failure(
+                validation.exceptionOrNull() ?: IllegalArgumentException("文件校验失败")
+            )
+
+        return safeCall { api.desensitizeBillFile(buildFilePart(validName, file)) }
+    }
+
     suspend fun analyzeBillFile(
         fileName: String,
         bytes: ByteArray,
@@ -99,6 +114,69 @@ class AiRepository(
                 validation.exceptionOrNull() ?: IllegalArgumentException("文件校验失败")
             )
 
+        return analyzeBillPart(
+            filePart = buildFilePart(validName, bytes),
+            persona = persona,
+            customPersonaPrompt = customPersonaPrompt,
+            useOfflineFallback = useOfflineFallback,
+            baseUrl = baseUrl,
+            apiKey = apiKey,
+            modelName = modelName,
+            enableThinking = enableThinking,
+            reasoningEffort = reasoningEffort,
+            maxTokens = maxTokens,
+            temperature = temperature
+        )
+    }
+
+    suspend fun analyzeBillFile(
+        fileName: String,
+        file: File,
+        persona: String,
+        customPersonaPrompt: String? = null,
+        useOfflineFallback: Boolean,
+        baseUrl: String? = null,
+        apiKey: String? = null,
+        modelName: String? = null,
+        enableThinking: Boolean = true,
+        reasoningEffort: String = "medium",
+        maxTokens: Int = 8192,
+        temperature: Float = 0.7f
+    ): Result<AIReportOut> {
+        val validation = BillFileValidator.validate(fileName, file.length())
+        val validName = validation.getOrNull()
+            ?: return Result.failure(
+                validation.exceptionOrNull() ?: IllegalArgumentException("文件校验失败")
+            )
+
+        return analyzeBillPart(
+            filePart = buildFilePart(validName, file),
+            persona = persona,
+            customPersonaPrompt = customPersonaPrompt,
+            useOfflineFallback = useOfflineFallback,
+            baseUrl = baseUrl,
+            apiKey = apiKey,
+            modelName = modelName,
+            enableThinking = enableThinking,
+            reasoningEffort = reasoningEffort,
+            maxTokens = maxTokens,
+            temperature = temperature
+        )
+    }
+
+    private suspend fun analyzeBillPart(
+        filePart: MultipartBody.Part,
+        persona: String,
+        customPersonaPrompt: String?,
+        useOfflineFallback: Boolean,
+        baseUrl: String?,
+        apiKey: String?,
+        modelName: String?,
+        enableThinking: Boolean,
+        reasoningEffort: String,
+        maxTokens: Int,
+        temperature: Float
+    ): Result<AIReportOut> {
         // 离线模式不发送任何在线凭据
         val effectiveBaseUrl = if (useOfflineFallback) null else baseUrl
         val effectiveApiKey = if (useOfflineFallback) null else apiKey
@@ -107,7 +185,7 @@ class AiRepository(
 
         return safeCall {
             api.analyzeBillFile(
-                file = buildFilePart(validName, bytes),
+                file = filePart,
                 persona = persona.toRequestBody(TEXT_PLAIN),
                 customPersonaPrompt = effectiveCustomPrompt?.toRequestBody(TEXT_PLAIN),
                 useOfflineFallback = useOfflineFallback.toString().toRequestBody(TEXT_PLAIN),
@@ -151,6 +229,19 @@ class AiRepository(
             "file",
             fileName,
             bytes.toRequestBody(mediaType)
+        )
+    }
+
+    private fun buildFilePart(fileName: String, file: File): MultipartBody.Part {
+        val mediaType: MediaType? = when (fileName.substringAfterLast('.').lowercase()) {
+            "csv" -> "text/csv"
+            else -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        }.toMediaTypeOrNull()
+
+        return MultipartBody.Part.createFormData(
+            "file",
+            fileName,
+            file.asRequestBody(mediaType)
         )
     }
 

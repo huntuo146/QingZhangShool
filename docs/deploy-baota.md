@@ -211,19 +211,19 @@ location / {
     proxy_set_header X-Forwarded-Proto $scheme;
 
     proxy_connect_timeout 15s;
-    proxy_read_timeout 90s;
-    proxy_send_timeout 90s;
-    send_timeout 90s;
+    proxy_read_timeout 130s;
+    proxy_send_timeout 130s;
+    send_timeout 130s;
 
-    client_max_body_size 10m;
+    client_max_body_size 60m;
 }
 ```
 
 关键参数说明：
 
-- `client_max_body_size 10m;`：账单 CSV / 小票图片上传上限为 10MB，与后端一致。
-- `proxy_read_timeout 90s;`：AI 分析可能等待 45 秒左右，90 秒留足余量，避免 504。
-- `proxy_send_timeout 90s;`：上传大文件时不会提前断连。
+- `client_max_body_size 60m;`：账单 CSV / XLSX 上传上限为 50MB（预留 10MB multipart 边界余量），后端流式解析完成后即刻销毁临时文件；小票图片上传上限保持 10MB。
+- `proxy_read_timeout 130s;`：AI 分析与大账单解析需要较长时间，130 秒留足余量，避免 504。
+- `proxy_send_timeout 130s;`：上传 50MB 大账单文件时不会提前断连。
 - `X-Forwarded-For` / `X-Forwarded-Proto`：让 FastAPI 获知真实客户端 IP 与 HTTPS 协议。
 
 > 一个 server 块中只保留一个 `location /`。如果宝塔已生成同名配置，请替换而不是追加，否则 Nginx 会报重复 location。
@@ -328,7 +328,7 @@ docker compose start
 | 现象 | 排查 |
 | --- | --- |
 | 域名 502 / 504 | `docker compose ps` 是否 healthy；`curl http://127.0.0.1:8000/health`；看容器日志 |
-| 上传账单 413 | 检查 Nginx `client_max_body_size 10m;` 是否生效 |
+| 上传账单 413 | 检查 Nginx `client_max_body_size 60m;`（及前置 CDN/ESA 请求体限制）是否生效 |
 | 构建卡在 apt / pip | 确认 Docker 镜像加速；切换 `BASE_IMAGE` 或 `APT_MIRROR` |
 | 容器启动即退出 | 看日志中的数据库路径、依赖或端口错误 |
 | OCR 慢或内存高 | 确认只有一个 Worker；`docker stats`；保留 2GB Swap |
@@ -342,7 +342,7 @@ docker compose start
 - [ ] `curl http://127.0.0.1:8000/health` 返回 `status=ok`。
 - [ ] `ss -lntp | grep 8000` 只显示 `127.0.0.1:8000`。
 - [ ] HTTPS 证书已签发并开启强制 HTTPS。
-- [ ] `client_max_body_size 10m;`、`proxy_read_timeout 90s;`、`proxy_send_timeout 90s;` 已配置。
+- [ ] `client_max_body_size 60m;`、`proxy_read_timeout 130s;`、`proxy_send_timeout 130s;` 已配置。
 - [ ] 安全组未放行 8000。
 - [ ] `data/campus_ledger.db` 与 `data/.jwt_secret` 已纳入备份。
 - [ ] `docker stats --no-stream` 内存占用在 800MiB 限制内。

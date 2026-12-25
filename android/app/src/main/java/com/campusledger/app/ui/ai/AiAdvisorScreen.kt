@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -36,6 +37,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -76,6 +78,7 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.campusledger.app.core.AmountFormatter
 import com.campusledger.app.core.BillFileValidator
+import com.campusledger.app.core.BillUploadStaging
 import com.campusledger.app.data.remote.dto.AIReportOut
 import com.campusledger.app.ui.components.BannerTone
 import com.campusledger.app.ui.components.FilterPill
@@ -94,6 +97,7 @@ import com.campusledger.app.ui.components.LedgerTextField
 import com.campusledger.app.ui.components.MonthSwitcherBar
 import com.campusledger.app.ui.components.SegmentedControl
 import com.campusledger.app.ui.components.SkeletonBox
+import com.campusledger.app.ui.theme.AdaptiveCenteredContainer
 import com.campusledger.app.ui.theme.LedgerMotion
 import com.campusledger.app.ui.theme.LedgerShapes
 import com.campusledger.app.ui.theme.LedgerSpacing
@@ -101,7 +105,6 @@ import com.campusledger.app.ui.theme.LedgerTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.ByteArrayOutputStream
 import java.io.File
 
 private enum class AnalyzeSourceMode { MONTHLY, FILE }
@@ -125,11 +128,14 @@ fun AiAdvisorScreen(
     modifier: Modifier = Modifier
 ) {
     val colors = LedgerTheme.colors
+    val layout = LedgerTheme.layout
     val isPrivate = LedgerTheme.isPrivacyMode
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
+    val leftPaneScrollState = rememberScrollState()
+    val rightPaneScrollState = rememberScrollState()
 
     var sourceMode by remember { mutableStateOf(AnalyzeSourceMode.MONTHLY) }
     var showHistorySheet by remember { mutableStateOf(false) }
@@ -159,16 +165,19 @@ fun AiAdvisorScreen(
                 onShowSnackbar(validation.exceptionOrNull()?.message ?: "文件校验失败")
                 return@launch
             }
-            val bytes = withContext(Dispatchers.IO) {
-                runCatching {
-                    readBytesBounded(context, uri, BillFileValidator.MAX_BILL_FILE_BYTES + 1L)
-                }.getOrNull()
+            val staged = withContext(Dispatchers.IO) {
+                BillUploadStaging.stageBillUriToTempFile(
+                    context = context,
+                    uri = uri,
+                    validFileName = validName
+                )
             }
-            if (bytes == null) {
-                onShowSnackbar("读取文件失败，请重新选择")
+            val tempFile = staged.getOrNull()
+            if (tempFile == null) {
+                onShowSnackbar(staged.exceptionOrNull()?.message ?: "读取文件失败，请重新选择")
                 return@launch
             }
-            viewModel.previewBillFile(validName, bytes)
+            viewModel.previewBillTempFile(validName, tempFile)
         }
     }
 
@@ -184,89 +193,58 @@ fun AiAdvisorScreen(
         )
     }
 
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        containerColor = colors.canvas,
-        contentWindowInsets = WindowInsets(0),
-        topBar = {
-            LedgerSubTopBar(
-                title = "AI 消费顾问",
-                onNavigateBack = onNavigateBack,
-                showBottomHairline = scrollState.value > 0,
-                actions = {
-                    TextButton(onClick = { showHistorySheet = true }) {
-                        Text("历史", style = LedgerTheme.typography.chip, color = colors.brand)
-                    }
-                }
-            )
-        },
-        bottomBar = {
-            // 吸底操作栏（Spec 4.7.1）
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(colors.canvas)
-                    .navigationBarsPadding()
-                    .imePadding()
-            ) {
-                LedgerHairlineDivider()
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = LedgerSpacing.s20, vertical = 12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    if (sourceMode == AnalyzeSourceMode.FILE) {
-                        Text(
-                            text = "1 选择并预览脱敏   —   2 确认生成报告",
-                            style = LedgerTheme.typography.caption,
-                            color = colors.textSecondary
-                        )
-                    }
-                    LedgerPrimaryButton(
-                        text = when {
-                            uiState.isAnalyzing -> "正在分析…"
-                            uiState.isDesensitizingFile -> "正在脱敏解析…"
-                            sourceMode == AnalyzeSourceMode.FILE -> "选择账单文件并预览脱敏"
-                            uiState.hasApiKey -> "生成分析报告"
-                            else -> "生成离线规则简报"
-                        },
-                        loading = uiState.isAnalyzing || uiState.isDesensitizingFile,
-                        height = 52.dp,
-                        onClick = {
-                            if (sourceMode == AnalyzeSourceMode.FILE) {
-                                launchFilePick()
-                            } else {
-                                viewModel.analyzeMonthly(forceOfflineFallback = !uiState.hasApiKey)
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Text(
-                        text = if (uiState.hasApiKey) {
-                            "${uiState.currentModelLabel} · ${uiState.generationSummary}"
-                        } else {
-                            "未配置 API Key（使用免费离线规则简报，可在设置页配置大模型）"
-                        },
-                        style = LedgerTheme.typography.caption,
-                        color = colors.textTertiary,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .clickable(onClick = onNavigateToSettings)
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
-                }
-            }
-        }
-    ) { innerPadding ->
+    val actionControlsContent: @Composable () -> Unit = {
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .verticalScroll(scrollState)
-                .padding(horizontal = LedgerSpacing.s20, vertical = LedgerSpacing.s12),
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            if (sourceMode == AnalyzeSourceMode.FILE) {
+                Text(
+                    text = "1 选择并预览脱敏   —   2 确认生成报告",
+                    style = LedgerTheme.typography.caption,
+                    color = colors.textSecondary
+                )
+            }
+            LedgerPrimaryButton(
+                text = when {
+                    uiState.isAnalyzing -> "正在分析…"
+                    uiState.isDesensitizingFile -> "正在脱敏解析…"
+                    sourceMode == AnalyzeSourceMode.FILE -> "选择账单文件并预览脱敏"
+                    uiState.hasApiKey -> "生成分析报告"
+                    else -> "生成离线规则简报"
+                },
+                loading = uiState.isAnalyzing || uiState.isDesensitizingFile,
+                height = 52.dp,
+                onClick = {
+                    if (sourceMode == AnalyzeSourceMode.FILE) {
+                        launchFilePick()
+                    } else {
+                        viewModel.analyzeMonthly(forceOfflineFallback = !uiState.hasApiKey)
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
+            Text(
+                text = if (uiState.hasApiKey) {
+                    "${uiState.currentModelLabel} · ${uiState.generationSummary}"
+                } else {
+                    "未配置 API Key（使用免费离线规则简报，可在设置页配置大模型）"
+                },
+                style = LedgerTheme.typography.caption,
+                color = colors.textTertiary,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable(onClick = onNavigateToSettings)
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
+            )
+        }
+    }
+
+    val configControlsContent: @Composable () -> Unit = {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s16)
         ) {
             uiState.missingKeyBannerMessage?.let { msg ->
@@ -373,14 +351,19 @@ fun AiAdvisorScreen(
                 SourceOptionCard(
                     selected = sourceMode == AnalyzeSourceMode.FILE,
                     title = "账单文件深度分析",
-                    subtitle = "直接上传微信 / 支付宝导出文件，发送前强脱敏并支持逐行预览",
+                    subtitle = "支持微信 / 支付宝导出文件（最大 ${BillFileValidator.MAX_BILL_FILE_MB}MB），发送前强脱敏预览，分析完服务器即刻销毁原文件",
                     onClick = { sourceMode = AnalyzeSourceMode.FILE }
                 )
             }
+        }
+    }
 
-            // ---------------- 3. 报告阅读区（直接落画布，不套卡片，Spec 4.7.3） ----------------
-            if (uiState.isAnalyzing) {
-                Spacer(modifier = Modifier.height(8.dp))
+    val reportContent: @Composable (Boolean) -> Unit = { showEmptyHint ->
+        if (uiState.isAnalyzing) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s16)
+            ) {
                 Text(
                     text = "正在分析 ${uiState.monthLabel} 账单，约需 15–25 秒…",
                     style = LedgerTheme.typography.caption,
@@ -394,48 +377,173 @@ fun AiAdvisorScreen(
                         SkeletonBox(modifier = Modifier.fillMaxWidth(0.72f).height(14.dp))
                     }
                 }
-            } else {
-                val report = uiState.selectedReport
-                if (report != null) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    LedgerHairlineDivider()
-                    Spacer(modifier = Modifier.height(4.dp))
-                    EditorialReportSection(
-                        report = report,
-                        privacyMode = isPrivate,
-                        onCopyFull = {
-                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                            cm?.setPrimaryClip(ClipData.newPlainText("campus_ledger_ai", report.reportMarkdown))
-                            onShowSnackbar("报告全文已复制")
-                        },
-                        onShare = {
-                            scope.launch {
-                                val sharedFile = withContext(Dispatchers.IO) {
-                                    runCatching {
-                                        val exportsDir = File(context.cacheDir, "exports")
-                                        if (!exportsDir.exists()) exportsDir.mkdirs()
-                                        val file = File(exportsDir, "ai_report_${report.id}.md")
-                                        file.writeText(report.reportMarkdown, Charsets.UTF_8)
-                                        file
-                                    }.getOrNull()
-                                }
-                                when {
-                                    sharedFile == null -> onShowSnackbar("生成报告分享文件失败")
-                                    !shareReportFile(context, sharedFile, report.displayTitle) ->
-                                        onShowSnackbar("未能调起系统分享")
-                                }
+            }
+        } else {
+            val report = uiState.selectedReport
+            if (report != null) {
+                EditorialReportSection(
+                    report = report,
+                    privacyMode = isPrivate,
+                    onCopyFull = {
+                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        cm?.setPrimaryClip(ClipData.newPlainText("campus_ledger_ai", report.reportMarkdown))
+                        onShowSnackbar("报告全文已复制")
+                    },
+                    onShare = {
+                        scope.launch {
+                            val sharedFile = withContext(Dispatchers.IO) {
+                                runCatching {
+                                    val exportsDir = File(context.cacheDir, "exports")
+                                    if (!exportsDir.exists()) exportsDir.mkdirs()
+                                    val file = File(exportsDir, "ai_report_${report.id}.md")
+                                    file.writeText(report.reportMarkdown, Charsets.UTF_8)
+                                    file
+                                }.getOrNull()
                             }
-                        },
-                        onRegenerate = {
-                            viewModel.analyzeMonthly(forceOfflineFallback = !uiState.hasApiKey)
-                        },
-                        onRename = { renamingReport = report },
-                        onDelete = { deletingReport = report }
+                            when {
+                                sharedFile == null -> onShowSnackbar("生成报告分享文件失败")
+                                !shareReportFile(context, sharedFile, report.displayTitle) ->
+                                    onShowSnackbar("未能调起系统分享")
+                            }
+                        }
+                    },
+                    onRegenerate = {
+                        viewModel.analyzeMonthly(forceOfflineFallback = !uiState.hasApiKey)
+                    },
+                    onRename = { renamingReport = report },
+                    onDelete = { deletingReport = report }
+                )
+            } else if (showEmptyHint) {
+                LedgerCardContent {
+                    LedgerEmptyState(
+                        icon = Icons.Rounded.QueryStats,
+                        title = "准备好开始消费复盘",
+                        subtitle = "在左侧选择顾问风格与分析内容，点击生成即可在这里沉浸阅读你的专属消费报告。"
                     )
                 }
             }
+        }
+    }
 
-            Spacer(modifier = Modifier.height(24.dp))
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        containerColor = colors.canvas,
+        contentWindowInsets = WindowInsets(0),
+        topBar = {
+            LedgerSubTopBar(
+                title = "AI 消费顾问",
+                onNavigateBack = onNavigateBack,
+                showBottomHairline = if (layout.useTwoPane) {
+                    leftPaneScrollState.value > 0 || rightPaneScrollState.value > 0
+                } else {
+                    scrollState.value > 0
+                },
+                actions = {
+                    TextButton(onClick = { showHistorySheet = true }) {
+                        Text("历史", style = LedgerTheme.typography.chip, color = colors.brand)
+                    }
+                }
+            )
+        },
+        bottomBar = {
+            if (!layout.useTwoPane) {
+                // 手机与中屏吸底操作栏（Spec 4.7.1）
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(colors.canvas)
+                        .navigationBarsPadding()
+                        .imePadding()
+                ) {
+                    LedgerHairlineDivider()
+                    AdaptiveCenteredContainer(maxWidth = layout.singleColumnMaxWidth) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = layout.horizontalPadding, vertical = 12.dp)
+                        ) {
+                            actionControlsContent()
+                        }
+                    }
+                }
+            }
+        }
+    ) { innerPadding ->
+        if (layout.useTwoPane) {
+            // 平板宽屏左右双栏工作台：左侧参数与操作面板，右侧黄金行宽沉浸阅读区
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .navigationBarsPadding()
+                    .imePadding()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .width(380.dp)
+                        .fillMaxHeight()
+                        .verticalScroll(leftPaneScrollState)
+                        .padding(horizontal = 24.dp, vertical = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s20)
+                ) {
+                    configControlsContent()
+                    LedgerHairlineDivider()
+                    actionControlsContent()
+                    Spacer(modifier = Modifier.height(16.dp))
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .width(0.5.dp)
+                        .background(colors.hairline)
+                )
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .verticalScroll(rightPaneScrollState)
+                        .padding(horizontal = 32.dp, vertical = 20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .widthIn(max = 760.dp)
+                    ) {
+                        reportContent(true)
+                    }
+                    Spacer(modifier = Modifier.height(28.dp))
+                }
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .verticalScroll(scrollState)
+                    .padding(horizontal = layout.horizontalPadding, vertical = LedgerSpacing.s12),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                AdaptiveCenteredContainer(maxWidth = layout.singleColumnMaxWidth) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s16)
+                    ) {
+                        configControlsContent()
+                        if (uiState.isAnalyzing || uiState.selectedReport != null) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            if (!uiState.isAnalyzing) {
+                                LedgerHairlineDivider()
+                                Spacer(modifier = Modifier.height(4.dp))
+                            }
+                            reportContent(false)
+                        }
+                        Spacer(modifier = Modifier.height(24.dp))
+                    }
+                }
+            }
         }
     }
 
@@ -933,23 +1041,6 @@ private fun queryFileMeta(context: Context, uri: Uri): Pair<String?, Long?> {
         }
     }
     return name to size
-}
-
-private fun readBytesBounded(context: Context, uri: Uri, maxBytes: Long): ByteArray? {
-    val input = context.contentResolver.openInputStream(uri) ?: return null
-    return input.use { stream ->
-        val out = ByteArrayOutputStream()
-        val buffer = ByteArray(8192)
-        var total = 0L
-        while (total < maxBytes) {
-            val remaining = (maxBytes - total).coerceAtMost(buffer.size.toLong()).toInt()
-            val read = stream.read(buffer, 0, remaining)
-            if (read <= 0) break
-            out.write(buffer, 0, read)
-            total += read
-        }
-        out.toByteArray()
-    }
 }
 
 /** 将 AI 报告 Markdown 文件通过 FileProvider 交给系统分享面板；调起失败返回 false */

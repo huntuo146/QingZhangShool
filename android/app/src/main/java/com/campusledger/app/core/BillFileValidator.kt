@@ -7,13 +7,16 @@ package com.campusledger.app.core
  * - 文件名不能为空 / 纯空白
  * - 扩展名必须存在且为 `csv` / `xlsx`（不区分大小写，允许 `report.CSV`）
  * - 文件大小已知且 `<= 0` 时视为空文件，拒绝
- * - 文件大小超过 [MAX_BILL_FILE_BYTES]（10MB）时拒绝
+ * - 文件大小超过 [MAX_BILL_FILE_BYTES]（50MB）时拒绝
  * - 大小未知（`sizeBytes == null`，部分 ContentResolver 场景）时放行，交由服务端兜底
  */
 object BillFileValidator {
 
-    /** 10MB 上限 */
-    const val MAX_BILL_FILE_BYTES: Long = 10L * 1024L * 1024L
+    /** 最大支持上传的账单文件大小（MB） */
+    const val MAX_BILL_FILE_MB: Int = 50
+
+    /** 50MB 上限 */
+    const val MAX_BILL_FILE_BYTES: Long = MAX_BILL_FILE_MB.toLong() * 1024L * 1024L
 
     /** 允许的扩展名（小写） */
     val SUPPORTED_EXTENSIONS: Set<String> = setOf("csv", "xlsx")
