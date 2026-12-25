@@ -22,6 +22,7 @@ import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.security.MessageDigest
 import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.TimeUnit
@@ -530,6 +531,72 @@ object AppUpdateManager {
             Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
             Uri.parse("package:${context.packageName}")
         )
+    }
+
+    /**
+     * 预检已下载 APK 与当前已安装应用的签名证书是否一致，提前发现签名冲突：
+     * - 返回 `true`：签名一致，可直接无缝覆盖升级
+     * - 返回 `false`：签名不一致（例如旧版使用历史测试签名），直接覆盖安装会被系统拒绝
+     * - 返回 `null`：系统无法解析证书信息，交由系统安装器兜底处理
+     */
+    fun isApkSignatureCompatible(context: Context, apkFile: File): Boolean? {
+        if (!apkFile.exists() || !apkFile.isFile) return null
+        return runCatching {
+            val installedDigests = readInstalledSigningDigests(context)
+            val archiveDigests = readArchiveSigningDigests(context, apkFile)
+            if (installedDigests.isEmpty() || archiveDigests.isEmpty()) {
+                null
+            } else {
+                installedDigests.any { it in archiveDigests }
+            }
+        }.getOrNull()
+    }
+
+    private fun readInstalledSigningDigests(context: Context): Set<String> {
+        val pm = context.packageManager
+        val pkgName = context.packageName
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val info = pm.getPackageInfo(pkgName, PackageManager.GET_SIGNING_CERTIFICATES)
+            val signingInfo = info.signingInfo ?: return emptySet()
+            val signatures = if (signingInfo.hasMultipleSigners()) {
+                signingInfo.apkContentsSigners
+            } else {
+                signingInfo.signingCertificateHistory
+            }
+            signatures?.map { sha256Hex(it.toByteArray()) }?.toSet().orEmpty()
+        } else {
+            @Suppress("DEPRECATION")
+            val info = pm.getPackageInfo(pkgName, PackageManager.GET_SIGNATURES)
+            @Suppress("DEPRECATION")
+            info.signatures?.map { sha256Hex(it.toByteArray()) }?.toSet().orEmpty()
+        }
+    }
+
+    private fun readArchiveSigningDigests(context: Context, apkFile: File): Set<String> {
+        val pm = context.packageManager
+        val path = apkFile.absolutePath
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val info = pm.getPackageArchiveInfo(path, PackageManager.GET_SIGNING_CERTIFICATES)
+                ?: return emptySet()
+            val signingInfo = info.signingInfo ?: return emptySet()
+            val signatures = if (signingInfo.hasMultipleSigners()) {
+                signingInfo.apkContentsSigners
+            } else {
+                signingInfo.signingCertificateHistory
+            }
+            signatures?.map { sha256Hex(it.toByteArray()) }?.toSet().orEmpty()
+        } else {
+            @Suppress("DEPRECATION")
+            val info = pm.getPackageArchiveInfo(path, PackageManager.GET_SIGNATURES)
+                ?: return emptySet()
+            @Suppress("DEPRECATION")
+            info.signatures?.map { sha256Hex(it.toByteArray()) }?.toSet().orEmpty()
+        }
+    }
+
+    private fun sha256Hex(bytes: ByteArray): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
+        return digest.joinToString("") { "%02x".format(it) }
     }
 
     /** 通过 FileProvider 构造安全拉起系统 APK 安装器的 Intent */

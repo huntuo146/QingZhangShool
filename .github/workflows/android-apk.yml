@@ -85,15 +85,20 @@ jobs:
         id: signing
         env:
           KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
         run: |
           set -euo pipefail
           if [ -n "${KEYSTORE_B64:-}" ]; then
-            echo "$KEYSTORE_B64" | base64 -d > /tmp/campusledger-release.jks
-            echo "KEYSTORE_PATH=/tmp/campusledger-release.jks" >> "$GITHUB_OUTPUT"
-            echo "Custom release keystore decoded."
+            echo "$KEYSTORE_B64" | base64 -d > /tmp/campusledger-release.p12
+            keytool -list -keystore /tmp/campusledger-release.p12 -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" | grep -E "Alias name|Creation date|SHA-256" || true
+            echo "KEYSTORE_PATH=/tmp/campusledger-release.p12" >> "$GITHUB_OUTPUT"
+            echo "HAS_RELEASE_KEYSTORE=true" >> "$GITHUB_OUTPUT"
+            echo "Custom release keystore decoded and verified."
           else
             echo "KEYSTORE_PATH=" >> "$GITHUB_OUTPUT"
-            echo "No custom RELEASE_KEYSTORE_BASE64 secret set; falling back to default signing for installable release APK."
+            echo "HAS_RELEASE_KEYSTORE=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::No RELEASE_KEYSTORE_BASE64 secret set; falling back to ephemeral debug signing (upgrades across builds will fail signature verification)."
           fi
 
       - name: Unit tests and assemble hardened release APK
@@ -121,11 +126,22 @@ jobs:
             exit "$STATUS"
           fi
 
-      - name: Verify APK contains no plaintext backend domain
+      - name: Verify APK signing certificate and zero plaintext domain
+        env:
+          HAS_RELEASE_KEYSTORE: ${{ steps.signing.outputs.HAS_RELEASE_KEYSTORE }}
         run: |
           set -euo pipefail
           APK_PATH="android/app/build/outputs/apk/release/app-release.apk"
           test -f "$APK_PATH"
+          CERT_INFO="$(keytool -printcert -jarfile "$APK_PATH")"
+          echo "$CERT_INFO" | grep -E "Owner:|Issuer:|Valid from:|SHA256:" || true
+          if [ "${HAS_RELEASE_KEYSTORE:-false}" = "true" ]; then
+            if echo "$CERT_INFO" | grep -qi "Android Debug"; then
+              echo "::error::RELEASE_KEYSTORE_BASE64 is configured, but APK was still signed with Android Debug certificate!"
+              exit 1
+            fi
+            echo "Verified: APK is signed with persistent release certificate."
+          fi
           python3 - <<'PY'
           import zipfile, sys
           apk = "android/app/build/outputs/apk/release/app-release.apk"

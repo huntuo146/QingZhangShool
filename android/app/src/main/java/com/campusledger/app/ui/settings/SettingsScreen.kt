@@ -161,6 +161,7 @@ fun SettingsScreen(
     var showPermissionSheet by remember { mutableStateOf(false) }
     var showLegalSheet by remember { mutableStateOf(false) }
     var showRecurringSheet by remember { mutableStateOf(false) }
+    var updateSignatureMismatch by remember { mutableStateOf(false) }
     var permissionStatuses by remember { mutableStateOf(AppPermissions.getStatuses(context)) }
     var deniedPermissionSpecs by remember { mutableStateOf<List<AppPermissionSpec>>(emptyList()) }
     var deniedPermanently by remember { mutableStateOf(false) }
@@ -184,7 +185,15 @@ fun SettingsScreen(
         }
     }
 
-    fun launchApkInstaller(apkFile: java.io.File) {
+    fun launchApkInstaller(apkFile: java.io.File, allowMismatchOverride: Boolean = false) {
+        if (!allowMismatchOverride) {
+            val compatible = AppUpdateManager.isApkSignatureCompatible(context, apkFile)
+            if (compatible == false) {
+                updateSignatureMismatch = true
+                return
+            }
+        }
+        updateSignatureMismatch = false
         val launched = runCatching {
             context.startActivity(AppUpdateManager.buildInstallApkIntent(context, apkFile))
             true
@@ -237,6 +246,11 @@ fun SettingsScreen(
     }
 
     fun triggerUpdateWithPermissions() {
+        val downloaded = uiState.downloadedApkFile
+        if (downloaded != null && downloaded.exists() && AppUpdateManager.canRequestPackageInstalls(context)) {
+            launchApkInstaller(downloaded, allowMismatchOverride = updateSignatureMismatch)
+            return
+        }
         if (AppUpdateManager.needsLegacyStoragePermission(context)) {
             updateStoragePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
             return
@@ -1751,123 +1765,25 @@ fun SettingsScreen(
         )
     }
 
-    // 应用内检查更新弹窗（支持文件/安装权限引导、下载进度与系统安装器拉起）
+    // 应用内检查更新弹窗（原生结构化更新日志排版、下载进度、签名预检与系统安装器拉起）
     uiState.availableUpdate?.let { release ->
-        val progress = if (uiState.updateTotalBytes > 0L) {
-            (uiState.updateDownloadedBytes.toFloat() / uiState.updateTotalBytes.toFloat()).coerceIn(0f, 1f)
-        } else {
-            null
-        }
         val alreadyDownloaded = uiState.downloadedApkFile?.exists() == true
-        AlertDialog(
-            onDismissRequest = {
-                if (!uiState.isDownloadingUpdate) viewModel.dismissUpdateDialog()
+        UpdateAvailableDialog(
+            release = release,
+            isDownloading = uiState.isDownloadingUpdate,
+            downloadedBytes = uiState.updateDownloadedBytes,
+            totalBytes = uiState.updateTotalBytes,
+            alreadyDownloaded = alreadyDownloaded,
+            useChinaMirror = uiState.useChinaUpdateMirror,
+            errorMessage = uiState.updateErrorMessage,
+            signatureMismatchDetected = updateSignatureMismatch,
+            onDismiss = {
+                updateSignatureMismatch = false
+                viewModel.dismissUpdateDialog()
             },
-            containerColor = colors.sheet,
-            shape = LedgerShapes.dialog,
-            title = {
-                Text(
-                    text = "发现新版本 ${release.tagName}",
-                    style = LedgerTheme.typography.barTitle,
-                    color = colors.textPrimary
-                )
-            },
-            text = {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(
-                        text = "当前版本 v${BuildConfig.VERSION_NAME} → 最新版本 ${release.tagName}（${AppUpdateManager.formatFileSize(release.apkSizeBytes)}）",
-                        style = LedgerTheme.typography.caption,
-                        color = colors.textSecondary
-                    )
-                    if (release.releaseNotes.isNotBlank()) {
-                        Text(
-                            text = release.releaseNotes,
-                            style = LedgerTheme.typography.bodySmall,
-                            color = colors.textPrimary
-                        )
-                    }
-                    Text(
-                        text = if (uiState.useChinaUpdateMirror) {
-                            "当前下载通道：国内镜像加速（点击更新将按需申请文件与安装权限）"
-                        } else {
-                            "点击更新将按需向你申请文件与「安装未知应用」权限，下载完成后自动拉起系统安装器。"
-                        },
-                        style = LedgerTheme.typography.caption,
-                        color = colors.textTertiary
-                    )
-                    if (uiState.isDownloadingUpdate) {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            if (progress != null) {
-                                LinearProgressIndicator(
-                                    progress = { progress },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    color = colors.brand
-                                )
-                                val percent = (progress * 100).toInt()
-                                Text(
-                                    text = "正在下载安装包… $percent%（${AppUpdateManager.formatFileSize(uiState.updateDownloadedBytes)} / ${AppUpdateManager.formatFileSize(uiState.updateTotalBytes)}）",
-                                    style = LedgerTheme.typography.caption,
-                                    color = colors.textSecondary
-                                )
-                            } else {
-                                LinearProgressIndicator(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    color = colors.brand
-                                )
-                                Text(
-                                    text = "正在下载安装包… ${AppUpdateManager.formatFileSize(uiState.updateDownloadedBytes)}",
-                                    style = LedgerTheme.typography.caption,
-                                    color = colors.textSecondary
-                                )
-                            }
-                        }
-                    }
-                    uiState.updateErrorMessage?.let { err ->
-                        LedgerBanner(title = err, tone = BannerTone.Danger)
-                        TextButton(
-                            onClick = {
-                                AppUpdateManager.openExternalUrl(context, release.htmlUrl)
-                            }
-                        ) {
-                            Text(
-                                text = "在浏览器中打开 Release 页面下载",
-                                style = LedgerTheme.typography.caption,
-                                color = colors.brand
-                            )
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = !uiState.isDownloadingUpdate,
-                    onClick = { triggerUpdateWithPermissions() }
-                ) {
-                    Text(
-                        text = when {
-                            uiState.isDownloadingUpdate -> "下载中…"
-                            alreadyDownloaded -> "立即安装"
-                            uiState.updateErrorMessage != null -> "重试下载"
-                            else -> "立即更新"
-                        },
-                        style = LedgerTheme.typography.label,
-                        color = if (uiState.isDownloadingUpdate) colors.textTertiary else colors.brand
-                    )
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = viewModel::dismissUpdateDialog) {
-                    Text(
-                        text = if (uiState.isDownloadingUpdate) "取消下载" else "稍后再说",
-                        style = LedgerTheme.typography.body,
-                        color = colors.textSecondary
-                    )
-                }
+            onPrimaryAction = { triggerUpdateWithPermissions() },
+            onOpenReleasePage = {
+                AppUpdateManager.openExternalUrl(context, release.htmlUrl)
             }
         )
     }
