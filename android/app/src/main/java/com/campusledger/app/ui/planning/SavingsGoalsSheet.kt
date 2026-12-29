@@ -42,10 +42,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.campusledger.app.R
 import com.campusledger.app.core.MoneyFormat
 import com.campusledger.app.data.remote.dto.SavingsGoalOut
 import com.campusledger.app.ui.components.BannerTone
@@ -116,14 +118,14 @@ fun SavingsGoalsEntryCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "攒钱心愿单",
+                        text = stringResource(R.string.dashboard_savings_goals),
                         style = LedgerTheme.typography.cardTitle,
                         color = colors.textPrimary,
                         modifier = Modifier.weight(1f)
                     )
                     if (activeCount > 0) {
                         LedgerBadge(
-                            text = "$activeCount 个进行中",
+                            text = stringResource(R.string.dashboard_savings_active_fmt, activeCount),
                             containerColor = colors.brandContainer,
                             contentColor = colors.onBrandContainer
                         )
@@ -131,7 +133,7 @@ fun SavingsGoalsEntryCard(
                 }
                 if (latestGoal == null) {
                     Text(
-                        text = "还没有攒钱心愿，点这里新建第一个小目标",
+                        text = stringResource(R.string.dashboard_savings_empty),
                         style = LedgerTheme.typography.bodySmall,
                         color = colors.textSecondary,
                         maxLines = 1,
@@ -143,7 +145,7 @@ fun SavingsGoalsEntryCard(
                         targetCents = latestGoal.targetCents
                     )
                     Text(
-                        text = "${latestGoal.name.ifBlank { "未命名心愿" }} · $percent%",
+                        text = "${latestGoal.name.ifBlank { stringResource(R.string.dashboard_savings_goals) }} · $percent%",
                         style = LedgerTheme.typography.bodySmall,
                         color = colors.textSecondary,
                         maxLines = 1,
@@ -154,7 +156,7 @@ fun SavingsGoalsEntryCard(
                         horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Text(
-                            text = "已存",
+                            text = stringResource(R.string.dashboard_savings_saved_label),
                             style = LedgerTheme.typography.caption,
                             color = colors.textTertiary
                         )

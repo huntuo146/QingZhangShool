@@ -134,6 +134,8 @@ import com.campusledger.app.core.CurrencyCatalog
 import com.campusledger.app.core.CurrencySpec
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 private data class DailyBillGroup(
     val dateKey: String,
@@ -313,8 +315,9 @@ fun BillsScreen(
         }
     }
 
-    val dailyGroups = remember(uiState.bills, defaultCurrency.code) {
-        groupBillsByDay(uiState.bills, defaultCurrency)
+    val languageTag = LedgerTheme.languageTag
+    val dailyGroups = remember(uiState.bills, defaultCurrency.code, languageTag) {
+        groupBillsByDay(uiState.bills, context, defaultCurrency, languageTag)
     }
     val primaryBills = remember(uiState.bills, defaultCurrency.code) {
         uiState.bills.filter {
@@ -409,7 +412,7 @@ fun BillsScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 FilterPill(
-                    label = "筛选",
+                    label = stringResource(R.string.bills_filter_btn),
                     selected = uiState.filterExpanded,
                     onClick = viewModel::toggleFilterExpanded
                 )
@@ -438,7 +441,7 @@ fun BillsScreen(
                         contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
                     ) {
                         Text(
-                            text = "清除筛选",
+                            text = stringResource(R.string.bills_clear_filters),
                             style = LedgerTheme.typography.caption,
                             color = colors.brand
                         )
@@ -548,21 +551,16 @@ fun BillsScreen(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                val recurringLabel = stringResource(R.string.bills_recurring_pill)
                 FilterPill(
                     label = if (recurringDueCount > 0) {
-                        "周期账单 · $recurringDueCount 到期"
+                        "$recurringLabel · $recurringDueCount"
                     } else {
-                        "周期账单"
+                        recurringLabel
                     },
                     selected = false,
                     leadingIcon = Icons.Rounded.ReceiptLong,
                     onClick = { showRecurringSheet = true }
-                )
-                Spacer(modifier = Modifier.weight(1f))
-                Text(
-                    text = "房租 / 话费 / 生活费模板",
-                    style = LedgerTheme.typography.caption,
-                    color = colors.textTertiary
                 )
             }
             Row(
@@ -571,16 +569,16 @@ fun BillsScreen(
             ) {
                 BillToolBlock(
                     icon = Icons.Rounded.FileUpload,
-                    title = if (uiState.isImporting) "正在导入…" else "导入账单",
-                    subtitle = "最大 ${BillFileValidator.MAX_BILL_FILE_MB}MB · CSV/XLSX",
+                    title = if (uiState.isImporting) stringResource(R.string.loading) else stringResource(R.string.bills_import_btn),
+                    subtitle = "≤${BillFileValidator.MAX_BILL_FILE_MB}MB · CSV/XLSX",
                     loading = uiState.isImporting,
                     onClick = launchImport,
                     modifier = Modifier.weight(1f)
                 )
                 BillToolBlock(
                     icon = Icons.Rounded.DocumentScanner,
-                    title = if (uiState.isRunningOcr) "正在识别…" else "扫小票记账",
-                    subtitle = "小票 / 外卖截图",
+                    title = if (uiState.isRunningOcr) stringResource(R.string.loading) else stringResource(R.string.bills_tool_scan),
+                    subtitle = stringResource(R.string.bills_tool_scan_sub),
                     loading = uiState.isRunningOcr,
                     onClick = { showOcrSourceSheet = true },
                     modifier = Modifier.weight(1f)
@@ -677,7 +675,11 @@ fun BillsScreen(
 
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             SegmentedControl(
-                                options = listOf(null to "全部", "expense" to "支出", "income" to "收入"),
+                                options = listOf(
+                                    null to stringResource(R.string.common_all),
+                                    "expense" to stringResource(R.string.common_expense),
+                                    "income" to stringResource(R.string.common_income)
+                                ),
                                 selected = uiState.selectedDirection,
                                 onSelect = viewModel::selectDirection,
                                 height = 36.dp,
@@ -689,14 +691,14 @@ fun BillsScreen(
                                 verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s8)
                             ) {
                                 FilterPill(
-                                    label = "全部分类",
+                                    label = stringResource(R.string.common_all),
                                     selected = uiState.selectedCategory == null,
                                     onClick = { viewModel.selectCategory(null) }
                                 )
                                 categoryNames.forEach { name ->
                                     val isIncomeCat = uiState.categories?.incomePresets?.contains(name) == true
                                     FilterPill(
-                                        label = name,
+                                        label = CategoryLocalization.displayCategory(context, name),
                                         selected = uiState.selectedCategory == name,
                                         leadingIcon = ChartPalette.iconForCategory(name, isIncome = isIncomeCat),
                                         leadingIconTint = ChartPalette.colorForCategory(name, isDark = colors.isDark),
@@ -720,7 +722,7 @@ fun BillsScreen(
                                         onClick = viewModel::clearAllFilters,
                                         contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
                                     ) {
-                                        Text("清除", style = LedgerTheme.typography.caption, color = colors.brand)
+                                        Text(stringResource(R.string.common_clear), style = LedgerTheme.typography.caption, color = colors.brand)
                                     }
                                 }
                             }
@@ -949,7 +951,11 @@ fun BillsScreen(
                                     }
                                 }
                                 SegmentedControl(
-                                    options = listOf(null to "全部", "expense" to "支出", "income" to "收入"),
+                                    options = listOf(
+                                        null to stringResource(R.string.common_all),
+                                        "expense" to stringResource(R.string.common_expense),
+                                        "income" to stringResource(R.string.common_income)
+                                    ),
                                     selected = uiState.selectedDirection,
                                     onSelect = viewModel::selectDirection,
                                     height = 36.dp,
@@ -966,7 +972,7 @@ fun BillsScreen(
                                 ) {
                                     item {
                                         FilterPill(
-                                            label = "全部分类",
+                                            label = stringResource(R.string.common_all),
                                             selected = uiState.selectedCategory == null,
                                             onClick = { viewModel.selectCategory(null) }
                                         )
@@ -974,7 +980,7 @@ fun BillsScreen(
                                     items(categoryNames, key = { it }) { name ->
                                         val isIncomeCat = uiState.categories?.incomePresets?.contains(name) == true
                                         FilterPill(
-                                            label = name,
+                                            label = CategoryLocalization.displayCategory(context, name),
                                             selected = uiState.selectedCategory == name,
                                             leadingIcon = ChartPalette.iconForCategory(name, isIncome = isIncomeCat),
                                             leadingIconTint = ChartPalette.colorForCategory(name, isDark = colors.isDark),
@@ -1003,7 +1009,7 @@ fun BillsScreen(
                                             onClick = viewModel::clearAllFilters,
                                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
                                         ) {
-                                            Text("清除", style = LedgerTheme.typography.caption, color = colors.brand)
+                                            Text(stringResource(R.string.common_clear), style = LedgerTheme.typography.caption, color = colors.brand)
                                         }
                                     }
                                 }
@@ -2064,17 +2070,19 @@ private fun formatYuanForFilter(cents: Long): String {
 
 private fun groupBillsByDay(
     bills: List<BillOut>,
-    defaultCurrency: CurrencySpec = CurrencyCatalog.CNY
+    context: Context,
+    defaultCurrency: CurrencySpec = CurrencyCatalog.CNY,
+    languageTag: String = "zh-CN"
 ): List<DailyBillGroup> {
     if (bills.isEmpty()) return emptyList()
     val today = LocalDate.now()
     val yesterday = today.minusDays(1)
     return bills
-        .groupBy { it.occurredAt.take(10).ifBlank { "未知日期" } }
+        .groupBy { it.occurredAt.take(10).ifBlank { "-" } }
         .entries
         .sortedByDescending { it.key }
         .map { (dateKey, dayBills) ->
-            val title = formatDayHeader(dateKey, today, yesterday)
+            val title = formatDayHeader(dateKey, today, yesterday, context, languageTag)
             var exp = 0
             var inc = 0
             val otherExp = linkedMapOf<String, Long>()
@@ -2104,25 +2112,42 @@ private fun groupBillsByDay(
         }
 }
 
-private fun formatDayHeader(dateKey: String, today: LocalDate, yesterday: LocalDate): String {
+private fun formatDayHeader(
+    dateKey: String,
+    today: LocalDate,
+    yesterday: LocalDate,
+    context: Context,
+    languageTag: String
+): String {
     val parsed = runCatching { LocalDate.parse(dateKey) }.getOrNull() ?: return dateKey
     return when (parsed) {
-        today -> "今天"
-        yesterday -> "昨天"
+        today -> context.getString(R.string.bills_day_today)
+        yesterday -> context.getString(R.string.bills_day_yesterday)
         else -> {
-            val weekday = when (parsed.dayOfWeek) {
-                DayOfWeek.MONDAY -> "周一"
-                DayOfWeek.TUESDAY -> "周二"
-                DayOfWeek.WEDNESDAY -> "周三"
-                DayOfWeek.THURSDAY -> "周四"
-                DayOfWeek.FRIDAY -> "周五"
-                DayOfWeek.SATURDAY -> "周六"
-                DayOfWeek.SUNDAY -> "周日"
-            }
-            if (parsed.year == today.year) {
-                "${parsed.monthValue}月${parsed.dayOfMonth}日 $weekday"
+            if (languageTag.startsWith("zh")) {
+                val weekday = when (parsed.dayOfWeek) {
+                    DayOfWeek.MONDAY -> "周一"
+                    DayOfWeek.TUESDAY -> "周二"
+                    DayOfWeek.WEDNESDAY -> "周三"
+                    DayOfWeek.THURSDAY -> "周四"
+                    DayOfWeek.FRIDAY -> "周五"
+                    DayOfWeek.SATURDAY -> "周六"
+                    DayOfWeek.SUNDAY -> "周日"
+                }
+                if (parsed.year == today.year) {
+                    "${parsed.monthValue}月${parsed.dayOfMonth}日 $weekday"
+                } else {
+                    "${parsed.year}年${parsed.monthValue}月${parsed.dayOfMonth}日 $weekday"
+                }
             } else {
-                "${parsed.year}年${parsed.monthValue}月${parsed.dayOfMonth}日 $weekday"
+                val locale = Locale.forLanguageTag(languageTag)
+                val pattern = when {
+                    languageTag.startsWith("ja") ->
+                        if (parsed.year == today.year) "M月d日 (E)" else "yyyy年M月d日 (E)"
+                    else ->
+                        if (parsed.year == today.year) "MMM d, EEE" else "MMM d, yyyy · EEE"
+                }
+                DateTimeFormatter.ofPattern(pattern, locale).format(parsed)
             }
         }
     }

@@ -113,6 +113,7 @@ import com.campusledger.app.ui.components.LedgerTextField
 import com.campusledger.app.ui.components.MemberAvatar
 import com.campusledger.app.ui.components.SegmentedControl
 import com.campusledger.app.ui.components.SettingsRow
+import com.campusledger.app.ui.components.formatLocalizedYearMonth
 import com.campusledger.app.ui.legal.LegalDocumentSheet
 import com.campusledger.app.ui.legal.LegalDocumentTab
 import com.campusledger.app.ui.legal.PermissionDeniedNoticeDialog
@@ -314,8 +315,9 @@ fun SettingsScreen(
     val currentMonthParam = remember(currentMonth) {
         "${currentMonth.year}-${currentMonth.monthValue.toString().padStart(2, '0')}"
     }
-    val currentMonthLabel = remember(currentMonth) {
-        "${currentMonth.year}年${currentMonth.monthValue}月"
+    val languageTag = LedgerTheme.languageTag
+    val currentMonthLabel = remember(currentMonth, languageTag) {
+        formatLocalizedYearMonth(currentMonth, languageTag)
     }
 
     Scaffold(
@@ -410,7 +412,7 @@ fun SettingsScreen(
 
                 // 折叠式模型与接口配置
                 SettingsRow(
-                    title = "模型与接口配置",
+                    title = stringResource(R.string.settings_ai_model_config),
                     trailingValue = currentPreset.displayName,
                     trailing = {
                         Row(
@@ -424,7 +426,7 @@ fun SettingsScreen(
                             )
                             Icon(
                                 imageVector = if (aiConfigExpanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
-                                contentDescription = if (aiConfigExpanded) "收起" else "展开",
+                                contentDescription = null,
                                 tint = colors.textTertiary,
                                 modifier = Modifier.size(20.dp)
                             )
@@ -448,7 +450,7 @@ fun SettingsScreen(
 
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
-                                text = "服务商",
+                                text = stringResource(R.string.settings_ai_provider),
                                 style = LedgerTheme.typography.groupHeader,
                                 color = colors.textSecondary
                             )
@@ -493,12 +495,16 @@ fun SettingsScreen(
                             LedgerTextField(
                                 value = uiState.aiModelName,
                                 onValueChange = viewModel::updateAiModelName,
-                                label = "模型 ID",
+                                label = stringResource(R.string.settings_ai_model_id),
                                 placeholder = "deepseek-chat",
                                 enabled = !uiState.isTestingAi && !uiState.isFetchingModels
                             )
                             LedgerOutlineButton(
-                                text = if (uiState.isFetchingModels) "正在拉取可用模型…" else "自动拉取模型列表",
+                                text = if (uiState.isFetchingModels) {
+                                    stringResource(R.string.settings_ai_fetching_models)
+                                } else {
+                                    stringResource(R.string.settings_ai_fetch_models)
+                                },
                                 leadingIcon = Icons.Rounded.CloudDownload,
                                 loading = uiState.isFetchingModels,
                                 enabled = !uiState.isTestingAi,
@@ -512,14 +518,14 @@ fun SettingsScreen(
                             horizontalArrangement = Arrangement.spacedBy(LedgerSpacing.s12)
                         ) {
                             LedgerOutlineButton(
-                                text = "测试连接",
+                                text = stringResource(R.string.settings_ai_test_conn),
                                 loading = uiState.isTestingAi,
                                 enabled = !uiState.isFetchingModels,
                                 onClick = viewModel::testAiConnection,
                                 modifier = Modifier.weight(1f)
                             )
                             LedgerPrimaryButton(
-                                text = "保存配置",
+                                text = stringResource(R.string.settings_ai_save_config),
                                 enabled = !uiState.isTestingAi && !uiState.isFetchingModels,
                                 height = 44.dp,
                                 onClick = viewModel::saveAiConfig,
@@ -539,18 +545,34 @@ fun SettingsScreen(
                 LedgerHairlineDivider(startIndent = 16.dp)
 
                 // 折叠式 AI 生成参数与思考模式配置
+                val effortLowLabel = stringResource(R.string.settings_ai_effort_low)
+                val effortMediumLabel = stringResource(R.string.settings_ai_effort_medium)
+                val effortHighLabel = stringResource(R.string.settings_ai_effort_high)
+                val effortMaxLabel = stringResource(R.string.settings_ai_effort_max)
+                val activeEffortLabel = when (uiState.aiReasoningEffort) {
+                    AiPresets.EFFORT_LOW -> effortLowLabel
+                    AiPresets.EFFORT_HIGH -> effortHighLabel
+                    AiPresets.EFFORT_MAX -> effortMaxLabel
+                    else -> effortMediumLabel
+                }
+                val thinkSummaryPart = if (uiState.aiEnableThinking) {
+                    stringResource(R.string.settings_ai_think_on_fmt, activeEffortLabel)
+                } else {
+                    stringResource(R.string.settings_ai_think_off)
+                }
+                val tempSummaryText = String.format(java.util.Locale.US, "%.1f", uiState.aiTemperature)
                 SettingsRow(
-                    title = "生成参数与思考模式",
-                    subtitle = AiPresets.generationSummary(
-                        enableThinking = uiState.aiEnableThinking,
-                        reasoningEffort = uiState.aiReasoningEffort,
-                        maxTokens = uiState.aiMaxTokens,
-                        temperature = uiState.aiTemperature
+                    title = stringResource(R.string.settings_ai_gen_params),
+                    subtitle = stringResource(
+                        R.string.settings_ai_gen_summary_fmt,
+                        thinkSummaryPart,
+                        uiState.aiMaxTokens,
+                        tempSummaryText
                     ),
                     trailing = {
                         Icon(
                             imageVector = if (aiParamsExpanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
-                            contentDescription = if (aiParamsExpanded) "收起" else "展开",
+                            contentDescription = null,
                             tint = colors.textTertiary,
                             modifier = Modifier.size(20.dp)
                         )
@@ -582,12 +604,12 @@ fun SettingsScreen(
                                 verticalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
                                 Text(
-                                    text = "允许模型开启思考模式",
+                                    text = stringResource(R.string.settings_ai_thinking_toggle),
                                     style = LedgerTheme.typography.body,
                                     color = colors.textPrimary
                                 )
                                 Text(
-                                    text = "默认开启；支持思考的模型将深度分析账单，不支持的普通模型自动兼容降级",
+                                    text = stringResource(R.string.settings_ai_thinking_sub),
                                     style = LedgerTheme.typography.caption,
                                     color = colors.textSecondary
                                 )
@@ -606,19 +628,29 @@ fun SettingsScreen(
                         ) {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(
-                                    text = "思考强度",
+                                    text = stringResource(R.string.settings_ai_effort_label),
                                     style = LedgerTheme.typography.groupHeader,
                                     color = colors.textSecondary
                                 )
                                 SegmentedControl(
-                                    options = AiPresets.reasoningEfforts,
+                                    options = listOf(
+                                        AiPresets.EFFORT_LOW to effortLowLabel,
+                                        AiPresets.EFFORT_MEDIUM to effortMediumLabel,
+                                        AiPresets.EFFORT_HIGH to effortHighLabel,
+                                        AiPresets.EFFORT_MAX to effortMaxLabel
+                                    ),
                                     selected = uiState.aiReasoningEffort,
                                     onSelect = viewModel::selectAiReasoningEffort,
                                     height = 38.dp,
                                     modifier = Modifier.fillMaxWidth()
                                 )
                                 Text(
-                                    text = AiPresets.reasoningEffortDescription(uiState.aiReasoningEffort),
+                                    text = when (uiState.aiReasoningEffort) {
+                                        AiPresets.EFFORT_LOW -> stringResource(R.string.settings_ai_effort_desc_low)
+                                        AiPresets.EFFORT_HIGH -> stringResource(R.string.settings_ai_effort_desc_high)
+                                        AiPresets.EFFORT_MAX -> stringResource(R.string.settings_ai_effort_desc_max)
+                                        else -> stringResource(R.string.settings_ai_effort_desc_medium)
+                                    },
                                     style = LedgerTheme.typography.caption,
                                     color = colors.textTertiary
                                 )
@@ -628,7 +660,7 @@ fun SettingsScreen(
                         // 3) 最大输出长度 Max Tokens（快捷档位 + 自定义任意长度）
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
-                                text = "最大输出长度（Max Tokens）",
+                                text = stringResource(R.string.settings_ai_max_tokens_label),
                                 style = LedgerTheme.typography.groupHeader,
                                 color = colors.textSecondary
                             )
@@ -647,10 +679,10 @@ fun SettingsScreen(
                             LedgerTextField(
                                 value = uiState.aiMaxTokensInput,
                                 onValueChange = viewModel::updateAiMaxTokensInput,
-                                label = "自定义长度（512–65536）",
+                                label = stringResource(R.string.settings_ai_max_tokens_custom),
                                 placeholder = "8192",
-                                errorText = if (tokensInvalid) "请输入 512 到 65536 之间的整数" else null,
-                                helperText = "思考过程与正文共用上限；开启高/极限思考建议设为 16384 以上避免截断",
+                                errorText = if (tokensInvalid) "512–65536" else null,
+                                helperText = stringResource(R.string.settings_ai_max_tokens_helper),
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
                             )
                         }
@@ -658,12 +690,17 @@ fun SettingsScreen(
                         // 4) 采样温度 Temperature
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
-                                text = "采样温度（Temperature）",
+                                text = stringResource(R.string.settings_ai_temp_label),
                                 style = LedgerTheme.typography.groupHeader,
                                 color = colors.textSecondary
                             )
+                            val tempOptions = listOf(
+                                0.2f to stringResource(R.string.settings_ai_temp_precise),
+                                0.7f to stringResource(R.string.settings_ai_temp_balanced),
+                                1.0f to stringResource(R.string.settings_ai_temp_creative)
+                            )
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                items(AiPresets.temperaturePresets, key = { it.first }) { (tempVal, label) ->
+                                items(tempOptions, key = { it.first }) { (tempVal, label) ->
                                     FilterPill(
                                         label = label,
                                         selected = abs(uiState.aiTemperature - tempVal) < 0.05f,
@@ -677,16 +714,16 @@ fun SettingsScreen(
                             LedgerTextField(
                                 value = uiState.aiTemperatureInput,
                                 onValueChange = viewModel::updateAiTemperatureInput,
-                                label = "自定义温度（0.0–2.0）",
+                                label = stringResource(R.string.settings_ai_temp_custom),
                                 placeholder = "0.7",
-                                errorText = if (tempInvalid) "请输入 0.0 到 2.0 之间的数值" else null,
-                                helperText = "数值越低结论越稳定严谨，越高表达越灵活多样",
+                                errorText = if (tempInvalid) "0.0–2.0" else null,
+                                helperText = stringResource(R.string.settings_ai_temp_helper),
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
                             )
                         }
 
                         LedgerOutlineButton(
-                            text = "恢复推荐默认值（思考·中 · 8192）",
+                            text = stringResource(R.string.settings_ai_reset_defaults),
                             height = 40.dp,
                             onClick = viewModel::resetAiGenerationDefaults,
                             modifier = Modifier.fillMaxWidth()
@@ -697,20 +734,27 @@ fun SettingsScreen(
                 LedgerHairlineDivider(startIndent = 16.dp)
 
                 // 折叠式账单识图引擎（AI 视觉识图 / 本地 RapidOCR）
+                val unsetLabel = stringResource(R.string.common_not_set)
                 SettingsRow(
-                    title = "账单识图引擎",
+                    title = stringResource(R.string.settings_ocr_engine_title),
                     subtitle = when {
                         uiState.ocrEngine == AiPresets.OCR_ENGINE_LOCAL ->
-                            "仅本地 OCR（离线快速解析）"
+                            stringResource(R.string.settings_ocr_local_only_sub)
                         uiState.ocrVisionSource == AiPresets.VISION_SOURCE_CUSTOM ->
-                            "AI 视觉（自定义 · ${uiState.ocrVisionModelName.ifBlank { "未设模型" }}）"
+                            stringResource(
+                                R.string.settings_ocr_ai_custom_sub_fmt,
+                                uiState.ocrVisionModelName.ifBlank { unsetLabel }
+                            )
                         else ->
-                            "AI 视觉（跟随分析模型 · ${uiState.aiModelName.ifBlank { "未设模型" }}）"
+                            stringResource(
+                                R.string.settings_ocr_ai_follow_sub_fmt,
+                                uiState.aiModelName.ifBlank { unsetLabel }
+                            )
                     },
                     trailing = {
                         Icon(
                             imageVector = if (ocrEngineExpanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
-                            contentDescription = if (ocrEngineExpanded) "收起" else "展开",
+                            contentDescription = null,
                             tint = colors.textTertiary,
                             modifier = Modifier.size(20.dp)
                         )
@@ -734,14 +778,14 @@ fun SettingsScreen(
                         // 1) 识图引擎选择
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
-                                text = "识图引擎",
+                                text = stringResource(R.string.settings_ocr_engine_label),
                                 style = LedgerTheme.typography.groupHeader,
                                 color = colors.textSecondary
                             )
                             SegmentedControl(
                                 options = listOf(
-                                    AiPresets.OCR_ENGINE_AI to "AI 视觉识别",
-                                    AiPresets.OCR_ENGINE_LOCAL to "本地 OCR"
+                                    AiPresets.OCR_ENGINE_AI to stringResource(R.string.settings_ocr_engine_ai),
+                                    AiPresets.OCR_ENGINE_LOCAL to stringResource(R.string.settings_ocr_engine_local)
                                 ),
                                 selected = uiState.ocrEngine,
                                 onSelect = viewModel::selectOcrEngine,
@@ -767,12 +811,12 @@ fun SettingsScreen(
                                         verticalArrangement = Arrangement.spacedBy(2.dp)
                                     ) {
                                         Text(
-                                            text = "本地 OCR 自动切换",
+                                            text = stringResource(R.string.settings_ocr_auto_switch_title),
                                             style = LedgerTheme.typography.body,
                                             color = colors.textPrimary
                                         )
                                         Text(
-                                            text = "AI 视觉未配 Key、不支持图片或请求失败时自动切换本地 OCR",
+                                            text = stringResource(R.string.settings_ocr_auto_switch_sub),
                                             style = LedgerTheme.typography.caption,
                                             color = colors.textSecondary
                                         )
@@ -786,14 +830,14 @@ fun SettingsScreen(
                                 // 3) 视觉模型来源
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Text(
-                                        text = "视觉模型来源",
+                                        text = stringResource(R.string.settings_ocr_vision_source),
                                         style = LedgerTheme.typography.groupHeader,
                                         color = colors.textSecondary
                                     )
                                     SegmentedControl(
                                         options = listOf(
-                                            AiPresets.VISION_SOURCE_FOLLOW to "跟随分析模型",
-                                            AiPresets.VISION_SOURCE_CUSTOM to "自定义视觉 API"
+                                            AiPresets.VISION_SOURCE_FOLLOW to stringResource(R.string.settings_ocr_vision_follow),
+                                            AiPresets.VISION_SOURCE_CUSTOM to stringResource(R.string.settings_ocr_vision_custom)
                                         ),
                                         selected = uiState.ocrVisionSource,
                                         onSelect = viewModel::selectOcrVisionSource,
@@ -804,8 +848,10 @@ fun SettingsScreen(
 
                                 if (uiState.ocrVisionSource == AiPresets.VISION_SOURCE_FOLLOW) {
                                     Text(
-                                        text = "当前跟随上方模型：${uiState.aiModelName.ifBlank { "未配置" }}" +
-                                            "（需所选模型支持图片输入，否则自动切换本地 OCR）",
+                                        text = stringResource(
+                                            R.string.settings_ocr_vision_follow_hint_fmt,
+                                            uiState.aiModelName.ifBlank { unsetLabel }
+                                        ),
                                         style = LedgerTheme.typography.caption,
                                         color = colors.textTertiary
                                     )
@@ -821,7 +867,7 @@ fun SettingsScreen(
                                     Column(verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s16)) {
                                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                             Text(
-                                                text = "视觉服务商",
+                                                text = stringResource(R.string.settings_ai_provider),
                                                 style = LedgerTheme.typography.groupHeader,
                                                 color = colors.textSecondary
                                             )
@@ -846,7 +892,7 @@ fun SettingsScreen(
                                         LedgerTextField(
                                             value = uiState.ocrVisionBaseUrl,
                                             onValueChange = viewModel::updateVisionBaseUrl,
-                                            label = "视觉 Base URL",
+                                            label = "Base URL",
                                             placeholder = "https://api.deepseek.com/v1",
                                             enabled = !uiState.isTestingVisionAi && !uiState.isFetchingVisionModels
                                         )
@@ -854,7 +900,7 @@ fun SettingsScreen(
                                         LedgerTextField(
                                             value = uiState.ocrVisionApiKey,
                                             onValueChange = viewModel::updateVisionApiKey,
-                                            label = "视觉 API Key",
+                                            label = "API Key",
                                             placeholder = "sk-...",
                                             isPassword = true,
                                             passwordVisible = uiState.visionApiKeyVisible,
@@ -866,12 +912,16 @@ fun SettingsScreen(
                                             LedgerTextField(
                                                 value = uiState.ocrVisionModelName,
                                                 onValueChange = viewModel::updateVisionModelName,
-                                                label = "视觉模型 ID",
-                                                placeholder = "如 qwen-vl-max / gpt-4o-mini / gemini-2.5-flash",
+                                                label = stringResource(R.string.settings_ai_model_id),
+                                                placeholder = "qwen-vl-max / gpt-4o-mini / gemini-2.5-flash",
                                                 enabled = !uiState.isTestingVisionAi && !uiState.isFetchingVisionModels
                                             )
                                             LedgerOutlineButton(
-                                                text = if (uiState.isFetchingVisionModels) "正在拉取可用模型…" else "自动拉取视觉模型列表",
+                                                text = if (uiState.isFetchingVisionModels) {
+                                                    stringResource(R.string.settings_ai_fetching_models)
+                                                } else {
+                                                    stringResource(R.string.settings_ai_fetch_models)
+                                                },
                                                 leadingIcon = Icons.Rounded.CloudDownload,
                                                 loading = uiState.isFetchingVisionModels,
                                                 enabled = !uiState.isTestingVisionAi,
@@ -885,14 +935,14 @@ fun SettingsScreen(
                                             horizontalArrangement = Arrangement.spacedBy(LedgerSpacing.s12)
                                         ) {
                                             LedgerOutlineButton(
-                                                text = "测试连接",
+                                                text = stringResource(R.string.settings_ai_test_conn),
                                                 loading = uiState.isTestingVisionAi,
                                                 enabled = !uiState.isFetchingVisionModels,
                                                 onClick = viewModel::testVisionAiConnection,
                                                 modifier = Modifier.weight(1f)
                                             )
                                             LedgerPrimaryButton(
-                                                text = "保存视觉配置",
+                                                text = stringResource(R.string.settings_ocr_vision_save),
                                                 enabled = !uiState.isTestingVisionAi && !uiState.isFetchingVisionModels,
                                                 height = 44.dp,
                                                 onClick = viewModel::saveVisionAiConfig,
@@ -925,7 +975,7 @@ fun SettingsScreen(
                     }
                 )
             }
-            GroupSectionFooter(text = "发送给 AI 前自动隐藏商户与备注中的个人敏感信息；API Key 仅加密保存在本机。")
+            GroupSectionFooter(text = stringResource(R.string.settings_footer_ai))
 
             Spacer(modifier = Modifier.height(LedgerSpacing.s16))
 
@@ -992,7 +1042,7 @@ fun SettingsScreen(
             LedgerCardList {
                 SettingsRow(
                     title = stringResource(R.string.settings_budget_notify),
-                    subtitle = "本月消费达到预警线或超支时发送本地通知，同月同级别不重复提醒",
+                    subtitle = stringResource(R.string.settings_budget_notify_sub),
                     trailing = {
                         LedgerSwitch(
                             checked = uiState.budgetNotifyEnabled,
@@ -1015,9 +1065,12 @@ fun SettingsScreen(
                 SettingsRow(
                     title = stringResource(R.string.settings_daily_reminder),
                     subtitle = if (uiState.dailyReminderEnabled) {
-                        "每天 ${formatReminderTime(uiState.dailyReminderHour, uiState.dailyReminderMinute)} 提醒你记一笔"
+                        stringResource(
+                            R.string.settings_daily_reminder_on_fmt,
+                            formatReminderTime(uiState.dailyReminderHour, uiState.dailyReminderMinute)
+                        )
                     } else {
-                        "每天固定时间提醒记下当天开销"
+                        stringResource(R.string.settings_daily_reminder_off)
                     },
                     trailing = {
                         LedgerSwitch(
@@ -1054,7 +1107,7 @@ fun SettingsScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = "提醒时间",
+                            text = stringResource(R.string.settings_reminder_time),
                             style = LedgerTheme.typography.groupHeader,
                             color = colors.textSecondary
                         )
@@ -1082,7 +1135,7 @@ fun SettingsScreen(
                     }
                 }
             }
-            GroupSectionFooter(text = "提醒完全由本机本地通知实现，不联网、不推送营销消息；Android 13+ 需要授予通知权限。")
+            GroupSectionFooter(text = stringResource(R.string.settings_footer_reminders))
 
             Spacer(modifier = Modifier.height(LedgerSpacing.s16))
 
@@ -1199,7 +1252,7 @@ fun SettingsScreen(
                     onClick = { showLegalSheet = true }
                 )
             }
-            GroupSectionFooter(text = "仅收集记账与分账所需的最少信息，账单分析默认脱敏处理；可随时在此一键补齐或管理权限。")
+            GroupSectionFooter(text = stringResource(R.string.settings_footer_permissions))
 
             Spacer(modifier = Modifier.height(LedgerSpacing.s16))
 
@@ -1255,7 +1308,7 @@ fun SettingsScreen(
                     }
                 )
             }
-            GroupSectionFooter(text = "导出文件保存在应用缓存目录，并通过系统分享面板发送给其它应用；不包含演示数据。")
+            GroupSectionFooter(text = stringResource(R.string.settings_footer_data))
 
             Spacer(modifier = Modifier.height(LedgerSpacing.s16))
 
@@ -1274,7 +1327,7 @@ fun SettingsScreen(
                     onClick = { if (!uiState.isWorkingDemo) showClearDemoConfirm = true }
                 )
             }
-            GroupSectionFooter(text = "清除模拟数据仅移除示例账单与分账，不会影响你自己的真实记录。")
+            GroupSectionFooter(text = stringResource(R.string.settings_footer_demo))
 
             Spacer(modifier = Modifier.height(LedgerSpacing.s16))
 
@@ -1391,9 +1444,8 @@ fun SettingsScreen(
 
     // 本月总预算设置 Sheet
     if (showBudgetSheet) {
-        val now = remember { YearMonth.now() }
         BudgetSettingSheet(
-            monthLabel = "${now.year}年${now.monthValue}月",
+            monthLabel = currentMonthLabel,
             initialBudgetCents = uiState.currentMonthBudgetCents ?: 0,
             initialWarningPercent = uiState.budgetWarningPercent,
             isSaving = uiState.isSavingBudget,

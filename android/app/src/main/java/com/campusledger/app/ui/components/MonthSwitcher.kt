@@ -49,11 +49,23 @@ import androidx.compose.ui.unit.dp
 import com.campusledger.app.R
 import com.campusledger.app.core.AmountFormatter
 import com.campusledger.app.core.CurrencySpec
+import com.campusledger.app.core.LocaleCatalog
 import com.campusledger.app.core.MoneyFormat
 import com.campusledger.app.ui.theme.LedgerShapes
 import com.campusledger.app.ui.theme.LedgerSpacing
 import com.campusledger.app.ui.theme.LedgerTheme
 import java.time.YearMonth
+import java.time.format.DateTimeFormatter
+
+fun formatLocalizedYearMonth(yearMonth: YearMonth, languageTag: String): String {
+    val norm = LocaleCatalog.normalizeTag(languageTag)
+    return if (norm.startsWith("zh") || norm == LocaleCatalog.TAG_JA) {
+        "${yearMonth.year}年${yearMonth.monthValue}月"
+    } else {
+        val locale = LocaleCatalog.toJavaLocale(norm)
+        yearMonth.format(DateTimeFormatter.ofPattern("MMM yyyy", locale))
+    }
+}
 
 const val MIN_SELECTABLE_YEAR: Int = 1970
 const val MAX_SELECTABLE_YEAR: Int = 2099
@@ -131,13 +143,13 @@ fun MonthSwitcherBar(
             horizontalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             Text(
-                text = "${selectedMonth.year}年${selectedMonth.monthValue}月",
+                text = formatLocalizedYearMonth(selectedMonth, LedgerTheme.languageTag),
                 style = LedgerTheme.typography.cardTitle.copy(fontFeatureSettings = "tnum"),
                 color = colors.textPrimary
             )
             Icon(
                 imageVector = Icons.Rounded.KeyboardArrowDown,
-                contentDescription = "选择月份",
+                contentDescription = stringResource(R.string.month_picker_title),
                 tint = colors.textSecondary,
                 modifier = Modifier.size(18.dp)
             )
@@ -150,7 +162,7 @@ fun MonthSwitcherBar(
         ) {
             Icon(
                 imageVector = Icons.Rounded.ChevronRight,
-                contentDescription = "下个月",
+                contentDescription = null,
                 tint = if (canGoNext) colors.textSecondary else colors.textDisabled,
                 modifier = Modifier.size(20.dp)
             )
@@ -164,7 +176,7 @@ fun MonthSwitcherBar(
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
             ) {
                 Text(
-                    text = "回到本月",
+                    text = stringResource(R.string.month_back_to_current),
                     style = LedgerTheme.typography.chip,
                     color = colors.brand
                 )
@@ -212,7 +224,7 @@ private fun MonthPickerSheet(
                 .padding(bottom = LedgerSpacing.s20),
             verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s16)
         ) {
-            LedgerSheetPickerHeader(title = "选择月份", onClose = onDismiss)
+            LedgerSheetPickerHeader(title = stringResource(R.string.month_picker_title), onClose = onDismiss)
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -225,12 +237,12 @@ private fun MonthPickerSheet(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.ChevronLeft,
-                        contentDescription = "上一年",
+                        contentDescription = null,
                         tint = if (displayYear > MIN_SELECTABLE_YEAR) colors.textSecondary else colors.textDisabled
                     )
                 }
                 Text(
-                    text = "${displayYear}年",
+                    text = displayYear.toString(),
                     style = LedgerTheme.typography.sectionTitle.copy(fontFeatureSettings = "tnum"),
                     color = colors.textPrimary
                 )
@@ -240,12 +252,16 @@ private fun MonthPickerSheet(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.ChevronRight,
-                        contentDescription = "下一年",
+                        contentDescription = null,
                         tint = if (displayYear < maxMonth.year) colors.textSecondary else colors.textDisabled
                     )
                 }
             }
 
+            val monthLocale = remember(LedgerTheme.languageTag) {
+                LocaleCatalog.toJavaLocale(LedgerTheme.languageTag)
+            }
+            val isCjk = LedgerTheme.languageTag.startsWith("zh") || LedgerTheme.languageTag == LocaleCatalog.TAG_JA
             Column(verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s8)) {
                 for (row in 0 until 3) {
                     Row(
@@ -257,6 +273,11 @@ private fun MonthPickerSheet(
                             val candidate = YearMonth.of(displayYear, monthNum)
                             val isSelected = candidate == selectedMonth
                             val isOutOfRange = candidate.isAfter(maxMonth) || candidate.isBefore(MIN_SELECTABLE_MONTH)
+                            val monthCellLabel = if (isCjk) {
+                                "${monthNum}月"
+                            } else {
+                                candidate.format(DateTimeFormatter.ofPattern("MMM", monthLocale))
+                            }
 
                             Box(
                                 modifier = Modifier
@@ -273,7 +294,7 @@ private fun MonthPickerSheet(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = "${monthNum}月",
+                                    text = monthCellLabel,
                                     style = LedgerTheme.typography.chip.copy(
                                         fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                                         fontFeatureSettings = "tnum"

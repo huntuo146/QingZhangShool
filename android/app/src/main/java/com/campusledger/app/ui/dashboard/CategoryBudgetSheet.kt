@@ -91,7 +91,7 @@ fun CategoryBudgetCard(
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                 ) {
                     Text(
-                        text = "管理",
+                        text = stringResource(R.string.dashboard_manage),
                         style = LedgerTheme.typography.chip.copy(fontWeight = FontWeight.SemiBold),
                         color = colors.brand
                     )
@@ -100,12 +100,12 @@ fun CategoryBudgetCard(
 
             if (budgets.isEmpty()) {
                 Text(
-                    text = "为高频分类单独设上限（如食堂、奶茶）",
+                    text = stringResource(R.string.dashboard_cat_budget_empty),
                     style = LedgerTheme.typography.bodySmall,
                     color = colors.textSecondary
                 )
                 LedgerOutlineButton(
-                    text = "设置分类预算",
+                    text = stringResource(R.string.dashboard_cat_budget_btn),
                     onClick = onOpenManagement,
                     height = 42.dp,
                     modifier = Modifier.fillMaxWidth()

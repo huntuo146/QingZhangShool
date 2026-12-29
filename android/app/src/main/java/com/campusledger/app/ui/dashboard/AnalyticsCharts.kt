@@ -473,6 +473,7 @@ fun DailyTrendChart(
 ) {
     val colors = LedgerTheme.colors
     val isPrivate = LedgerTheme.isPrivacyMode
+    val activeCurrency = LedgerTheme.currency
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
 
@@ -534,7 +535,7 @@ fun DailyTrendChart(
         ) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = "每日支出",
+                    text = stringResource(R.string.dashboard_daily_trend),
                     style = LedgerTheme.typography.cardTitle,
                     color = colors.textPrimary
                 )
@@ -543,7 +544,7 @@ fun DailyTrendChart(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = "日均",
+                        text = stringResource(R.string.dashboard_daily_avg),
                         style = LedgerTheme.typography.caption,
                         color = colors.textSecondary
                     )
@@ -555,11 +556,14 @@ fun DailyTrendChart(
                 }
             }
             SegmentedControl(
-                options = listOf(TrendChartMode.BAR to "柱状", TrendChartMode.CUMULATIVE to "累计"),
+                options = listOf(
+                    TrendChartMode.BAR to stringResource(R.string.dashboard_chart_bar),
+                    TrendChartMode.CUMULATIVE to stringResource(R.string.dashboard_chart_cumulative)
+                ),
                 selected = mode,
                 onSelect = { mode = it },
                 height = 32.dp,
-                modifier = Modifier.width(120.dp)
+                modifier = Modifier.width(136.dp)
             )
         }
 
@@ -770,10 +774,14 @@ fun DailyTrendChart(
                         }
                     }
 
-                    // Y 轴刻度文字（隐私模式隐藏）
+                    // Y 轴刻度文字（隐私模式隐藏，严格遵循当前默认币种）
                     if (!isPrivate && totalCents > 0) {
                         Text(
-                            text = AmountFormatter.formatAbsolute(niceMaxCents, omitZeroDecimals = true),
+                            text = AmountFormatter.formatAbsolute(
+                                niceMaxCents,
+                                currency = activeCurrency,
+                                omitZeroDecimals = true
+                            ),
                             style = LedgerTheme.typography.badge,
                             color = colors.textTertiary,
                             modifier = Modifier
@@ -781,7 +789,11 @@ fun DailyTrendChart(
                                 .padding(top = 0.dp)
                         )
                         Text(
-                            text = AmountFormatter.formatAbsolute(niceMaxCents / 2, omitZeroDecimals = true),
+                            text = AmountFormatter.formatAbsolute(
+                                niceMaxCents / 2,
+                                currency = activeCurrency,
+                                omitZeroDecimals = true
+                            ),
                             style = LedgerTheme.typography.badge,
                             color = colors.textTertiary,
                             modifier = Modifier
@@ -793,7 +805,7 @@ fun DailyTrendChart(
                     // 空数据文案
                     if (totalCents <= 0) {
                         Text(
-                            text = "本月还没有支出记录",
+                            text = stringResource(R.string.dashboard_no_expense_month),
                             style = LedgerTheme.typography.bodySmall,
                             color = colors.textTertiary,
                             modifier = Modifier.align(Alignment.Center)
@@ -826,8 +838,19 @@ fun DailyTrendChart(
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                                 verticalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
+                                val tipDateText = remember(selectedMonth, selDay, LedgerTheme.languageTag) {
+                                    val tag = LedgerTheme.languageTag
+                                    if (tag.startsWith("zh") || tag.startsWith("ja")) {
+                                        "${selectedMonth.monthValue}月${selDay}日"
+                                    } else {
+                                        val date = java.time.LocalDate.of(selectedMonth.year, selectedMonth.monthValue, selDay)
+                                        java.time.format.DateTimeFormatter
+                                            .ofPattern("MMM d", java.util.Locale.forLanguageTag(tag))
+                                            .format(date)
+                                    }
+                                }
                                 Text(
-                                    text = "${selectedMonth.monthValue}月${selDay}日",
+                                    text = tipDateText,
                                     style = LedgerTheme.typography.badge,
                                     color = colors.onInverseSurface.copy(alpha = 0.72f)
                                 )

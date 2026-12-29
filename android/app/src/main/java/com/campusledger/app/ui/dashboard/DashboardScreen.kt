@@ -252,7 +252,7 @@ fun DashboardScreen(
                                         LedgerBanner(
                                             title = message,
                                             tone = BannerTone.Danger,
-                                            actionLabel = "重试",
+                                            actionLabel = stringResource(R.string.retry),
                                             onAction = viewModel::refresh
                                         )
                                     }
@@ -323,11 +323,11 @@ fun DashboardScreen(
                                             LedgerCardContent {
                                                 LedgerEmptyState(
                                                     icon = Icons.Rounded.ReceiptLong,
-                                                    title = "这个月还没有记录",
-                                                    subtitle = "导入微信或支付宝账单，或先载入模拟大学生数据看看洞察效果。",
-                                                    primaryActionText = "导入账单文件",
+                                                    title = stringResource(R.string.dashboard_empty_title),
+                                                    subtitle = stringResource(R.string.dashboard_empty_sub),
+                                                    primaryActionText = stringResource(R.string.bills_import_btn),
                                                     onPrimaryAction = onNavigateToBills,
-                                                    secondaryActionText = "载入模拟大学生数据",
+                                                    secondaryActionText = stringResource(R.string.settings_load_demo),
                                                     onSecondaryAction = viewModel::loadDemoData,
                                                     primaryLoading = uiState.isLoadingDemo
                                                 )
@@ -377,7 +377,7 @@ fun DashboardScreen(
                                                                     modifier = Modifier.weight(1f)
                                                                 )
                                                                 Text(
-                                                                    text = "共 ${analytics.categoryBreakdown.size} 类",
+                                                                    text = stringResource(R.string.dashboard_category_count_fmt, analytics.categoryBreakdown.size),
                                                                     style = LedgerTheme.typography.caption,
                                                                     color = colors.textTertiary
                                                                 )
@@ -570,7 +570,7 @@ private fun HeroSummarySection(
             ) {
                 TrendBadge(deltaRatio = analytics.momExpenseDeltaRatio)
                 Text(
-                    text = "较上月",
+                    text = stringResource(R.string.dashboard_vs_last_month),
                     style = LedgerTheme.typography.caption,
                     color = colors.textTertiary
                 )
@@ -643,7 +643,7 @@ private fun BudgetPaceCard(
                         color = colors.textPrimary
                     )
                     Text(
-                        text = "设置后会显示剩余可用、每日可花与月度消费节奏。",
+                        text = stringResource(R.string.dashboard_budget_setup_desc),
                         style = LedgerTheme.typography.bodySmall,
                         color = colors.textSecondary
                     )
@@ -707,7 +707,7 @@ private fun BudgetPaceCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "本月预算",
+                    text = stringResource(R.string.dashboard_budget_card_title),
                     style = LedgerTheme.typography.cardTitle,
                     color = colors.textPrimary,
                     modifier = Modifier.weight(1f)
@@ -722,7 +722,10 @@ private fun BudgetPaceCard(
 
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = if (isExceeded) "已超支" else "剩余可用",
+                    text = stringResource(
+                        if (isExceeded) R.string.dashboard_budget_overspent
+                        else R.string.dashboard_budget_remaining
+                    ),
                     style = LedgerTheme.typography.bodySmall,
                     color = if (isExceeded) colors.danger else colors.textSecondary
                 )
@@ -745,7 +748,7 @@ private fun BudgetPaceCard(
                             color = colors.textSecondary
                         )
                         Text(
-                            text = "剩 $remainingDays 天",
+                            text = stringResource(R.string.dashboard_days_left_fmt, remainingDays),
                             style = LedgerTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                             color = colors.textSecondary
                         )
@@ -764,22 +767,26 @@ private fun BudgetPaceCard(
             val paceTextAndColor: Pair<String, androidx.compose.ui.graphics.Color> = when {
                 isExceeded -> {
                     val overStr = if (isPrivate) "${activeCurrency.symbol}${AmountFormatter.MASK}" else AmountFormatter.formatAbsolute(abs(remainingCents), currency = activeCurrency)
-                    val tail = if (isCurrentMonth) "，本月剩余 $remainingDays 天" else ""
-                    "已超出 $overStr$tail" to colors.danger
+                    val msg = if (isCurrentMonth) {
+                        stringResource(R.string.dashboard_pace_exceeded_days_fmt, overStr, remainingDays)
+                    } else {
+                        stringResource(R.string.dashboard_pace_exceeded_fmt, overStr)
+                    }
+                    msg to colors.danger
                 }
                 timeRatio != null && spendRatio <= timeRatio -> {
                     val savedCents = ((timeRatio - spendRatio) * limitCents).roundToInt().coerceAtLeast(0)
                     val savedStr = if (isPrivate) "${activeCurrency.symbol}${AmountFormatter.MASK}" else AmountFormatter.formatAbsolute(savedCents, currency = activeCurrency, omitZeroDecimals = true)
-                    "节奏正常，比计划少花 $savedStr" to colors.textSecondary
+                    stringResource(R.string.dashboard_pace_ahead_fmt, savedStr) to colors.textSecondary
                 }
                 timeRatio != null -> {
                     val fasterDays = (((spendRatio - timeRatio) * daysInMonth).roundToInt()).coerceAtLeast(1)
                     val dailyCap = (remainingCents / remainingDays).coerceAtLeast(0)
                     val capStr = if (isPrivate) "${activeCurrency.symbol}${AmountFormatter.MASK}" else AmountFormatter.formatAbsolute(dailyCap, currency = activeCurrency, omitZeroDecimals = true)
-                    "比计划快 $fasterDays 天，接下来日均控制在 $capStr" to colors.warning
+                    stringResource(R.string.dashboard_pace_faster_fmt, fasterDays, capStr) to colors.warning
                 }
                 else -> {
-                    "已使用 ${(spendRatio * 100f).roundToInt()}%，预算控制良好" to colors.textSecondary
+                    stringResource(R.string.dashboard_pace_used_fmt, (spendRatio * 100f).roundToInt()) to colors.textSecondary
                 }
             }
             Text(
@@ -800,7 +807,7 @@ private fun BudgetPaceCard(
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
-                        text = "已超过 $warningPercent% 预警线，注意控制节奏",
+                        text = stringResource(R.string.dashboard_pace_warning_fmt, warningPercent),
                         style = LedgerTheme.typography.bodySmall,
                         color = colors.warning
                     )
@@ -822,9 +829,9 @@ private fun ForecastSummaryCard(
     val activeCurrency = LedgerTheme.currency
 
     val (confLabel, confBg, confFg) = when (forecast.confidence) {
-        "high" -> Triple("置信度 高", colors.incomeContainer, colors.onIncomeContainer)
-        "low" -> Triple("置信度 低", colors.warningContainer, colors.onWarningContainer)
-        else -> Triple("置信度 中", colors.fieldFill, colors.textSecondary)
+        "high" -> Triple(stringResource(R.string.dashboard_conf_high), colors.incomeContainer, colors.onIncomeContainer)
+        "low" -> Triple(stringResource(R.string.dashboard_conf_low), colors.warningContainer, colors.onWarningContainer)
+        else -> Triple(stringResource(R.string.dashboard_conf_med), colors.fieldFill, colors.textSecondary)
     }
 
     val rem = forecast.projectedRemainingCents
@@ -832,10 +839,10 @@ private fun ForecastSummaryCard(
     val absRemStr = if (isPrivate) "${activeCurrency.symbol}${AmountFormatter.MASK}" else AmountFormatter.formatAbsolute(abs(rem), currency = activeCurrency, omitZeroDecimals = true)
 
     val (headline, headlineColor) = when {
-        budgetLimitCents <= 0 -> "按目前节奏，本月预计支出 $projExpStr" to colors.textPrimary
-        rem < 0 -> "按目前节奏，月底将超支 $absRemStr" to colors.danger
-        rem < budgetLimitCents * 0.1 -> "按目前节奏，月底预计结余 $absRemStr" to colors.warning
-        else -> "按目前节奏，月底预计结余 $absRemStr" to colors.income
+        budgetLimitCents <= 0 -> stringResource(R.string.dashboard_forecast_no_budget_fmt, projExpStr) to colors.textPrimary
+        rem < 0 -> stringResource(R.string.dashboard_forecast_over_fmt, absRemStr) to colors.danger
+        rem < budgetLimitCents * 0.1 -> stringResource(R.string.dashboard_forecast_remain_fmt, absRemStr) to colors.warning
+        else -> stringResource(R.string.dashboard_forecast_remain_fmt, absRemStr) to colors.income
     }
 
     LedgerCardContent {
@@ -845,7 +852,7 @@ private fun ForecastSummaryCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "月底预测",
+                    text = stringResource(R.string.dashboard_forecast),
                     style = LedgerTheme.typography.cardTitle,
                     color = colors.textPrimary,
                     modifier = Modifier.weight(1f)
@@ -862,7 +869,7 @@ private fun ForecastSummaryCard(
             Row(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = "预计总支出",
+                        text = stringResource(R.string.dashboard_projected_expense),
                         style = LedgerTheme.typography.caption,
                         color = colors.textSecondary
                     )
@@ -875,7 +882,7 @@ private fun ForecastSummaryCard(
                 }
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = "预计月底剩余",
+                        text = stringResource(R.string.dashboard_projected_remaining),
                         style = LedgerTheme.typography.caption,
                         color = colors.textSecondary
                     )
@@ -924,14 +931,14 @@ private fun LatteFactorSectionCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "拿铁因子",
+                    text = stringResource(R.string.dashboard_latte_factor),
                     style = LedgerTheme.typography.cardTitle,
                     color = colors.textPrimary,
                     modifier = Modifier.weight(1f)
                 )
                 if (ratioPercent >= 30 && latte.combinedCents > 0) {
                     LedgerBadge(
-                        text = "偏高",
+                        text = stringResource(R.string.dashboard_latte_high),
                         containerColor = colors.warningContainer,
                         contentColor = colors.onWarningContainer
                     )
@@ -950,14 +957,14 @@ private fun LatteFactorSectionCard(
                         modifier = Modifier.size(18.dp)
                     )
                     Text(
-                        text = "本月暂无外卖和奶茶零食消费",
+                        text = stringResource(R.string.dashboard_latte_none),
                         style = LedgerTheme.typography.bodySmall,
                         color = colors.textSecondary
                     )
                 }
             } else {
                 Text(
-                    text = "外卖和奶茶零食占本月支出的 $ratioPercent%",
+                    text = stringResource(R.string.dashboard_latte_share_fmt, ratioPercent),
                     style = LedgerTheme.typography.cardTitle.copy(fontFeatureSettings = "tnum"),
                     color = colors.textPrimary
                 )
@@ -988,9 +995,9 @@ private fun LatteFactorSectionCard(
                 val anchorNote = if (budgetLimitCents > 0 && daysInMonth > 0) {
                     val dailyBudget = budgetLimitCents.toFloat() / daysInMonth.toFloat()
                     val eqDays = (latte.combinedCents / dailyBudget).roundToInt().coerceAtLeast(1)
-                    "合计 $combinedStr，相当于 $eqDays 天的日常预算"
+                    stringResource(R.string.dashboard_latte_eq_days_fmt, combinedStr, eqDays)
                 } else {
-                    "合计 $combinedStr"
+                    stringResource(R.string.dashboard_latte_total_fmt, combinedStr)
                 }
                 Text(
                     text = anchorNote,
@@ -1010,6 +1017,7 @@ private fun LatteInsetBlock(
     modifier: Modifier = Modifier
 ) {
     val colors = LedgerTheme.colors
+    val context = LocalContext.current
     LedgerCardInset(
         modifier = modifier,
         contentPadding = PaddingValues(14.dp)
@@ -1021,10 +1029,11 @@ private fun LatteInsetBlock(
             ) {
                 CategoryIcon(category = category, size = 28.dp, iconSize = 16.dp)
                 Text(
-                    text = category,
+                    text = CategoryLocalization.displayCategory(context, category),
                     style = LedgerTheme.typography.bodySmall,
                     color = colors.textSecondary,
-                    maxLines = 1
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             FormattedAmountText(
@@ -1033,7 +1042,7 @@ private fun LatteInsetBlock(
                 color = colors.textPrimary
             )
             Text(
-                text = "$count 笔",
+                text = stringResource(R.string.dashboard_count_items_fmt, count),
                 style = LedgerTheme.typography.caption,
                 color = colors.textTertiary
             )
@@ -1057,12 +1066,12 @@ private fun LargeExpensesCard(anomalies: List<AnomalyItemOut>) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "大额消费",
+                text = stringResource(R.string.dashboard_anomalies),
                 style = LedgerTheme.typography.cardTitle,
                 color = colors.textPrimary,
                 modifier = Modifier.weight(1f)
             )
-            LedgerBadge(text = "${anomalies.size} 笔")
+            LedgerBadge(text = stringResource(R.string.dashboard_count_items_fmt, anomalies.size))
         }
 
         Spacer(modifier = Modifier.height(LedgerSpacing.s12))
@@ -1118,7 +1127,11 @@ private fun LargeExpensesCard(anomalies: List<AnomalyItemOut>) {
             ) {
                 androidx.compose.material3.TextButton(onClick = { expanded = !expanded }) {
                     Text(
-                        text = if (expanded) "收起" else "查看全部 ${anomalies.size} 笔",
+                        text = if (expanded) {
+                            stringResource(R.string.dashboard_collapse)
+                        } else {
+                            stringResource(R.string.dashboard_view_all_fmt, anomalies.size)
+                        },
                         style = LedgerTheme.typography.chip,
                         color = colors.brand
                     )

@@ -99,6 +99,7 @@ import com.campusledger.app.ui.components.LedgerTextField
 import com.campusledger.app.ui.components.MonthSwitcherBar
 import com.campusledger.app.ui.components.SegmentedControl
 import com.campusledger.app.ui.components.SkeletonBox
+import com.campusledger.app.ui.components.formatLocalizedYearMonth
 import com.campusledger.app.ui.theme.AdaptiveCenteredContainer
 import com.campusledger.app.ui.theme.LedgerMotion
 import com.campusledger.app.ui.theme.LedgerShapes
@@ -203,18 +204,18 @@ fun AiAdvisorScreen(
         ) {
             if (sourceMode == AnalyzeSourceMode.FILE) {
                 Text(
-                    text = "1 选择并预览脱敏   —   2 确认生成报告",
+                    text = stringResource(R.string.ai_file_steps_hint),
                     style = LedgerTheme.typography.caption,
                     color = colors.textSecondary
                 )
             }
             LedgerPrimaryButton(
                 text = when {
-                    uiState.isAnalyzing -> "正在分析…"
-                    uiState.isDesensitizingFile -> "正在脱敏解析…"
-                    sourceMode == AnalyzeSourceMode.FILE -> "选择账单文件并预览脱敏"
-                    uiState.hasApiKey -> "生成分析报告"
-                    else -> "生成离线规则简报"
+                    uiState.isAnalyzing -> stringResource(R.string.ai_btn_analyzing)
+                    uiState.isDesensitizingFile -> stringResource(R.string.ai_btn_desensitizing)
+                    sourceMode == AnalyzeSourceMode.FILE -> stringResource(R.string.ai_btn_pick_file)
+                    uiState.hasApiKey -> stringResource(R.string.ai_btn_generate_online)
+                    else -> stringResource(R.string.ai_btn_generate_offline)
                 },
                 loading = uiState.isAnalyzing || uiState.isDesensitizingFile,
                 height = 52.dp,
@@ -231,7 +232,7 @@ fun AiAdvisorScreen(
                 text = if (uiState.hasApiKey) {
                     "${uiState.currentModelLabel} · ${uiState.generationSummary}"
                 } else {
-                    "未配置 API Key（使用免费离线规则简报，可在设置页配置大模型）"
+                    stringResource(R.string.ai_no_key_footer)
                 },
                 style = LedgerTheme.typography.caption,
                 color = colors.textTertiary,
@@ -244,6 +245,10 @@ fun AiAdvisorScreen(
         }
     }
 
+    val localizedMonthLabel = remember(uiState.selectedMonth, LedgerTheme.languageTag) {
+        formatLocalizedYearMonth(uiState.selectedMonth, LedgerTheme.languageTag)
+    }
+
     val configControlsContent: @Composable () -> Unit = {
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -253,7 +258,7 @@ fun AiAdvisorScreen(
                 LedgerBanner(
                     title = msg,
                     tone = BannerTone.Info,
-                    actionLabel = "去配置",
+                    actionLabel = stringResource(R.string.tab_settings),
                     onAction = onNavigateToSettings
                 )
             }
@@ -262,16 +267,24 @@ fun AiAdvisorScreen(
                 LedgerBanner(
                     title = err,
                     tone = BannerTone.Danger,
-                    actionLabel = "重试",
+                    actionLabel = stringResource(R.string.retry),
                     onAction = { viewModel.analyzeMonthly(forceOfflineFallback = !uiState.hasApiKey) }
                 )
             }
 
             // ---------------- 1. 顾问风格（含自定义人设） ----------------
             Column(verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s8)) {
-                GroupSectionHeader(text = "顾问风格", modifier = Modifier.padding(horizontal = 0.dp))
+                GroupSectionHeader(
+                    text = stringResource(R.string.ai_persona_section),
+                    modifier = Modifier.padding(horizontal = 0.dp)
+                )
                 SegmentedControl(
-                    options = AiPresets.personas.map { it.id to it.label },
+                    options = listOf(
+                        AiPresets.PERSONA_GENTLE to stringResource(R.string.ai_persona_gentle),
+                        AiPresets.PERSONA_RATIONAL to stringResource(R.string.ai_persona_rational),
+                        AiPresets.PERSONA_ROAST to stringResource(R.string.ai_persona_roast),
+                        AiPresets.PERSONA_CUSTOM to stringResource(R.string.ai_persona_custom)
+                    ),
                     selected = uiState.persona,
                     onSelect = viewModel::selectPersona,
                     height = 40.dp,
@@ -283,7 +296,12 @@ fun AiAdvisorScreen(
                     label = "personaDesc"
                 ) { p ->
                     Text(
-                        text = personaDescription(p),
+                        text = when (p) {
+                            AiPresets.PERSONA_GENTLE -> stringResource(R.string.ai_persona_desc_gentle)
+                            AiPresets.PERSONA_ROAST -> stringResource(R.string.ai_persona_desc_roast)
+                            AiPresets.PERSONA_CUSTOM -> stringResource(R.string.ai_persona_desc_custom)
+                            else -> stringResource(R.string.ai_persona_desc_rational)
+                        },
                         style = LedgerTheme.typography.caption,
                         color = colors.textSecondary
                     )
@@ -331,12 +349,15 @@ fun AiAdvisorScreen(
 
             // ---------------- 2. 分析内容双单选卡 ----------------
             Column(verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s12)) {
-                GroupSectionHeader(text = "分析内容", modifier = Modifier.padding(horizontal = 0.dp))
+                GroupSectionHeader(
+                    text = stringResource(R.string.ai_source_section),
+                    modifier = Modifier.padding(horizontal = 0.dp)
+                )
 
                 SourceOptionCard(
                     selected = sourceMode == AnalyzeSourceMode.MONTHLY,
-                    title = "月度分析",
-                    subtitle = "基于 ${uiState.monthLabel} 的分类汇总与趋势，不上传原始敏感明细",
+                    title = stringResource(R.string.ai_source_monthly_title),
+                    subtitle = stringResource(R.string.ai_source_monthly_sub_fmt, localizedMonthLabel),
                     onClick = { sourceMode = AnalyzeSourceMode.MONTHLY }
                 ) {
                     if (sourceMode == AnalyzeSourceMode.MONTHLY) {
@@ -352,8 +373,8 @@ fun AiAdvisorScreen(
 
                 SourceOptionCard(
                     selected = sourceMode == AnalyzeSourceMode.FILE,
-                    title = "账单文件深度分析",
-                    subtitle = "支持微信 / 支付宝导出文件（最大 ${BillFileValidator.MAX_BILL_FILE_MB}MB），发送前强脱敏预览，分析完服务器即刻销毁原文件",
+                    title = stringResource(R.string.ai_source_file_title),
+                    subtitle = stringResource(R.string.ai_source_file_sub_fmt, BillFileValidator.MAX_BILL_FILE_MB),
                     onClick = { sourceMode = AnalyzeSourceMode.FILE }
                 )
             }
@@ -419,8 +440,8 @@ fun AiAdvisorScreen(
                 LedgerCardContent {
                     LedgerEmptyState(
                         icon = Icons.Rounded.QueryStats,
-                        title = "准备好开始消费复盘",
-                        subtitle = "在左侧选择顾问风格与分析内容，点击生成即可在这里沉浸阅读你的专属消费报告。"
+                        title = stringResource(R.string.ai_empty_title),
+                        subtitle = stringResource(R.string.ai_empty_sub)
                     )
                 }
             }
@@ -442,7 +463,11 @@ fun AiAdvisorScreen(
                 },
                 actions = {
                     TextButton(onClick = { showHistorySheet = true }) {
-                        Text("历史", style = LedgerTheme.typography.chip, color = colors.brand)
+                        Text(
+                            text = stringResource(R.string.ai_history_btn),
+                            style = LedgerTheme.typography.chip,
+                            color = colors.brand
+                        )
                     }
                 }
             )
@@ -1014,13 +1039,6 @@ private fun parseInlineBold(raw: String): AnnotatedString = buildAnnotatedString
         }
         cursor = end + 2
     }
-}
-
-private fun personaDescription(persona: String): String = when (persona) {
-    AiPresets.PERSONA_GENTLE -> "温和：先肯定进步，再给出轻松无压力的小步改善建议"
-    AiPresets.PERSONA_ROAST -> "毒舌：幽默点破高频冲动消费，直奔省钱核心"
-    AiPresets.PERSONA_CUSTOM -> "自定义：完全按你的专属人设提示词复盘消费与提建议"
-    else -> "理性：用数据说话，给出具体可执行的消费结构优化建议"
 }
 
 private fun queryFileMeta(context: Context, uri: Uri): Pair<String?, Long?> {
