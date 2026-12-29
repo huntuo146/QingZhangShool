@@ -27,8 +27,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.campusledger.app.R
 import com.campusledger.app.ui.theme.LedgerTheme
 
 /**
@@ -114,7 +116,7 @@ fun LedgerSubTopBar(
             IconButton(onClick = onNavigateBack) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "返回",
+                    contentDescription = stringResource(R.string.common_back),
                     tint = colors.textPrimary,
                     modifier = Modifier.size(24.dp)
                 )
@@ -169,7 +171,7 @@ fun TopBarRefreshButton(
     IconButton(onClick = onRefresh) {
         Icon(
             imageVector = Icons.Rounded.Refresh,
-            contentDescription = "刷新",
+            contentDescription = stringResource(R.string.common_refresh),
             tint = colors.textSecondary,
             modifier = Modifier
                 .size(22.dp)

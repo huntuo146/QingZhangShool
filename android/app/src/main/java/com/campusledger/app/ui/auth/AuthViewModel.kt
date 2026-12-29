@@ -3,6 +3,8 @@ package com.campusledger.app.ui.auth
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.campusledger.app.R
+import com.campusledger.app.core.AppStrings
 import com.campusledger.app.data.remote.dto.AuthSecurityConfigOut
 import com.campusledger.app.data.repository.AuthRepository
 import kotlinx.coroutines.Job
@@ -177,7 +179,9 @@ class AuthViewModel(
             it.copy(
                 activeCaptchaScene = null,
                 pendingAction = null,
-                errorMessage = message.ifBlank { "安全验证未通过，请重试" }
+                errorMessage = message.ifBlank {
+                    AppStrings.get(R.string.vm_auth_err_captcha_failed, "安全验证未通过，请重试")
+                }
             )
         }
     }
@@ -190,7 +194,14 @@ class AuthViewModel(
 
         val email = state.email.trim()
         if (!AuthValidators.isValidEmail(email)) {
-            _uiState.update { it.copy(errorMessage = "请输入有效的电子邮箱地址") }
+            _uiState.update {
+                it.copy(
+                    errorMessage = AppStrings.get(
+                        R.string.vm_auth_err_email_invalid,
+                        "请输入有效的电子邮箱地址"
+                    )
+                )
+            }
             return
         }
 
@@ -237,14 +248,19 @@ class AuthViewModel(
                     it.copy(
                         isSendingCode = false,
                         errorMessage = null,
-                        infoMessage = "验证码已发送至 $target，请在 10 分钟内查收邮件（如长时间未收到验证码，请检查垃圾箱）"
+                        infoMessage = AppStrings.get(
+                            R.string.vm_auth_msg_code_sent_10m_fmt,
+                            "验证码已发送至 %1\$s，请在 10 分钟内查收邮件（如长时间未收到验证码，请检查垃圾箱）",
+                            target
+                        )
                     )
                 }
             }.onFailure { err ->
                 _uiState.update {
                     it.copy(
                         isSendingCode = false,
-                        errorMessage = err.message ?: "验证码发送失败，请稍后重试"
+                        errorMessage = err.message
+                            ?: AppStrings.get(R.string.vm_auth_err_send_code, "验证码发送失败，请稍后重试")
                     )
                 }
             }
@@ -358,7 +374,8 @@ class AuthViewModel(
                 _uiState.update {
                     it.copy(
                         isSubmitting = false,
-                        errorMessage = error.message ?: "登录失败，请稍后重试"
+                        errorMessage = error.message
+                            ?: AppStrings.get(R.string.vm_auth_err_login, "登录失败，请稍后重试")
                     )
                 }
             }
@@ -388,7 +405,8 @@ class AuthViewModel(
                 _uiState.update {
                     it.copy(
                         isSubmitting = false,
-                        errorMessage = error.message ?: "注册失败，请稍后重试"
+                        errorMessage = error.message
+                            ?: AppStrings.get(R.string.vm_auth_err_register, "注册失败，请稍后重试")
                     )
                 }
             }
@@ -415,14 +433,17 @@ class AuthViewModel(
                         password = "",
                         emailCode = "",
                         errorMessage = null,
-                        infoMessage = resp.message.ifBlank { "密码已重置，请使用新密码登录" }
+                        infoMessage = resp.message.ifBlank {
+                            AppStrings.get(R.string.vm_auth_msg_password_reset, "密码已重置，请使用新密码登录")
+                        }
                     )
                 }
             }.onFailure { error ->
                 _uiState.update {
                     it.copy(
                         isSubmitting = false,
-                        errorMessage = error.message ?: "重置密码失败，请稍后重试"
+                        errorMessage = error.message
+                            ?: AppStrings.get(R.string.vm_auth_err_reset_password, "重置密码失败，请稍后重试")
                     )
                 }
             }
@@ -453,7 +474,11 @@ class AuthViewModel(
             it.copy(
                 serverUrlInput = defaultUrl,
                 healthIsError = false,
-                healthMessage = "已恢复内置默认地址：$defaultUrl"
+                healthMessage = AppStrings.get(
+                    R.string.vm_auth_msg_server_default_fmt,
+                    "已恢复内置默认地址：%1\$s",
+                    defaultUrl
+                )
             )
         }
     }
@@ -470,7 +495,12 @@ class AuthViewModel(
                 it.copy(
                     isTestingHealth = false,
                     healthIsError = true,
-                    healthMessage = "服务器地址格式有误：${failure.message ?: "请检查后重试"}"
+                    healthMessage = AppStrings.get(
+                        R.string.vm_auth_err_server_format_fmt,
+                        "服务器地址格式有误：%1\$s",
+                        failure.message
+                            ?: AppStrings.get(R.string.vm_auth_err_check_retry, "请检查后重试")
+                    )
                 )
             }
             return
@@ -493,7 +523,12 @@ class AuthViewModel(
                         it.copy(
                             isTestingHealth = false,
                             healthIsError = false,
-                            healthMessage = "连接成功！status=${health.status}，version=${health.version}"
+                            healthMessage = AppStrings.get(
+                                R.string.vm_auth_msg_health_ok_fmt,
+                                "连接成功！status=%1\$s，version=%2\$s",
+                                health.status,
+                                health.version
+                            )
                         )
                     }
                     authRepository.fetchSecurityConfig().onSuccess { config ->
@@ -505,7 +540,8 @@ class AuthViewModel(
                         it.copy(
                             isTestingHealth = false,
                             healthIsError = true,
-                            healthMessage = error.message ?: "连接失败，请检查后端地址与网络"
+                            healthMessage = error.message
+                                ?: AppStrings.get(R.string.vm_auth_err_health_fail, "连接失败，请检查后端地址与网络")
                         )
                     }
                 }
@@ -515,10 +551,14 @@ class AuthViewModel(
     // ---------------- 本地表单校验 ----------------
 
     private fun validateLogin(identifier: String, password: String): String? = when {
-        identifier.length < 3 -> "请输入用户名或已验证邮箱"
-        identifier.length > 254 -> "账号长度过长"
-        password.length < 6 -> "密码长度至少为 6 位"
-        password.length > 128 -> "密码长度不能超过 128 位"
+        identifier.length < 3 ->
+            AppStrings.get(R.string.vm_auth_val_identifier_short, "请输入用户名或已验证邮箱")
+        identifier.length > 254 ->
+            AppStrings.get(R.string.vm_auth_val_identifier_long, "账号长度过长")
+        password.length < 6 ->
+            AppStrings.get(R.string.vm_auth_val_pwd_short, "密码长度至少为 6 位")
+        password.length > 128 ->
+            AppStrings.get(R.string.vm_auth_val_pwd_long, "密码长度不能超过 128 位")
         else -> null
     }
 
@@ -528,13 +568,20 @@ class AuthViewModel(
         emailCode: String,
         password: String
     ): String? = when {
-        username.length < 3 -> "用户名至少 3 个字符"
-        username.length > 32 -> "用户名不能超过 32 个字符"
-        '@' in username -> "用户名不能包含 @ 符号"
-        !AuthValidators.isValidEmail(email) -> "请输入有效的电子邮箱地址"
-        !AuthValidators.isValidSixDigitCode(emailCode) -> "请输入 6 位数字邮箱验证码"
-        password.length < 6 -> "密码长度至少为 6 位"
-        password.length > 128 -> "密码长度不能超过 128 位"
+        username.length < 3 ->
+            AppStrings.get(R.string.vm_auth_val_username_short, "用户名至少 3 个字符")
+        username.length > 32 ->
+            AppStrings.get(R.string.vm_auth_val_username_long, "用户名不能超过 32 个字符")
+        '@' in username ->
+            AppStrings.get(R.string.vm_auth_val_username_at, "用户名不能包含 @ 符号")
+        !AuthValidators.isValidEmail(email) ->
+            AppStrings.get(R.string.vm_auth_err_email_invalid, "请输入有效的电子邮箱地址")
+        !AuthValidators.isValidSixDigitCode(emailCode) ->
+            AppStrings.get(R.string.vm_auth_val_code_six, "请输入 6 位数字邮箱验证码")
+        password.length < 6 ->
+            AppStrings.get(R.string.vm_auth_val_pwd_short, "密码长度至少为 6 位")
+        password.length > 128 ->
+            AppStrings.get(R.string.vm_auth_val_pwd_long, "密码长度不能超过 128 位")
         else -> null
     }
 
@@ -543,10 +590,14 @@ class AuthViewModel(
         emailCode: String,
         newPassword: String
     ): String? = when {
-        !AuthValidators.isValidEmail(email) -> "请输入账号绑定的电子邮箱"
-        !AuthValidators.isValidSixDigitCode(emailCode) -> "请输入 6 位数字邮箱验证码"
-        newPassword.length < 6 -> "新密码长度至少为 6 位"
-        newPassword.length > 128 -> "新密码长度不能超过 128 位"
+        !AuthValidators.isValidEmail(email) ->
+            AppStrings.get(R.string.vm_auth_val_reset_email, "请输入账号绑定的电子邮箱")
+        !AuthValidators.isValidSixDigitCode(emailCode) ->
+            AppStrings.get(R.string.vm_auth_val_code_six, "请输入 6 位数字邮箱验证码")
+        newPassword.length < 6 ->
+            AppStrings.get(R.string.vm_auth_val_new_pwd_short, "新密码长度至少为 6 位")
+        newPassword.length > 128 ->
+            AppStrings.get(R.string.vm_auth_val_new_pwd_long, "新密码长度不能超过 128 位")
         else -> null
     }
 

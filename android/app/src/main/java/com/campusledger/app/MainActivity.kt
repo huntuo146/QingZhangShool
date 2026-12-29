@@ -2,8 +2,11 @@ package com.campusledger.app
 
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
+import android.content.res.Resources
 import android.graphics.Color
 import android.os.Bundle
+import android.os.LocaleList
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -13,6 +16,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.campusledger.app.core.CurrencyCatalog
@@ -23,19 +27,63 @@ import com.campusledger.app.ui.navigation.AppNavHost
 import com.campusledger.app.ui.theme.CampusLedgerTheme
 import com.campusledger.app.widget.CampusLedgerWidgetProvider
 import kotlinx.coroutines.flow.MutableStateFlow
+import java.util.Locale
 
 /**
  * 唯一 Activity：挂载 [AppNavHost]，支持跟随系统 / 浅色 / 深色实时主题切换、
- * 8 地区语言即时本地化 Context 透传、24 国默认货币透传、动态系统栏明暗与金额隐私遮挡。
+ * 8 地区语言即时本地化 Context & Resources 透传（涵盖 Dialog / ModalBottomSheet 新窗口）、
+ * 24 国默认货币透传、动态系统栏明暗与金额隐私遮挡。
  */
 class MainActivity : ComponentActivity() {
+
+    private data class CachedLocaleResources(
+        val tag: String,
+        val baseConfig: Configuration,
+        val resources: Resources
+    )
 
     private lateinit var appContainer: AppContainer
     private val pendingQuickAction = MutableStateFlow<String?>(null)
 
+    @Volatile
+    private var activeLanguageTag: String? = null
+
+    @Volatile
+    private var cachedLocaleResources: CachedLocaleResources? = null
+
+    private fun syncActiveLocale(languageTag: String) {
+        val normalized = LocaleCatalog.normalizeTag(languageTag)
+        activeLanguageTag = normalized
+        Locale.setDefault(LocaleCatalog.toJavaLocale(normalized))
+    }
+
     override fun attachBaseContext(newBase: Context) {
         val savedTag = runCatching { SecurePrefs(newBase).appLanguage }.getOrDefault(LocaleCatalog.DEFAULT_TAG)
+        Locale.setDefault(LocaleCatalog.toJavaLocale(savedTag))
         super.attachBaseContext(LocaleContextHelper.wrap(newBase, savedTag))
+    }
+
+    override fun getResources(): Resources {
+        val superRes = super.getResources()
+        val tag = activeLanguageTag ?: return superRes
+        val base = baseContext ?: return superRes
+        val baseConfig = superRes.configuration
+        val cached = cachedLocaleResources
+        if (cached != null && cached.tag == tag && cached.baseConfig == baseConfig) {
+            return cached.resources
+        }
+        val locale = LocaleCatalog.toJavaLocale(tag)
+        val merged = Configuration(baseConfig).apply {
+            setLocale(locale)
+            setLocales(LocaleList(locale))
+        }
+        val localizedRes = base.createConfigurationContext(merged).resources
+        cachedLocaleResources = CachedLocaleResources(
+            tag = tag,
+            baseConfig = Configuration(baseConfig),
+            resources = localizedRes
+        )
+        return localizedRes
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -61,8 +109,13 @@ class MainActivity : ComponentActivity() {
             val activeCurrency = prefsVersion.let {
                 CurrencyCatalog.resolve(appContainer.prefs.defaultCurrencyCode)
             }
-            val localizedContext = remember(languageTag) {
+            val currentConfig = LocalConfiguration.current
+            val localizedContext = remember(languageTag, currentConfig) {
+                syncActiveLocale(languageTag)
                 LocaleContextHelper.wrapPreservingBase(this@MainActivity, languageTag)
+            }
+            val localizedConfiguration = remember(localizedContext) {
+                Configuration(localizedContext.resources.configuration)
             }
 
             LaunchedEffect(darkTheme) {
@@ -74,7 +127,10 @@ class MainActivity : ComponentActivity() {
                 enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
             }
 
-            CompositionLocalProvider(LocalContext provides localizedContext) {
+            CompositionLocalProvider(
+                LocalContext provides localizedContext,
+                LocalConfiguration provides localizedConfiguration
+            ) {
                 CampusLedgerTheme(
                     darkTheme = darkTheme,
                     privacyMode = hideAmounts,

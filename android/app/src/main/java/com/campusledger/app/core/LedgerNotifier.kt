@@ -29,19 +29,20 @@ class LedgerNotifier(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val manager = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
             ?: return
+        val localized = LocaleContextHelper.wrapWithPrefs(appContext)
         val budgetChannel = NotificationChannel(
             CHANNEL_BUDGET,
-            "预算预警",
+            localized.getString(R.string.notif_channel_budget_name),
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = "本月消费接近或超出预算时的提醒"
+            description = localized.getString(R.string.notif_channel_budget_desc)
         }
         val dailyChannel = NotificationChannel(
             CHANNEL_DAILY,
-            "每日记账提醒",
+            localized.getString(R.string.notif_channel_daily_name),
             NotificationManager.IMPORTANCE_DEFAULT
         ).apply {
-            description = "每天固定时间提醒记下当天开销"
+            description = localized.getString(R.string.notif_channel_daily_desc)
         }
         manager.createNotificationChannel(budgetChannel)
         manager.createNotificationChannel(dailyChannel)
@@ -121,24 +122,6 @@ class LedgerNotifier(context: Context) {
             val manager = target.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             manager.notify(NOTIFICATION_ID_DAILY, notification)
         }.isSuccess
-    }
-
-    private fun monthLabel(yearMonth: String): String {
-        val parts = yearMonth.trim().split("-")
-        if (parts.size == 2) {
-            val year = parts[0].toIntOrNull() ?: return yearMonth
-            val month = parts[1].toIntOrNull() ?: return yearMonth
-            return "${year}年${month}月"
-        }
-        return yearMonth
-    }
-
-    private fun formatYuan(cents: Long): String {
-        val abs = kotlin.math.abs(cents)
-        val yuan = abs / 100
-        val fen = abs % 100
-        val sign = if (cents < 0) "-" else ""
-        return "$sign¥$yuan.${fen.toString().padStart(2, '0')}"
     }
 
     companion object {

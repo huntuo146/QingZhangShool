@@ -1,5 +1,7 @@
 package com.campusledger.app.ui.splits
 
+import com.campusledger.app.R
+import com.campusledger.app.core.AppStrings
 import com.campusledger.app.core.MoneyFormat
 import com.campusledger.app.data.remote.dto.SplitBillCreate
 import com.campusledger.app.data.remote.dto.SplitItemInput
@@ -56,60 +58,86 @@ object SplitFormValidator {
     ): SplitValidationResult {
         val trimmedTitle = title.trim()
         if (trimmedTitle.isEmpty()) {
-            return SplitValidationResult.Invalid("请填写分账标题")
+            return SplitValidationResult.Invalid(AppStrings.get(R.string.split_val_title, "请填写分账标题"))
         }
 
         if (groupMembers.isEmpty()) {
-            return SplitValidationResult.Invalid("分账组还没有成员")
+            return SplitValidationResult.Invalid(AppStrings.get(R.string.split_val_no_members, "分账组还没有成员"))
         }
 
         val payer = payerName.trim()
         if (payer.isEmpty()) {
-            return SplitValidationResult.Invalid("请选择垫付人")
+            return SplitValidationResult.Invalid(AppStrings.get(R.string.split_val_no_payer, "请选择垫付人"))
         }
         if (payer !in groupMembers) {
-            return SplitValidationResult.Invalid("垫付人「$payer」不在分账组成员中")
+            return SplitValidationResult.Invalid(
+                AppStrings.get(R.string.split_val_payer_missing_fmt, "垫付人「%1\$s」不在分账组成员中", payer)
+            )
         }
 
         val selfMember = selfMemberName?.trim().orEmpty()
         val personalCat = personalCategory?.trim().orEmpty()
         if (syncToPersonalBill) {
             if (selfMember.isEmpty()) {
-                return SplitValidationResult.Invalid("开启同步入账时请选择你在分账组中的成员身份")
+                return SplitValidationResult.Invalid(
+                    AppStrings.get(R.string.split_val_sync_self_empty, "开启同步入账时请选择你在分账组中的成员身份")
+                )
             }
             if (selfMember !in groupMembers) {
-                return SplitValidationResult.Invalid("所选本人成员「$selfMember」不在分账组成员中")
+                return SplitValidationResult.Invalid(
+                    AppStrings.get(R.string.split_val_sync_self_missing_fmt, "所选本人成员「%1\$s」不在分账组成员中", selfMember)
+                )
             }
             if (personalCat.isEmpty()) {
-                return SplitValidationResult.Invalid("开启同步入账时请选择个人记账分类")
+                return SplitValidationResult.Invalid(
+                    AppStrings.get(R.string.split_val_sync_cat_empty, "开启同步入账时请选择个人记账分类")
+                )
             }
         }
 
         if (items.isEmpty()) {
-            return SplitValidationResult.Invalid("请至少添加一件商品")
+            return SplitValidationResult.Invalid(AppStrings.get(R.string.split_val_no_items, "请至少添加一件商品"))
         }
 
         val itemInputs = mutableListOf<SplitItemInput>()
         items.forEachIndexed { index, item ->
             val name = item.name.trim()
             if (name.isEmpty()) {
-                return SplitValidationResult.Invalid("第 ${index + 1} 行商品名称不能为空", index)
+                return SplitValidationResult.Invalid(
+                    AppStrings.get(R.string.split_val_item_name_fmt, "第 %1\$d 行商品名称不能为空", index + 1),
+                    index
+                )
             }
             if (item.quantity < 1) {
-                return SplitValidationResult.Invalid("第 ${index + 1} 行数量必须大于等于 1", index)
+                return SplitValidationResult.Invalid(
+                    AppStrings.get(R.string.split_val_item_qty_fmt, "第 %1\$d 行数量必须大于等于 1", index + 1),
+                    index
+                )
             }
             val priceCents = MoneyFormat.parseYuanToCents(item.priceYuan)
                 ?: return SplitValidationResult.Invalid(
-                    "第 ${index + 1} 行金额无效，请输入大于 0 的金额（最多两位小数）",
+                    AppStrings.get(
+                        R.string.split_val_item_price_fmt,
+                        "第 %1\$d 行金额无效，请输入大于 0 的金额（最多两位小数）",
+                        index + 1
+                    ),
                     index
                 )
             if (item.participants.isEmpty()) {
-                return SplitValidationResult.Invalid("第 ${index + 1} 行请至少选择一位参与人", index)
+                return SplitValidationResult.Invalid(
+                    AppStrings.get(R.string.split_val_item_part_empty_fmt, "第 %1\$d 行请至少选择一位参与人", index + 1),
+                    index
+                )
             }
             val outsider = item.participants.firstOrNull { it !in groupMembers }
             if (outsider != null) {
                 return SplitValidationResult.Invalid(
-                    "第 ${index + 1} 行参与人「$outsider」不在分账组成员中",
+                    AppStrings.get(
+                        R.string.split_val_item_outsider_fmt,
+                        "第 %1\$d 行参与人「%2\$s」不在分账组成员中",
+                        index + 1,
+                        outsider
+                    ),
                     index
                 )
             }
@@ -127,15 +155,21 @@ object SplitFormValidator {
         val totalLong = itemsSumLong + extraFeeCents.toLong()
 
         if (totalLong <= 0L) {
-            return SplitValidationResult.Invalid("实付总金额必须大于 ¥0.00，请检查优惠金额")
+            return SplitValidationResult.Invalid(
+                AppStrings.get(R.string.split_val_total_positive, "实付总金额必须大于 ¥0.00，请检查优惠金额")
+            )
         }
         if (totalLong > Int.MAX_VALUE.toLong()) {
-            return SplitValidationResult.Invalid("金额过大，请检查输入")
+            return SplitValidationResult.Invalid(
+                AppStrings.get(R.string.split_val_total_overflow, "金额过大，请检查输入")
+            )
         }
 
         val totalCents = totalLong.toInt()
         val preview = calculatePerPersonCents(itemInputs, extraFeeCents, groupMembers)
-            ?: return SplitValidationResult.Invalid("分账金额守恒校验失败，请检查商品与优惠金额")
+            ?: return SplitValidationResult.Invalid(
+                AppStrings.get(R.string.split_val_conservation, "分账金额守恒校验失败，请检查商品与优惠金额")
+            )
 
         return SplitValidationResult.Valid(
             request = SplitBillCreate(

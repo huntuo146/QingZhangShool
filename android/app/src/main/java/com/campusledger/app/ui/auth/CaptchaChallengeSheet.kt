@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import com.campusledger.app.core.AppStrings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -84,7 +85,7 @@ class CaptchaJsBridge(
             if (cleaned.isNotEmpty()) {
                 onToken(cleaned)
             } else {
-                onFail("验证凭证为空，请重试")
+                onFail(com.campusledger.app.core.AppStrings.get(com.campusledger.app.R.string.captcha_empty_token, "验证凭证为空，请重试"))
             }
         }
     }
@@ -97,7 +98,9 @@ class CaptchaJsBridge(
 
     @JavascriptInterface
     fun onFail(reason: String?) {
-        val message = reason?.trim().orEmpty().ifEmpty { "安全验证未通过，请重试" }
+        val message = reason?.trim().orEmpty().ifEmpty {
+            com.campusledger.app.core.AppStrings.get(com.campusledger.app.R.string.captcha_failed_default, "安全验证未通过，请重试")
+        }
         mainHandler.post { onFail(message) }
     }
 

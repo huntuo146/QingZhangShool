@@ -5,7 +5,9 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.campusledger.app.R
 import com.campusledger.app.core.AppPreferences
+import com.campusledger.app.core.AppStrings
 import com.campusledger.app.core.ImageCompressor
 import com.campusledger.app.core.MoneyFormat
 import com.campusledger.app.core.SecurePrefs
@@ -23,6 +25,7 @@ import com.campusledger.app.data.repository.BillRepository
 import com.campusledger.app.data.repository.SplitRepository
 import com.campusledger.app.ui.ai.AiPresets
 import com.campusledger.app.ui.components.clampSelectableMonth
+import com.campusledger.app.ui.components.formatLocalizedYearMonth
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -74,9 +77,9 @@ data class BillsUiState(
     val isBatchWorking: Boolean = false,
     val snackbarMessage: String? = null
 ) {
-    /** 例如 `2026年12月` */
+    /** 本地化月份标题 */
     val monthLabel: String
-        get() = "${selectedMonth.year}年${selectedMonth.monthValue}月"
+        get() = formatLocalizedYearMonth(selectedMonth, AppStrings.currentLanguageTag())
 
     /** 后端月份参数，例如 `2026-12` */
     val monthParam: String
@@ -197,11 +200,14 @@ class BillsViewModel(
 
     /** 快捷金额下限档位（≥¥20 / ≥¥50 / ≥¥100），传 null 表示不限金额 */
     fun selectMinAmountPreset(minCents: Long?) {
+        val currency = AppStrings.currentCurrency()
         _uiState.update {
             it.copy(
                 minAmountCents = minCents,
                 maxAmountCents = null,
-                minAmountInput = minCents?.let { cents -> MoneyFormat.formatCents(cents.toInt(), withSymbol = false) }.orEmpty(),
+                minAmountInput = minCents?.let { cents ->
+                    MoneyFormat.formatCents(cents, currency = currency, withSymbol = false)
+                }.orEmpty(),
                 maxAmountInput = ""
             )
         }
@@ -210,14 +216,14 @@ class BillsViewModel(
 
     fun updateMinAmountInput(raw: String) {
         val cleaned = sanitizeAmountInput(raw)
-        val cents = MoneyFormat.parseYuanToCents(cleaned)?.toLong()
+        val cents = MoneyFormat.parseAmountToCents(cleaned, AppStrings.currentCurrency())
         _uiState.update { it.copy(minAmountInput = cleaned, minAmountCents = cents) }
         refresh()
     }
 
     fun updateMaxAmountInput(raw: String) {
         val cleaned = sanitizeAmountInput(raw)
-        val cents = MoneyFormat.parseYuanToCents(cleaned)?.toLong()
+        val cents = MoneyFormat.parseAmountToCents(cleaned, AppStrings.currentCurrency())
         _uiState.update { it.copy(maxAmountInput = cleaned, maxAmountCents = cents) }
         refresh()
     }
@@ -273,7 +279,8 @@ class BillsViewModel(
                 _uiState.update {
                     it.copy(
                         isLoading = false,
-                        errorMessage = error.message ?: "加载账单失败"
+                        errorMessage = error.message
+                            ?: AppStrings.get(R.string.vm_bills_err_load, "加载账单失败")
                     )
                 }
             }
@@ -303,12 +310,24 @@ class BillsViewModel(
     fun quickParse(text: String, onResult: (Result<QuickParseResponse>) -> Unit) {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) {
-            onResult(Result.failure(IllegalArgumentException("请先输入一句话消费描述")))
+            onResult(
+                Result.failure(
+                    IllegalArgumentException(
+                        AppStrings.get(R.string.vm_quick_val_empty, "请先输入一句话消费描述")
+                    )
+                )
+            )
             return
         }
         val repo = aiRepository
         if (repo == null) {
-            onResult(Result.failure(IllegalStateException("一句话速记服务暂不可用")))
+            onResult(
+                Result.failure(
+                    IllegalStateException(
+                        AppStrings.get(R.string.vm_quick_err_unavail, "一句话速记服务暂不可用")
+                    )
+                )
+            )
             return
         }
         val request = QuickParseRequest(
@@ -329,11 +348,23 @@ class BillsViewModel(
         onDone: (Result<Int>) -> Unit
     ) {
         if (requests.isEmpty()) {
-            onDone(Result.failure(IllegalArgumentException("没有可入账的账单")))
+            onDone(
+                Result.failure(
+                    IllegalArgumentException(
+                        AppStrings.get(R.string.vm_batch_val_empty, "没有可入账的账单")
+                    )
+                )
+            )
             return
         }
         if (_uiState.value.isSaving) {
-            onDone(Result.failure(IllegalStateException("正在保存中，请稍候")))
+            onDone(
+                Result.failure(
+                    IllegalStateException(
+                        AppStrings.get(R.string.vm_batch_err_saving, "正在保存中，请稍候")
+                    )
+                )
+            )
             return
         }
         _uiState.update { it.copy(isSaving = true) }
@@ -353,16 +384,30 @@ class BillsViewModel(
                 _uiState.update {
                     it.copy(
                         isSaving = false,
-                        snackbarMessage = "已成功入账 $created 笔账单"
+                        snackbarMessage = AppStrings.get(
+                            R.string.vm_batch_msg_created_fmt,
+                            "已成功入账 %1\$d 笔账单",
+                            created
+                        )
                     )
                 }
                 onDone(Result.success(created))
             } else {
-                val reason = failure.message ?: "请稍后重试"
+                val reason = failure.message
+                    ?: AppStrings.get(R.string.vm_common_retry_later, "请稍后重试")
                 val message = if (created > 0) {
-                    "已入账 $created 笔，其余失败：$reason"
+                    AppStrings.get(
+                        R.string.vm_batch_err_partial_fmt,
+                        "已入账 %1\$d 笔，其余失败：%2\$s",
+                        created,
+                        reason
+                    )
                 } else {
-                    "批量入账失败：$reason"
+                    AppStrings.get(
+                        R.string.vm_batch_err_all_fmt,
+                        "批量入账失败：%1\$s",
+                        reason
+                    )
                 }
                 _uiState.update {
                     it.copy(isSaving = false, snackbarMessage = message)
@@ -413,7 +458,9 @@ class BillsViewModel(
     fun batchUpdateCategory(category: String) {
         val trimmed = category.trim()
         if (trimmed.isEmpty()) {
-            _uiState.update { it.copy(snackbarMessage = "请选择要修改的分类") }
+            _uiState.update {
+                it.copy(snackbarMessage = AppStrings.get(R.string.vm_bills_val_batch_cat, "请选择要修改的分类"))
+            }
             return
         }
         runBatchUpdate(category = trimmed)
@@ -427,7 +474,9 @@ class BillsViewModel(
             .filter { it.isNotEmpty() }
             .distinct()
         if (tags.isEmpty()) {
-            _uiState.update { it.copy(snackbarMessage = "请输入至少一个标签") }
+            _uiState.update {
+                it.copy(snackbarMessage = AppStrings.get(R.string.vm_bills_val_batch_tag, "请输入至少一个标签"))
+            }
             return
         }
         runBatchUpdate(addTags = tags)
@@ -437,7 +486,9 @@ class BillsViewModel(
         val state = _uiState.value
         val ids = state.selectedBillIds.toList()
         if (ids.isEmpty()) {
-            _uiState.update { it.copy(snackbarMessage = "请先选择要删除的账单") }
+            _uiState.update {
+                it.copy(snackbarMessage = AppStrings.get(R.string.vm_bills_val_batch_del, "请先选择要删除的账单"))
+            }
             return
         }
         if (state.isBatchWorking || state.isSaving) return
@@ -452,7 +503,11 @@ class BillsViewModel(
                             isSaving = false,
                             isBatchMode = false,
                             selectedBillIds = emptySet(),
-                            snackbarMessage = "已删除 ${response.deletedCount} 笔账单"
+                            snackbarMessage = AppStrings.get(
+                                R.string.vm_bills_msg_batch_del_fmt,
+                                "已删除 %1\$d 笔账单",
+                                response.deletedCount
+                            )
                         )
                     }
                     loadAll()
@@ -462,7 +517,8 @@ class BillsViewModel(
                         it.copy(
                             isBatchWorking = false,
                             isSaving = false,
-                            snackbarMessage = error.message ?: "批量删除失败"
+                            snackbarMessage = error.message
+                                ?: AppStrings.get(R.string.vm_bills_err_batch_del, "批量删除失败")
                         )
                     }
                 }
@@ -473,7 +529,9 @@ class BillsViewModel(
         val state = _uiState.value
         val ids = state.selectedBillIds.toList()
         if (ids.isEmpty()) {
-            _uiState.update { it.copy(snackbarMessage = "请先选择账单") }
+            _uiState.update {
+                it.copy(snackbarMessage = AppStrings.get(R.string.vm_bills_val_batch_select, "请先选择账单"))
+            }
             return
         }
         if (state.isBatchWorking || state.isSaving) return
@@ -487,9 +545,21 @@ class BillsViewModel(
             )
                 .onSuccess { response ->
                     val message = when {
-                        category != null -> "已修改 ${response.updatedCount} 笔账单分类"
-                        addTags != null -> "已为 ${response.updatedCount} 笔账单添加标签"
-                        else -> "已更新 ${response.updatedCount} 笔账单"
+                        category != null -> AppStrings.get(
+                            R.string.vm_bills_msg_batch_cat_fmt,
+                            "已修改 %1\$d 笔账单分类",
+                            response.updatedCount
+                        )
+                        addTags != null -> AppStrings.get(
+                            R.string.vm_bills_msg_batch_tag_fmt,
+                            "已为 %1\$d 笔账单添加标签",
+                            response.updatedCount
+                        )
+                        else -> AppStrings.get(
+                            R.string.vm_bills_msg_batch_upd_fmt,
+                            "已更新 %1\$d 笔账单",
+                            response.updatedCount
+                        )
                     }
                     _uiState.update {
                         it.copy(
@@ -507,7 +577,8 @@ class BillsViewModel(
                         it.copy(
                             isBatchWorking = false,
                             isSaving = false,
-                            snackbarMessage = error.message ?: "批量更新失败"
+                            snackbarMessage = error.message
+                                ?: AppStrings.get(R.string.vm_bills_err_batch_upd, "批量更新失败")
                         )
                     }
                 }
@@ -527,8 +598,13 @@ class BillsViewModel(
                         it.copy(
                             isImporting = false,
                             lastImportResult = result,
-                            snackbarMessage = "导入完成：新增 ${result.importedCount} 笔，" +
-                                "重复 ${result.duplicateCount} 笔，跳过 ${result.skippedCount} 笔"
+                            snackbarMessage = AppStrings.get(
+                                R.string.vm_bills_msg_import_ok_fmt,
+                                "导入完成：新增 %1\$d 笔，重复 %2\$d 笔，跳过 %3\$d 笔",
+                                result.importedCount,
+                                result.duplicateCount,
+                                result.skippedCount
+                            )
                         )
                     }
                 }
@@ -536,7 +612,8 @@ class BillsViewModel(
                     _uiState.update {
                         it.copy(
                             isImporting = false,
-                            snackbarMessage = error.message ?: "账单导入失败"
+                            snackbarMessage = error.message
+                                ?: AppStrings.get(R.string.vm_bills_err_import, "账单导入失败")
                         )
                     }
                 }
@@ -559,8 +636,13 @@ class BillsViewModel(
                             it.copy(
                                 isImporting = false,
                                 lastImportResult = result,
-                                snackbarMessage = "导入完成：新增 ${result.importedCount} 笔，" +
-                                    "重复 ${result.duplicateCount} 笔，跳过 ${result.skippedCount} 笔"
+                                snackbarMessage = AppStrings.get(
+                                    R.string.vm_bills_msg_import_ok_fmt,
+                                    "导入完成：新增 %1\$d 笔，重复 %2\$d 笔，跳过 %3\$d 笔",
+                                    result.importedCount,
+                                    result.duplicateCount,
+                                    result.skippedCount
+                                )
                             )
                         }
                     }
@@ -568,7 +650,8 @@ class BillsViewModel(
                         _uiState.update {
                             it.copy(
                                 isImporting = false,
-                                snackbarMessage = error.message ?: "账单导入失败"
+                                snackbarMessage = error.message
+                                    ?: AppStrings.get(R.string.vm_bills_err_import, "账单导入失败")
                             )
                         }
                     }
@@ -588,7 +671,10 @@ class BillsViewModel(
             billRepository.createBill(request)
                 .onSuccess {
                     _uiState.update {
-                        it.copy(isSaving = false, snackbarMessage = "已记一笔")
+                        it.copy(
+                            isSaving = false,
+                            snackbarMessage = AppStrings.get(R.string.vm_bill_msg_created, "已记一笔")
+                        )
                     }
                     onSuccess()
                 }
@@ -596,7 +682,8 @@ class BillsViewModel(
                     _uiState.update {
                         it.copy(
                             isSaving = false,
-                            snackbarMessage = error.message ?: "记账失败"
+                            snackbarMessage = error.message
+                                ?: AppStrings.get(R.string.vm_bill_err_create, "记账失败")
                         )
                     }
                 }
@@ -615,9 +702,13 @@ class BillsViewModel(
                         it.copy(
                             isSaving = false,
                             snackbarMessage = if (retroactivelyUpdated > 0) {
-                                "已更新账单，并同步修正 $retroactivelyUpdated 笔历史同商户账单！"
+                                AppStrings.get(
+                                    R.string.vm_bills_msg_patched_retro_fmt,
+                                    "已更新账单，并同步修正 %1\$d 笔历史同商户账单！",
+                                    retroactivelyUpdated
+                                )
                             } else {
-                                "账单已更新"
+                                AppStrings.get(R.string.vm_bills_msg_patched, "账单已更新")
                             }
                         )
                     }
@@ -627,7 +718,8 @@ class BillsViewModel(
                     _uiState.update {
                         it.copy(
                             isSaving = false,
-                            snackbarMessage = error.message ?: "更新账单失败"
+                            snackbarMessage = error.message
+                                ?: AppStrings.get(R.string.vm_bills_err_patch, "更新账单失败")
                         )
                     }
                 }
@@ -642,7 +734,10 @@ class BillsViewModel(
             billRepository.deleteBill(billId)
                 .onSuccess {
                     _uiState.update {
-                        it.copy(isSaving = false, snackbarMessage = "账单已删除")
+                        it.copy(
+                            isSaving = false,
+                            snackbarMessage = AppStrings.get(R.string.vm_bills_msg_deleted, "账单已删除")
+                        )
                     }
                     onSuccess()
                 }
@@ -650,7 +745,8 @@ class BillsViewModel(
                     _uiState.update {
                         it.copy(
                             isSaving = false,
-                            snackbarMessage = error.message ?: "删除账单失败"
+                            snackbarMessage = error.message
+                                ?: AppStrings.get(R.string.vm_bills_err_delete, "删除账单失败")
                         )
                     }
                 }
@@ -662,7 +758,9 @@ class BillsViewModel(
     fun createCustomCategory(direction: String, name: String, onCreated: (String) -> Unit) {
         val trimmed = name.trim()
         if (trimmed.isEmpty()) {
-            _uiState.update { it.copy(snackbarMessage = "分类名称不能为空") }
+            _uiState.update {
+                it.copy(snackbarMessage = AppStrings.get(R.string.vm_cat_val_empty, "分类名称不能为空"))
+            }
             return
         }
 
@@ -673,13 +771,22 @@ class BillsViewModel(
                         _uiState.update { it.copy(categories = categories) }
                     }
                     _uiState.update {
-                        it.copy(snackbarMessage = "已创建分类「${created.name}」")
+                        it.copy(
+                            snackbarMessage = AppStrings.get(
+                                R.string.vm_cat_msg_created_fmt,
+                                "已创建分类「%1\$s」",
+                                created.name
+                            )
+                        )
                     }
                     onCreated(created.name)
                 }
                 .onFailure { error ->
                     _uiState.update {
-                        it.copy(snackbarMessage = error.message ?: "创建分类失败")
+                        it.copy(
+                            snackbarMessage = error.message
+                                ?: AppStrings.get(R.string.vm_cat_err_create, "创建分类失败")
+                        )
                     }
                 }
         }
@@ -692,11 +799,16 @@ class BillsViewModel(
                     billRepository.listCategories().onSuccess { categories ->
                         _uiState.update { it.copy(categories = categories) }
                     }
-                    _uiState.update { it.copy(snackbarMessage = "分类已删除") }
+                    _uiState.update {
+                        it.copy(snackbarMessage = AppStrings.get(R.string.vm_cat_msg_deleted, "分类已删除"))
+                    }
                 }
                 .onFailure { error ->
                     _uiState.update {
-                        it.copy(snackbarMessage = error.message ?: "删除分类失败")
+                        it.copy(
+                            snackbarMessage = error.message
+                                ?: AppStrings.get(R.string.vm_cat_err_delete, "删除分类失败")
+                        )
                     }
                 }
         }
@@ -706,7 +818,9 @@ class BillsViewModel(
 
     fun saveBudget(limitCents: Int, onSuccess: () -> Unit) {
         if (limitCents <= 0) {
-            _uiState.update { it.copy(snackbarMessage = "预算金额必须大于 0") }
+            _uiState.update {
+                it.copy(snackbarMessage = AppStrings.get(R.string.vm_budget_val_pos, "预算金额必须大于 0"))
+            }
             return
         }
 
@@ -717,7 +831,10 @@ class BillsViewModel(
             billRepository.upsertBudget(month, limitCents)
                 .onSuccess {
                     _uiState.update {
-                        it.copy(isSaving = false, snackbarMessage = "本月预算已保存")
+                        it.copy(
+                            isSaving = false,
+                            snackbarMessage = AppStrings.get(R.string.vm_bills_msg_budget_saved, "本月预算已保存")
+                        )
                     }
                     onSuccess()
                 }
@@ -725,7 +842,8 @@ class BillsViewModel(
                     _uiState.update {
                         it.copy(
                             isSaving = false,
-                            snackbarMessage = error.message ?: "保存预算失败"
+                            snackbarMessage = error.message
+                                ?: AppStrings.get(R.string.vm_budget_err_save, "保存预算失败")
                         )
                     }
                 }
@@ -762,7 +880,8 @@ class BillsViewModel(
                 }
                 val compressedFile = compressedResult.getOrNull()
                 if (compressedFile == null) {
-                    val reason = compressedResult.exceptionOrNull()?.message ?: "图片压缩失败"
+                    val reason = compressedResult.exceptionOrNull()?.message
+                        ?: AppStrings.get(R.string.vm_ocr_err_compress, "图片压缩失败")
                     _uiState.update {
                         it.copy(isRunningOcr = false, snackbarMessage = reason)
                     }
@@ -787,10 +906,21 @@ class BillsViewModel(
                                 ocrDraft = draft,
                                 snackbarMessage = when {
                                     !ocr.fallbackReason.isNullOrBlank() ->
-                                        "${ocr.fallbackReason}，请核对金额后保存"
+                                        AppStrings.get(
+                                            R.string.vm_ocr_msg_fallback_bill_fmt,
+                                            "%1\$s，请核对金额后保存",
+                                            ocr.fallbackReason
+                                        )
                                     ocr.engineUsed == "ai_vision" ->
-                                        "已通过 AI 视觉识别完成，请核对后保存"
-                                    else -> "已通过本地 OCR 识别完成，请核对后保存"
+                                        AppStrings.get(
+                                            R.string.vm_ocr_msg_ai_ok,
+                                            "已通过 AI 视觉识别完成，请核对后保存"
+                                        )
+                                    else ->
+                                        AppStrings.get(
+                                            R.string.vm_ocr_msg_local_ok,
+                                            "已通过本地 OCR 识别完成，请核对后保存"
+                                        )
                                 }
                             )
                         }
@@ -799,7 +929,8 @@ class BillsViewModel(
                         _uiState.update {
                             it.copy(
                                 isRunningOcr = false,
-                                snackbarMessage = error.message ?: "OCR 识别失败，请重试"
+                                snackbarMessage = error.message
+                                    ?: AppStrings.get(R.string.vm_ocr_err_personal, "OCR 识别失败，请重试")
                             )
                         }
                     }
@@ -826,9 +957,9 @@ class BillsViewModel(
             it.copy(
                 ocrEngine = prefs.ocrEngine,
                 snackbarMessage = if (normalized == AiPresets.OCR_ENGINE_AI) {
-                    "已切换为 AI 视觉识图"
+                    AppStrings.get(R.string.vm_ocr_msg_engine_ai, "已切换为 AI 视觉识图")
                 } else {
-                    "已切换为仅本地 OCR"
+                    AppStrings.get(R.string.vm_ocr_msg_engine_local, "已切换为仅本地 OCR")
                 }
             )
         }
@@ -838,32 +969,58 @@ class BillsViewModel(
         ocr: OcrResponse,
         defaultCategory: String
     ): PersonalOcrBillDraft {
+        val currency = AppStrings.currentCurrency()
         val itemsSum = ocr.items.sumOf { it.priceCents }
         val totalCents = ocr.detectedTotalCents
             ?.takeIf { it > 0 }
             ?: (itemsSum + ocr.detectedExtraFeeCents).coerceAtLeast(0)
 
         val itemDesc = when {
-            ocr.items.size == 1 -> ocr.items[0].name.trim().ifBlank { "扫码消费" }
-            ocr.items.size > 1 -> {
-                val first = ocr.items[0].name.trim().ifBlank { "商品" }
-                "$first 等${ocr.items.size}项"
+            ocr.items.size == 1 -> ocr.items[0].name.trim().ifBlank {
+                AppStrings.get(R.string.vm_ocr_draft_scan_spend, "扫码消费")
             }
-            ocr.detectedMode == "takeout" -> "外卖订单"
-            else -> "小票消费"
+            ocr.items.size > 1 -> {
+                val first = ocr.items[0].name.trim().ifBlank {
+                    AppStrings.get(R.string.vm_ocr_draft_item_default, "商品")
+                }
+                AppStrings.get(
+                    R.string.vm_ocr_draft_multi_items_fmt,
+                    "%1\$s 等%2\$d项",
+                    first,
+                    ocr.items.size
+                )
+            }
+            ocr.detectedMode == "takeout" ->
+                AppStrings.get(R.string.vm_ocr_draft_takeout, "外卖订单")
+            else ->
+                AppStrings.get(R.string.vm_ocr_draft_receipt, "小票消费")
         }
 
         val noteParts = mutableListOf<String>()
         if (ocr.items.isNotEmpty()) {
-            val previewItems = ocr.items.take(4).joinToString("、") { item ->
-                "${item.name.trim()}${MoneyFormat.formatCents(item.priceCents)}"
+            val previewItems = ocr.items.take(4).joinToString(", ") { item ->
+                "${item.name.trim()} ${MoneyFormat.formatCents(item.priceCents, currency)}"
             }
-            val suffix = if (ocr.items.size > 4) " 等${ocr.items.size}项" else ""
-            noteParts += "OCR明细：$previewItems$suffix"
+            val suffix = if (ocr.items.size > 4) {
+                AppStrings.get(R.string.vm_ocr_draft_more_items_fmt, " 等%1\$d项", ocr.items.size)
+            } else {
+                ""
+            }
+            noteParts += AppStrings.get(
+                R.string.vm_ocr_draft_note_items_fmt,
+                "OCR明细：%1\$s%2\$s",
+                previewItems,
+                suffix
+            )
         }
         if (ocr.detectedExtraFeeCents != 0) {
             val sign = if (ocr.detectedExtraFeeCents > 0) "+" else ""
-            noteParts += "配送/优惠：$sign${MoneyFormat.formatCents(ocr.detectedExtraFeeCents)}"
+            noteParts += AppStrings.get(
+                R.string.vm_ocr_draft_note_extra_fmt,
+                "配送/优惠：%1\$s%2\$s",
+                sign,
+                MoneyFormat.formatCents(ocr.detectedExtraFeeCents, currency)
+            )
         }
 
         val suggestedCategory = when {

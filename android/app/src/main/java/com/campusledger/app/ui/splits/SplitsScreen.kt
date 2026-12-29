@@ -164,7 +164,7 @@ fun SplitsScreen(
             FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
         }.getOrNull()
         if (uri == null) {
-            onShowSnackbar("无法创建相机临时文件，请改用相册选图")
+            onShowSnackbar(context.getString(R.string.splits_camera_temp_err))
         } else {
             pendingCameraFile = file
             pendingCameraUri = uri
@@ -178,7 +178,7 @@ fun SplitsScreen(
         if (granted) {
             launchCameraOcr()
         } else {
-            onShowSnackbar("相机权限已被拒绝，拍小票功能可能异常，可在「设置 → 一键获取权限」开启")
+            onShowSnackbar(context.getString(R.string.splits_camera_perm_denied))
         }
     }
 
@@ -249,7 +249,7 @@ fun SplitsScreen(
                         IconButton(onClick = { showOverflowMenu = true }) {
                             Icon(
                                 imageVector = Icons.Rounded.MoreHoriz,
-                                contentDescription = "更多操作",
+                                contentDescription = stringResource(R.string.common_more_actions),
                                 tint = colors.textSecondary
                             )
                         }
@@ -268,7 +268,7 @@ fun SplitsScreen(
                             )
                             if (selectedGroup != null) {
                                 DropdownMenuItem(
-                                    text = { Text("删除当前分账组", style = LedgerTheme.typography.body, color = colors.danger) },
+                                    text = { Text(stringResource(R.string.splits_delete_current_group), style = LedgerTheme.typography.body, color = colors.danger) },
                                     onClick = {
                                         showOverflowMenu = false
                                         showDeleteGroupConfirm = true
@@ -298,7 +298,7 @@ fun SplitsScreen(
                         LedgerBanner(
                             title = message,
                             tone = BannerTone.Danger,
-                            actionLabel = "重试",
+                            actionLabel = stringResource(R.string.retry),
                             onAction = viewModel::refreshAll
                         )
                     }
@@ -309,9 +309,9 @@ fun SplitsScreen(
                         LedgerCardContent {
                             LedgerEmptyState(
                                 icon = Icons.Rounded.Groups,
-                                title = "和室友一起记账",
-                                subtitle = "建个宿舍或出游分账组，拍小票或选外卖截图自动算出每人该付多少。",
-                                primaryActionText = "新建分账组",
+                                title = stringResource(R.string.splits_empty_title),
+                                subtitle = stringResource(R.string.splits_empty_sub),
+                                primaryActionText = stringResource(R.string.splits_new_group),
                                 onPrimaryAction = { showCreateGroupSheet = true }
                             )
                         }
@@ -334,14 +334,14 @@ fun SplitsScreen(
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     Text(
-                                        text = "识图引擎",
+                                        text = stringResource(R.string.settings_ocr_engine_label),
                                         style = LedgerTheme.typography.caption,
                                         color = colors.textSecondary
                                     )
                                     SegmentedControl(
                                         options = listOf(
-                                            AiPresets.OCR_ENGINE_AI to "AI 视觉",
-                                            AiPresets.OCR_ENGINE_LOCAL to "本地 OCR"
+                                            AiPresets.OCR_ENGINE_AI to stringResource(R.string.splits_ocr_engine_ai_short),
+                                            AiPresets.OCR_ENGINE_LOCAL to stringResource(R.string.settings_ocr_engine_local)
                                         ),
                                         selected = uiState.ocrEngine,
                                         onSelect = viewModel::selectOcrEngine,
@@ -362,15 +362,15 @@ fun SplitsScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Text(
-                                    text = "识图引擎",
+                                    text = stringResource(R.string.settings_ocr_engine_label),
                                     style = LedgerTheme.typography.caption,
                                     color = colors.textSecondary,
                                     modifier = Modifier.weight(1f)
                                 )
                                 SegmentedControl(
                                     options = listOf(
-                                        AiPresets.OCR_ENGINE_AI to "AI 视觉",
-                                        AiPresets.OCR_ENGINE_LOCAL to "本地 OCR"
+                                        AiPresets.OCR_ENGINE_AI to stringResource(R.string.splits_ocr_engine_ai_short),
+                                        AiPresets.OCR_ENGINE_LOCAL to stringResource(R.string.settings_ocr_engine_local)
                                     ),
                                     selected = uiState.ocrEngine,
                                     onSelect = viewModel::selectOcrEngine,
@@ -394,7 +394,7 @@ fun SplitsScreen(
                                     ) {
                                         SplitActionBlock(
                                             icon = Icons.Rounded.PhotoCamera,
-                                            label = "拍小票",
+                                            label = stringResource(R.string.splits_scan_receipt),
                                             enabled = !uiState.isRunningOcr,
                                             onClick = {
                                                 if (AppPermissions.hasCameraPermission(context)) {
@@ -407,7 +407,7 @@ fun SplitsScreen(
                                         )
                                         SplitActionBlock(
                                             icon = Icons.Rounded.PhotoLibrary,
-                                            label = "外卖截图",
+                                            label = stringResource(R.string.splits_action_takeout),
                                             enabled = !uiState.isRunningOcr,
                                             onClick = {
                                                 pickImageLauncher.launch(
@@ -418,7 +418,7 @@ fun SplitsScreen(
                                         )
                                         SplitActionBlock(
                                             icon = Icons.Rounded.Edit,
-                                            label = "手动记",
+                                            label = stringResource(R.string.splits_action_manual),
                                             enabled = !uiState.isRunningOcr,
                                             onClick = viewModel::openManualReview,
                                             modifier = Modifier.weight(1f)
@@ -437,7 +437,7 @@ fun SplitsScreen(
                                                     color = colors.brand
                                                 )
                                                 Text(
-                                                    text = "正在识别小票 / 外卖截图，请稍候…",
+                                                    text = stringResource(R.string.splits_scanning_hint),
                                                     style = LedgerTheme.typography.bodySmall,
                                                     color = colors.textPrimary
                                                 )
@@ -454,7 +454,7 @@ fun SplitsScreen(
                                         onUndoSettlement = viewModel::undoSettlement,
                                         onCopyShareText = { text ->
                                             copyTextToClipboard(context, text)
-                                            onShowSnackbar("已复制，可以粘贴到微信群")
+                                            onShowSnackbar(context.getString(R.string.splits_copied_snack))
                                         },
                                         onRequestSettleAll = { showSettleAllConfirm = true }
                                     )
@@ -464,7 +464,7 @@ fun SplitsScreen(
                                 if (uiState.bills.isNotEmpty()) {
                                     Column(verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s12)) {
                                         Text(
-                                            text = "分账记录",
+                                            text = stringResource(R.string.splits_bills_section),
                                             style = LedgerTheme.typography.sectionTitle,
                                             color = colors.textPrimary
                                         )
@@ -484,8 +484,8 @@ fun SplitsScreen(
                                     LedgerCardContent {
                                         LedgerEmptyState(
                                             icon = Icons.Rounded.Groups,
-                                            title = "暂无分账记录",
-                                            subtitle = "从左侧拍小票、选外卖截图或手动记一笔，系统会自动计算最少转账方案。"
+                                            title = stringResource(R.string.splits_no_bills_title),
+                                            subtitle = stringResource(R.string.splits_no_bills_sub)
                                         )
                                     }
                                 }
@@ -530,10 +530,10 @@ fun SplitsScreen(
             onDismissRequest = { showDeleteGroupConfirm = false },
             containerColor = colors.sheet,
             shape = LedgerShapes.dialog,
-            title = { Text("删除分账组", style = LedgerTheme.typography.barTitle, color = colors.textPrimary) },
+            title = { Text(stringResource(R.string.splits_delete_group_title), style = LedgerTheme.typography.barTitle, color = colors.textPrimary) },
             text = {
                 Text(
-                    text = "确定删除「${selectedGroup.name}」吗？组内所有分账记录和还款记录将一并删除，无法恢复。",
+                    text = stringResource(R.string.splits_delete_group_body_fmt, selectedGroup.name),
                     style = LedgerTheme.typography.bodySmall,
                     color = colors.textSecondary
                 )
@@ -545,12 +545,12 @@ fun SplitsScreen(
                         viewModel.deleteCurrentGroup()
                     }
                 ) {
-                    Text("删除分账组", style = LedgerTheme.typography.label, color = colors.danger)
+                    Text(stringResource(R.string.splits_delete_group_title), style = LedgerTheme.typography.label, color = colors.danger)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showDeleteGroupConfirm = false }) {
-                    Text("取消", style = LedgerTheme.typography.body, color = colors.textSecondary)
+                    Text(stringResource(R.string.common_cancel), style = LedgerTheme.typography.body, color = colors.textSecondary)
                 }
             }
         )
@@ -562,10 +562,14 @@ fun SplitsScreen(
             onDismissRequest = { showSettleAllConfirm = false },
             containerColor = colors.sheet,
             shape = LedgerShapes.dialog,
-            title = { Text("全部清账", style = LedgerTheme.typography.barTitle, color = colors.textPrimary) },
+            title = { Text(stringResource(R.string.splits_settle_all_title), style = LedgerTheme.typography.barTitle, color = colors.textPrimary) },
             text = {
                 Text(
-                    text = if (count > 0) "将当前 $count 笔待转账与未结分账单全部标记为已清账？" else "确认将本组当前未结分账单全部归档结清？",
+                    text = if (count > 0) {
+                        stringResource(R.string.splits_settle_all_body_count_fmt, count)
+                    } else {
+                        stringResource(R.string.splits_settle_all_body_empty)
+                    },
                     style = LedgerTheme.typography.bodySmall,
                     color = colors.textSecondary
                 )
@@ -577,12 +581,12 @@ fun SplitsScreen(
                         viewModel.settleAllCurrentGroup()
                     }
                 ) {
-                    Text("全部清账", style = LedgerTheme.typography.label, color = colors.brand)
+                    Text(stringResource(R.string.splits_settle_all_title), style = LedgerTheme.typography.label, color = colors.brand)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showSettleAllConfirm = false }) {
-                    Text("取消", style = LedgerTheme.typography.body, color = colors.textSecondary)
+                    Text(stringResource(R.string.common_cancel), style = LedgerTheme.typography.body, color = colors.textSecondary)
                 }
             }
         )
@@ -593,10 +597,10 @@ fun SplitsScreen(
             onDismissRequest = { deletingBill = null },
             containerColor = colors.sheet,
             shape = LedgerShapes.dialog,
-            title = { Text("删除分账记录", style = LedgerTheme.typography.barTitle, color = colors.textPrimary) },
+            title = { Text(stringResource(R.string.splits_delete_bill_title), style = LedgerTheme.typography.barTitle, color = colors.textPrimary) },
             text = {
                 Text(
-                    text = "确定删除「${bill.title}」吗？清账方案将自动重新计算。",
+                    text = stringResource(R.string.splits_delete_bill_body_fmt, bill.title),
                     style = LedgerTheme.typography.bodySmall,
                     color = colors.textSecondary
                 )
@@ -609,12 +613,12 @@ fun SplitsScreen(
                         viewModel.deleteBill(id)
                     }
                 ) {
-                    Text("删除", style = LedgerTheme.typography.label, color = colors.danger)
+                    Text(stringResource(R.string.common_delete), style = LedgerTheme.typography.label, color = colors.danger)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { deletingBill = null }) {
-                    Text("取消", style = LedgerTheme.typography.body, color = colors.textSecondary)
+                    Text(stringResource(R.string.common_cancel), style = LedgerTheme.typography.body, color = colors.textSecondary)
                 }
             }
         )
@@ -646,7 +650,7 @@ private fun GroupSwitcherRow(
         OverlappingAvatars(members = group.members)
         Icon(
             imageVector = Icons.Rounded.KeyboardArrowDown,
-            contentDescription = "切换分账组",
+            contentDescription = stringResource(R.string.splits_switch_group_desc),
             tint = colors.textSecondary,
             modifier = Modifier.size(18.dp)
         )
@@ -727,10 +731,12 @@ private fun SettlementPlanCard(
     onRequestSettleAll: () -> Unit
 ) {
     val colors = LedgerTheme.colors
+    val context = LocalContext.current
+    val activeCurrency = LedgerTheme.currency
     if (!hasAnyBills && settlement == null) {
         LedgerCardInset {
             Text(
-                text = "还没有分账记录，用上方任意方式发起第一笔分账吧。",
+                text = stringResource(R.string.splits_plan_empty_hint),
                 style = LedgerTheme.typography.bodySmall,
                 color = colors.textSecondary
             )
@@ -749,14 +755,14 @@ private fun SettlementPlanCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "清账方案",
+                    text = stringResource(R.string.splits_plan_title),
                     style = LedgerTheme.typography.cardTitle,
                     color = colors.textPrimary,
                     modifier = Modifier.weight(1f)
                 )
                 if (transfers.isNotEmpty()) {
                     Text(
-                        text = "${transfers.size} 笔转账",
+                        text = stringResource(R.string.splits_transfers_count_fmt, transfers.size),
                         style = LedgerTheme.typography.caption,
                         color = colors.textSecondary
                     )
@@ -776,12 +782,12 @@ private fun SettlementPlanCard(
                     )
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = "已全部结清",
+                            text = stringResource(R.string.splits_all_settled_title),
                             style = LedgerTheme.typography.sectionTitle,
                             color = colors.textPrimary
                         )
                         Text(
-                            text = "当前没有待转账欠款",
+                            text = stringResource(R.string.splits_all_settled_sub),
                             style = LedgerTheme.typography.caption,
                             color = colors.textSecondary
                         )
@@ -790,7 +796,7 @@ private fun SettlementPlanCard(
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = "待结清",
+                        text = stringResource(R.string.splits_pending_label),
                         style = LedgerTheme.typography.bodySmall,
                         color = colors.textSecondary
                     )
@@ -800,7 +806,7 @@ private fun SettlementPlanCard(
                         color = colors.textPrimary
                     )
                     Text(
-                        text = "最少转账即可清账",
+                        text = stringResource(R.string.splits_min_transfers_hint),
                         style = LedgerTheme.typography.caption,
                         color = colors.textTertiary
                     )
@@ -833,16 +839,16 @@ private fun SettlementPlanCard(
                     horizontalArrangement = Arrangement.spacedBy(LedgerSpacing.s12)
                 ) {
                     val shareText = settlement?.shareText.orEmpty().ifBlank {
-                        buildFallbackShareText(transfers)
+                        buildFallbackShareText(context, transfers, activeCurrency)
                     }
                     LedgerSecondaryButton(
-                        text = "复制催款文案",
+                        text = stringResource(R.string.splits_copy_reminder_btn),
                         onClick = { onCopyShareText(shareText) },
                         enabled = shareText.isNotBlank(),
                         modifier = Modifier.weight(1f)
                     )
                     LedgerPrimaryButton(
-                        text = "全部清账",
+                        text = stringResource(R.string.splits_settle_all_title),
                         onClick = onRequestSettleAll,
                         loading = isSubmitting,
                         height = 44.dp,
@@ -852,7 +858,7 @@ private fun SettlementPlanCard(
 
                 if (isPrivate) {
                     Text(
-                        text = "复制的催款文案包含实际金额",
+                        text = stringResource(R.string.splits_privacy_copy_hint),
                         style = LedgerTheme.typography.caption,
                         color = colors.textTertiary
                     )
@@ -890,7 +896,7 @@ private fun TransferActionRow(
             )
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                contentDescription = "转给",
+                contentDescription = stringResource(R.string.splits_transfer_to_desc),
                 tint = colors.textTertiary,
                 modifier = Modifier
                     .padding(horizontal = 6.dp)
@@ -918,7 +924,7 @@ private fun TransferActionRow(
                 onClick = onMarkPaid,
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
             ) {
-                Text("标记已还", style = LedgerTheme.typography.chip, color = colors.brand)
+                Text(stringResource(R.string.splits_mark_paid), style = LedgerTheme.typography.chip, color = colors.brand)
             }
         }
     }
@@ -945,7 +951,7 @@ private fun RecordedSettlementRow(
             modifier = Modifier.weight(1f)
         )
         LedgerBadge(
-            text = "已还",
+            text = stringResource(R.string.splits_paid_badge),
             containerColor = colors.incomeContainer,
             contentColor = colors.onIncomeContainer
         )
@@ -960,7 +966,7 @@ private fun RecordedSettlementRow(
             onClick = onUndo,
             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
         ) {
-            Text("撤销", style = LedgerTheme.typography.caption, color = colors.brand)
+            Text(stringResource(R.string.common_undo), style = LedgerTheme.typography.caption, color = colors.brand)
         }
     }
 }
@@ -979,7 +985,9 @@ private fun SplitBillRow(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        CategoryIcon(category = if (bill.title.contains("外卖")) "外卖" else "餐饮")
+        val isTakeout = bill.title.contains("外卖") || bill.title.contains("外賣") || bill.title.contains("外送") ||
+            bill.title.lowercase().contains("delivery") || bill.title.lowercase().contains("takeout")
+        CategoryIcon(category = if (isTakeout) "外卖" else "餐饮")
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(
@@ -987,7 +995,7 @@ private fun SplitBillRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
-                    text = bill.title.ifBlank { "分账单" },
+                    text = bill.title.ifBlank { stringResource(R.string.splits_bill_default_title) },
                     style = LedgerTheme.typography.listTitle,
                     color = colors.textPrimary,
                     maxLines = 1,
@@ -996,21 +1004,26 @@ private fun SplitBillRow(
                 )
                 if (bill.isSettled) {
                     LedgerBadge(
-                        text = "已清账",
+                        text = stringResource(R.string.splits_settled_badge),
                         containerColor = colors.incomeContainer,
                         contentColor = colors.onIncomeContainer
                     )
                 }
                 if (bill.syncedTransactionId != null) {
                     LedgerBadge(
-                        text = "已入账本",
+                        text = stringResource(R.string.splits_synced_badge),
                         containerColor = colors.brandContainer,
                         contentColor = colors.onBrandContainer
                     )
                 }
             }
             Text(
-                text = "${bill.payerName}付款  ${participantCount}人  ${bill.billDate.take(10)}",
+                text = stringResource(
+                    R.string.splits_bill_meta_fmt,
+                    bill.payerName,
+                    participantCount,
+                    bill.billDate.take(10)
+                ),
                 style = LedgerTheme.typography.caption,
                 color = colors.textSecondary,
                 maxLines = 1,
@@ -1029,7 +1042,7 @@ private fun SplitBillRow(
         ) {
             Icon(
                 imageVector = Icons.Rounded.Delete,
-                contentDescription = "删除分账单",
+                contentDescription = stringResource(R.string.splits_delete_bill_desc),
                 tint = colors.textTertiary,
                 modifier = Modifier.size(18.dp)
             )
@@ -1089,7 +1102,7 @@ private fun GroupPickerSheet(
                                 color = colors.textPrimary
                             )
                             Text(
-                                text = "${group.members.size} 人   待结清 $totalStr",
+                                text = stringResource(R.string.splits_group_meta_fmt, group.members.size, totalStr),
                                 style = LedgerTheme.typography.caption,
                                 color = colors.textSecondary
                             )
@@ -1097,7 +1110,7 @@ private fun GroupPickerSheet(
                         if (isSelected) {
                             Icon(
                                 imageVector = Icons.Rounded.Check,
-                                contentDescription = "当前选中",
+                                contentDescription = stringResource(R.string.common_selected),
                                 tint = colors.brand,
                                 modifier = Modifier.size(20.dp)
                             )
@@ -1109,7 +1122,7 @@ private fun GroupPickerSheet(
                 }
             }
             LedgerSecondaryButton(
-                text = "新建分账组",
+                text = stringResource(R.string.splits_new_group),
                 onClick = onCreateNew,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -1146,8 +1159,8 @@ private fun CreateGroupSheet(
             verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s16)
         ) {
             LedgerSheetFormHeader(
-                title = "新建分账组",
-                primaryLabel = if (isSubmitting) "创建中…" else "创建",
+                title = stringResource(R.string.splits_new_group),
+                primaryLabel = stringResource(if (isSubmitting) R.string.common_creating else R.string.common_create),
                 primaryEnabled = !isSubmitting && name.isNotBlank() && members.isNotBlank(),
                 onCancel = onDismiss,
                 onPrimary = { onCreate(name, members) }
@@ -1155,15 +1168,15 @@ private fun CreateGroupSheet(
             LedgerTextField(
                 value = name,
                 onValueChange = { name = it },
-                label = "组名称",
-                placeholder = "例如：302 宿舍、周末聚餐"
+                label = stringResource(R.string.splits_group_name_label),
+                placeholder = stringResource(R.string.splits_group_name_hint)
             )
             LedgerTextField(
                 value = members,
                 onValueChange = { members = it },
-                label = "成员姓名（2–20 人）",
-                placeholder = "用空格或逗号隔开，例如：我 张伟 李明 王浩",
-                helperText = "支持中文逗号、英文逗号、顿号或空格分隔"
+                label = stringResource(R.string.splits_group_members_label),
+                placeholder = stringResource(R.string.splits_group_members_hint),
+                helperText = stringResource(R.string.splits_group_members_helper)
             )
         }
     }
@@ -1182,12 +1195,23 @@ private fun SplitsSkeleton() {
     }
 }
 
-private fun buildFallbackShareText(transfers: List<TransferItemOut>): String {
+private fun buildFallbackShareText(
+    context: Context,
+    transfers: List<TransferItemOut>,
+    currency: com.campusledger.app.core.CurrencySpec
+): String {
     if (transfers.isEmpty()) return ""
     return buildString {
-        appendLine("【轻账校园】本期宿舍分账清账方案：")
+        appendLine(context.getString(R.string.splits_share_header))
         transfers.forEach { t ->
-            appendLine("- ${t.fromMember} 转给 ${t.toMember} ${AmountFormatter.formatAbsolute(t.amountCents)}")
+            appendLine(
+                context.getString(
+                    R.string.splits_share_line_fmt,
+                    t.fromMember,
+                    t.toMember,
+                    AmountFormatter.formatAbsolute(t.amountCents, currency = currency)
+                )
+            )
         }
     }.trim()
 }

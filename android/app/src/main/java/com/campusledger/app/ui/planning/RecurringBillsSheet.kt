@@ -38,10 +38,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.campusledger.app.R
+import com.campusledger.app.core.AmountFormatter
+import com.campusledger.app.core.CategoryLocalization
 import com.campusledger.app.core.MoneyFormat
 import com.campusledger.app.data.remote.dto.RecurringRuleOut
 import com.campusledger.app.ui.components.BannerTone
@@ -128,14 +133,14 @@ fun RecurringBillsSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "周期账单与固定收支",
+                    text = stringResource(R.string.settings_recurring_row),
                     style = LedgerTheme.typography.barTitle,
                     color = colors.textPrimary,
                     modifier = Modifier.weight(1f)
                 )
                 TextButton(onClick = { creatingRule = true }) {
                     Text(
-                        text = "新建规则",
+                        text = stringResource(R.string.recurring_new_rule_short),
                         style = LedgerTheme.typography.chip,
                         color = colors.brand
                     )
@@ -146,7 +151,7 @@ fun RecurringBillsSheet(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
-                        contentDescription = "关闭",
+                        contentDescription = stringResource(R.string.common_close),
                         tint = colors.textSecondary,
                         modifier = Modifier.size(20.dp)
                     )
@@ -155,10 +160,10 @@ fun RecurringBillsSheet(
 
             if (uiState.dueCount > 0) {
                 LedgerBanner(
-                    title = "有 ${uiState.dueCount} 条固定账单已到期",
-                    subtitle = "确认后一键补记到账单，已补记的规则不会重复入账",
+                    title = stringResource(R.string.recurring_due_banner_title_fmt, uiState.dueCount),
+                    subtitle = stringResource(R.string.recurring_due_banner_sub),
                     tone = BannerTone.Warning,
-                    actionLabel = "一键补记",
+                    actionLabel = stringResource(R.string.bills_recurring_apply_now),
                     onAction = { if (!uiState.isSaving) viewModel.applyDue() }
                 )
             }
@@ -167,7 +172,7 @@ fun RecurringBillsSheet(
                 LedgerBanner(
                     title = message,
                     tone = BannerTone.Danger,
-                    actionLabel = "重试",
+                    actionLabel = stringResource(R.string.retry),
                     onAction = viewModel::refresh
                 )
             }
@@ -189,9 +194,9 @@ fun RecurringBillsSheet(
                 uiState.items.isEmpty() -> {
                     LedgerEmptyState(
                         icon = Icons.Rounded.ReceiptLong,
-                        title = "还没有周期账单规则",
-                        subtitle = "把房租、话费、生活费这类固定收支设成模板，到期自动提醒并一键入账。",
-                        primaryActionText = "新建规则",
+                        title = stringResource(R.string.recurring_empty_title),
+                        subtitle = stringResource(R.string.recurring_empty_sub),
+                        primaryActionText = stringResource(R.string.recurring_new_rule_short),
                         onPrimaryAction = { creatingRule = true }
                     )
                 }
@@ -199,7 +204,7 @@ fun RecurringBillsSheet(
                 else -> {
                     Column(verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s12)) {
                         Text(
-                            text = "共 ${uiState.items.size} 条规则",
+                            text = stringResource(R.string.recurring_count_fmt, uiState.items.size),
                             style = LedgerTheme.typography.groupHeader,
                             color = colors.textSecondary
                         )
@@ -218,7 +223,7 @@ fun RecurringBillsSheet(
             }
 
             LedgerPrimaryButton(
-                text = "新建周期规则",
+                text = stringResource(R.string.recurring_new_rule_full),
                 onClick = { creatingRule = true },
                 height = 48.dp,
                 modifier = Modifier.fillMaxWidth()
@@ -266,20 +271,21 @@ fun RecurringBillsSheet(
     }
 
     deletingRule?.let { rule ->
+        val context = LocalContext.current
         AlertDialog(
             onDismissRequest = { if (!uiState.isSaving) deletingRule = null },
             containerColor = colors.sheet,
             shape = LedgerShapes.dialog,
             title = {
                 Text(
-                    text = "删除周期规则",
+                    text = stringResource(R.string.recurring_delete_title),
                     style = LedgerTheme.typography.barTitle,
                     color = colors.textPrimary
                 )
             },
             text = {
                 Text(
-                    text = "删除后不再自动提醒或补记「${ruleTitle(rule)}」的固定收支，已生成的账单不受影响。确定删除？",
+                    text = stringResource(R.string.recurring_delete_body_fmt, ruleTitle(context, rule)),
                     style = LedgerTheme.typography.bodySmall,
                     color = colors.textSecondary
                 )
@@ -294,7 +300,7 @@ fun RecurringBillsSheet(
                     }
                 ) {
                     Text(
-                        text = "删除",
+                        text = stringResource(R.string.common_delete),
                         style = LedgerTheme.typography.label,
                         color = if (uiState.isSaving) colors.textDisabled else colors.danger
                     )
@@ -306,7 +312,7 @@ fun RecurringBillsSheet(
                     onClick = { deletingRule = null }
                 ) {
                     Text(
-                        text = "取消",
+                        text = stringResource(R.string.common_cancel),
                         style = LedgerTheme.typography.body,
                         color = colors.textSecondary
                     )
@@ -316,10 +322,10 @@ fun RecurringBillsSheet(
     }
 }
 
-private fun ruleTitle(rule: RecurringRuleOut): String =
+private fun ruleTitle(context: android.content.Context, rule: RecurringRuleOut): String =
     rule.merchant.trim().ifBlank { rule.itemDesc.trim() }
-        .ifBlank { rule.category.trim() }
-        .ifBlank { "固定收支" }
+        .ifBlank { rule.category.trim().let { if (it.isNotEmpty()) CategoryLocalization.displayCategory(context, it) else "" } }
+        .ifBlank { context.getString(R.string.recurring_default_title) }
 
 @Composable
 private fun RecurringRuleCard(
@@ -331,8 +337,8 @@ private fun RecurringRuleCard(
     onDelete: () -> Unit
 ) {
     val colors = LedgerTheme.colors
-    val isIncome = RecurringFormatters.normalizeDirection(rule.direction) == "income"
-    val title = ruleTitle(rule)
+    val context = LocalContext.current
+    val title = ruleTitle(context, rule)
     val subtitle = rule.itemDesc.trim().takeIf { it.isNotEmpty() && it != title }.orEmpty()
     val frequency = RecurringFormatters.frequencyLabel(rule.frequency, rule.dayOfPeriod)
 
@@ -360,7 +366,7 @@ private fun RecurringRuleCard(
                         )
                         if (rule.category.isNotBlank()) {
                             LedgerBadge(
-                                text = rule.category.trim(),
+                                text = CategoryLocalization.displayCategory(context, rule.category.trim()),
                                 containerColor = colors.fieldFill,
                                 contentColor = colors.textSecondary
                             )
@@ -399,7 +405,9 @@ private fun RecurringRuleCard(
                 Spacer(modifier = Modifier.width(8.dp))
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
-                        text = if (rule.isActive) "启用" else "已暂停",
+                        text = stringResource(
+                            if (rule.isActive) R.string.recurring_status_active else R.string.recurring_status_paused
+                        ),
                         style = LedgerTheme.typography.caption,
                         color = if (rule.isActive) colors.textSecondary else colors.textTertiary
                     )
@@ -424,7 +432,10 @@ private fun RecurringRuleCard(
                 )
                 Spacer(modifier = Modifier.weight(1f))
                 Text(
-                    text = "下次执行 ${rule.nextRunDate.ifBlank { "待计算" }}",
+                    text = stringResource(
+                        R.string.recurring_next_run_fmt,
+                        rule.nextRunDate.ifBlank { stringResource(R.string.recurring_pending_calc) }
+                    ),
                     style = LedgerTheme.typography.caption.copy(fontFeatureSettings = "tnum"),
                     color = colors.textTertiary
                 )
@@ -435,21 +446,21 @@ private fun RecurringRuleCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 LedgerSecondaryButton(
-                    text = "立即记一笔",
+                    text = stringResource(R.string.recurring_trigger_now),
                     onClick = onTriggerNow,
                     enabled = !isSaving,
                     height = 38.dp,
                     modifier = Modifier.weight(1f)
                 )
                 LedgerOutlineButton(
-                    text = "编辑",
+                    text = stringResource(R.string.common_edit),
                     onClick = onEdit,
                     enabled = !isSaving,
                     height = 38.dp,
                     modifier = Modifier.weight(1f)
                 )
                 LedgerOutlineButton(
-                    text = "删除",
+                    text = stringResource(R.string.common_delete),
                     onClick = onDelete,
                     enabled = !isSaving,
                     height = 38.dp,
@@ -479,6 +490,8 @@ private fun RecurringRuleFormDialog(
     ) -> Unit
 ) {
     val colors = LedgerTheme.colors
+    val context = LocalContext.current
+    val activeCurrency = LedgerTheme.currency
     val isEdit = initial != null
     val today = remember { LocalDate.now() }
     val initialFrequency = remember(initial?.id) {
@@ -501,10 +514,12 @@ private fun RecurringRuleFormDialog(
             initial?.amountCents
                 ?.takeIf { it > 0L }
                 ?.let {
-                    MoneyFormat.formatCents(
+                    AmountFormatter.formatAbsolute(
                         PlanningFormatters.toIntCents(it),
-                        withSymbol = false
-                    ).removeSuffix(".00")
+                        withSymbol = false,
+                        omitZeroDecimals = true,
+                        currency = activeCurrency
+                    ).replace(",", "")
                 }
                 .orEmpty()
         )
@@ -536,7 +551,9 @@ private fun RecurringRuleFormDialog(
         shape = LedgerShapes.dialog,
         title = {
             Text(
-                text = if (isEdit) "编辑周期规则" else "新建周期规则",
+                text = stringResource(
+                    if (isEdit) R.string.recurring_edit_rule_title else R.string.recurring_new_rule_full
+                ),
                 style = LedgerTheme.typography.barTitle,
                 color = colors.textPrimary
             )
@@ -550,12 +567,15 @@ private fun RecurringRuleFormDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "收支方向",
+                    text = stringResource(R.string.recurring_direction_label),
                     style = LedgerTheme.typography.groupHeader,
                     color = colors.textSecondary
                 )
                 SegmentedControl(
-                    options = listOf("expense" to "支出", "income" to "收入"),
+                    options = listOf(
+                        "expense" to stringResource(R.string.common_expense),
+                        "income" to stringResource(R.string.common_income)
+                    ),
                     selected = direction,
                     onSelect = { next ->
                         if (isEdit) return@SegmentedControl
@@ -577,7 +597,7 @@ private fun RecurringRuleFormDialog(
                 )
                 if (isEdit) {
                     Text(
-                        text = "编辑时保持原收支方向不变",
+                        text = stringResource(R.string.recurring_direction_edit_hint),
                         style = LedgerTheme.typography.caption,
                         color = colors.textTertiary
                     )
@@ -589,14 +609,16 @@ private fun RecurringRuleFormDialog(
                         amountText = raw.filter { it.isDigit() || it == '.' }.take(10)
                         amountError = null
                     },
-                    label = "金额（元）",
-                    placeholder = "如 1200",
+                    label = "${stringResource(R.string.bills_amount_label)} (${activeCurrency.code})",
+                    placeholder = stringResource(R.string.recurring_amount_hint),
                     errorText = amountError,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = if (activeCurrency.isZeroDecimal) KeyboardType.Number else KeyboardType.Decimal
+                    )
                 )
 
                 Text(
-                    text = "分类",
+                    text = stringResource(R.string.bill_category_label),
                     style = LedgerTheme.typography.groupHeader,
                     color = colors.textSecondary
                 )
@@ -606,7 +628,7 @@ private fun RecurringRuleFormDialog(
                 ) {
                     categoryOptions.forEach { option ->
                         FilterPill(
-                            label = option,
+                            label = CategoryLocalization.displayCategory(context, option),
                             selected = category.trim() == option,
                             height = 30.dp,
                             onClick = {
@@ -629,41 +651,41 @@ private fun RecurringRuleFormDialog(
                         category = it.take(20)
                         categoryError = null
                     },
-                    placeholder = "选择上方芯片，或输入自定义分类",
+                    placeholder = stringResource(R.string.recurring_cat_input_hint),
                     singleLine = true
                 )
 
                 LedgerTextField(
                     value = merchant,
                     onValueChange = { merchant = it.take(64) },
-                    label = "商家 / 付款方（可选）",
-                    placeholder = "如：学校宿舍、中国移动"
+                    label = stringResource(R.string.recurring_merchant_label),
+                    placeholder = stringResource(R.string.recurring_merchant_hint)
                 )
                 LedgerTextField(
                     value = itemDesc,
                     onValueChange = { itemDesc = it.take(128) },
-                    label = "品名 / 项目（可选）",
-                    placeholder = "如：房租、话费充值"
+                    label = stringResource(R.string.recurring_item_label),
+                    placeholder = stringResource(R.string.recurring_item_hint)
                 )
                 LedgerTextField(
                     value = noteText,
                     onValueChange = { noteText = it.take(256) },
-                    label = "备注（可选）",
-                    placeholder = "补充说明",
+                    label = stringResource(R.string.goals_note_label),
+                    placeholder = stringResource(R.string.recurring_note_hint),
                     singleLine = false,
                     minLines = 2,
                     maxLines = 3
                 )
 
                 Text(
-                    text = "周期频率",
+                    text = stringResource(R.string.recurring_freq_label),
                     style = LedgerTheme.typography.groupHeader,
                     color = colors.textSecondary
                 )
                 SegmentedControl(
                     options = listOf(
-                        RecurringFormatters.FREQUENCY_MONTHLY to "按月",
-                        RecurringFormatters.FREQUENCY_WEEKLY to "按周"
+                        RecurringFormatters.FREQUENCY_MONTHLY to stringResource(R.string.recurring_freq_monthly),
+                        RecurringFormatters.FREQUENCY_WEEKLY to stringResource(R.string.recurring_freq_weekly)
                     ),
                     selected = frequency,
                     onSelect = { next ->
@@ -677,11 +699,13 @@ private fun RecurringRuleFormDialog(
                 )
 
                 Text(
-                    text = if (frequency == RecurringFormatters.FREQUENCY_WEEKLY) {
-                        "每周执行日（周一到周日）"
-                    } else {
-                        "每月执行日（1-28 日）"
-                    },
+                    text = stringResource(
+                        if (frequency == RecurringFormatters.FREQUENCY_WEEKLY) {
+                            R.string.recurring_weekday_picker_label
+                        } else {
+                            R.string.recurring_monthday_picker_label
+                        }
+                    ),
                     style = LedgerTheme.typography.groupHeader,
                     color = colors.textSecondary
                 )
@@ -690,7 +714,7 @@ private fun RecurringRuleFormDialog(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        RecurringFormatters.WEEKDAY_LABELS.forEachIndexed { index, label ->
+                        RecurringFormatters.localizedWeekdayLabels().forEachIndexed { index, label ->
                             val day = index + 1
                             FilterPill(
                                 label = label,
@@ -722,7 +746,10 @@ private fun RecurringRuleFormDialog(
                     }
                 }
                 Text(
-                    text = "当前规则：${RecurringFormatters.frequencyLabel(frequency, dayOfPeriod)}",
+                    text = stringResource(
+                        R.string.recurring_current_rule_fmt,
+                        RecurringFormatters.frequencyLabel(frequency, dayOfPeriod)
+                    ),
                     style = LedgerTheme.typography.caption,
                     color = colors.textTertiary
                 )
@@ -740,10 +767,12 @@ private fun RecurringRuleFormDialog(
                         nextRunDateText = raw.filter { it.isDigit() || it == '-' }.take(10)
                         dateError = null
                     },
-                    label = if (isEdit) "下次执行日" else "首次执行日",
+                    label = stringResource(
+                        if (isEdit) R.string.recurring_next_run_label else R.string.recurring_first_run_label
+                    ),
                     placeholder = "YYYY-MM-DD",
                     errorText = dateError,
-                    helperText = "默认今天，到期后可一键补记"
+                    helperText = stringResource(R.string.recurring_run_date_helper)
                 )
             }
         },
@@ -751,25 +780,25 @@ private fun RecurringRuleFormDialog(
             TextButton(
                 enabled = !isSaving,
                 onClick = {
-                    val cents = MoneyFormat.parseYuanToCents(amountText)
+                    val cents = MoneyFormat.parseAmountToIntCents(amountText, activeCurrency)
                     val trimmedCategory = category.trim()
                     val dateText = nextRunDateText.trim()
                     val dateValid = dateText.isEmpty() || isValidDateText(dateText)
 
-                    amountError = if (cents == null) {
-                        "请输入大于 0 的金额，最多两位小数"
+                    amountError = if (cents == null || cents <= 0) {
+                        context.getString(R.string.bill_err_invalid_amount)
                     } else {
                         null
                     }
-                    categoryError = if (trimmedCategory.isEmpty()) "请选择分类" else null
+                    categoryError = if (trimmedCategory.isEmpty()) context.getString(R.string.bill_err_choose_category) else null
                     dayError = if (!RecurringFormatters.isValidDayOfPeriod(frequency, dayOfPeriod)) {
-                        "周期日不在合法范围内"
+                        context.getString(R.string.recurring_err_day_range)
                     } else {
                         null
                     }
-                    dateError = if (dateValid) null else "日期格式应为 YYYY-MM-DD"
+                    dateError = if (dateValid) null else context.getString(R.string.bill_err_date_format)
                     if (amountError != null || categoryError != null || dayError != null ||
-                        dateError != null || cents == null
+                        dateError != null || cents == null || cents <= 0
                     ) {
                         return@TextButton
                     }
@@ -787,7 +816,7 @@ private fun RecurringRuleFormDialog(
                 }
             ) {
                 Text(
-                    text = if (isEdit) "保存" else "创建",
+                    text = stringResource(if (isEdit) R.string.common_save else R.string.common_create),
                     style = LedgerTheme.typography.label,
                     color = if (isSaving) colors.textDisabled else colors.brand
                 )
@@ -796,7 +825,7 @@ private fun RecurringRuleFormDialog(
         dismissButton = {
             TextButton(onClick = onDismiss, enabled = !isSaving) {
                 Text(
-                    text = "取消",
+                    text = stringResource(R.string.common_cancel),
                     style = LedgerTheme.typography.body,
                     color = colors.textSecondary
                 )

@@ -51,6 +51,7 @@ import androidx.core.content.FileProvider
 import androidx.compose.ui.res.stringResource
 import com.campusledger.app.R
 import com.campusledger.app.core.AmountFormatter
+import com.campusledger.app.core.CategoryLocalization
 import com.campusledger.app.core.CurrencyCatalog
 import com.campusledger.app.data.remote.dto.AIReportOut
 import com.campusledger.app.data.remote.dto.PeriodAnalyticsOut
@@ -134,7 +135,7 @@ fun PeriodSummaryContent(
             LedgerBanner(
                 title = message,
                 tone = BannerTone.Danger,
-                actionLabel = "重试",
+                actionLabel = stringResource(R.string.retry),
                 onAction = onRetry
             )
         }
@@ -147,9 +148,11 @@ fun PeriodSummaryContent(
                     LedgerCardContent {
                         LedgerEmptyState(
                             icon = Icons.Rounded.QueryStats,
-                            title = if (isYearMode) "还没有年度总结" else "还没有学期总结",
-                            subtitle = "切换年份或学期，或先去记几笔账再来查看期间消费复盘。",
-                            primaryActionText = "重新加载",
+                            title = stringResource(
+                                if (isYearMode) R.string.period_empty_year_title else R.string.period_empty_semester_title
+                            ),
+                            subtitle = stringResource(R.string.period_empty_sub),
+                            primaryActionText = stringResource(R.string.period_reload_btn),
                             onPrimaryAction = onRetry
                         )
                     }
@@ -163,9 +166,9 @@ fun PeriodSummaryContent(
                 LedgerCardContent {
                     LedgerEmptyState(
                         icon = Icons.Rounded.QueryStats,
-                        title = "这段时间还没有账单",
-                        subtitle = "记几笔账后再回来，就能看到完整的消费结构、月度趋势与消费亮点。",
-                        primaryActionText = "刷新看看",
+                        title = stringResource(R.string.period_no_bills_title),
+                        subtitle = stringResource(R.string.period_no_bills_sub),
+                        primaryActionText = stringResource(R.string.period_refresh_btn),
                         onPrimaryAction = onRetry
                     )
                 }
@@ -217,7 +220,9 @@ private fun PeriodSelectorCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = if (isYearMode) "年度账单总结" else "学期账单总结",
+                    text = stringResource(
+                        if (isYearMode) R.string.period_year_summary_title else R.string.period_semester_summary_title
+                    ),
                     style = LedgerTheme.typography.cardTitle,
                     color = colors.textPrimary,
                     modifier = Modifier.weight(1f)
@@ -243,13 +248,13 @@ private fun PeriodSelectorCard(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.ChevronLeft,
-                        contentDescription = "上一年",
+                        contentDescription = stringResource(R.string.period_prev_year_desc),
                         tint = if (canGoPrev) colors.textSecondary else colors.textDisabled,
                         modifier = Modifier.size(20.dp)
                     )
                 }
                 Text(
-                    text = "${year}年",
+                    text = stringResource(R.string.period_year_display_fmt, year),
                     style = LedgerTheme.typography.sectionTitle.copy(
                         fontWeight = FontWeight.SemiBold,
                         fontFeatureSettings = "tnum"
@@ -263,7 +268,7 @@ private fun PeriodSelectorCard(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.ChevronRight,
-                        contentDescription = "下一年",
+                        contentDescription = stringResource(R.string.period_next_year_desc),
                         tint = if (canGoNext) colors.textSecondary else colors.textDisabled,
                         modifier = Modifier.size(20.dp)
                     )
@@ -303,7 +308,7 @@ private fun PeriodOverviewCard(analytics: PeriodAnalyticsOut) {
         Column(verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s16)) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = "期间总支出",
+                    text = stringResource(R.string.period_total_expense),
                     style = LedgerTheme.typography.bodySmall,
                     color = colors.textSecondary
                 )
@@ -321,7 +326,7 @@ private fun PeriodOverviewCard(analytics: PeriodAnalyticsOut) {
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Text(
-                        text = "总收入",
+                        text = stringResource(R.string.period_total_income),
                         style = LedgerTheme.typography.caption,
                         color = colors.textSecondary
                     )
@@ -338,7 +343,7 @@ private fun PeriodOverviewCard(analytics: PeriodAnalyticsOut) {
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Text(
-                        text = "净结余",
+                        text = stringResource(R.string.period_net_balance),
                         style = LedgerTheme.typography.caption,
                         color = colors.textSecondary
                     )
@@ -356,7 +361,7 @@ private fun PeriodOverviewCard(analytics: PeriodAnalyticsOut) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 LedgerBadge(
-                    text = "共 ${analytics.transactionCount} 笔账单",
+                    text = stringResource(R.string.period_bill_count_fmt, analytics.transactionCount),
                     containerColor = colors.fieldFill,
                     contentColor = colors.textSecondary
                 )
@@ -410,7 +415,7 @@ private fun PeriodMonthlyBarCard(analytics: PeriodAnalyticsOut) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "月度支出",
+                    text = stringResource(R.string.period_monthly_spending),
                     style = LedgerTheme.typography.cardTitle,
                     color = colors.textPrimary,
                     modifier = Modifier.weight(1f)
@@ -426,7 +431,11 @@ private fun PeriodMonthlyBarCard(analytics: PeriodAnalyticsOut) {
                         )
                     }
                     Text(
-                        text = "最高 ${PlanningFormatters.shortMonthLabel(peak.yearMonth)} · $peakAmount",
+                        text = stringResource(
+                            R.string.period_peak_month_fmt,
+                            PlanningFormatters.shortMonthLabel(peak.yearMonth),
+                            peakAmount
+                        ),
                         style = LedgerTheme.typography.caption,
                         color = colors.textSecondary
                     )
@@ -435,7 +444,7 @@ private fun PeriodMonthlyBarCard(analytics: PeriodAnalyticsOut) {
 
             if (series.isEmpty()) {
                 Text(
-                    text = "暂无月度数据",
+                    text = stringResource(R.string.period_no_monthly_data),
                     style = LedgerTheme.typography.bodySmall,
                     color = colors.textTertiary
                 )
@@ -569,6 +578,7 @@ private fun MonthlyBarChart(
 @Composable
 private fun PeriodHighlightsCard(analytics: PeriodAnalyticsOut) {
     val colors = LedgerTheme.colors
+    val context = LocalContext.current
     val maxBill = analytics.maxExpenseBill
     val maxDay = analytics.mostExpensiveDay
     val latte = analytics.latteFactor
@@ -577,7 +587,7 @@ private fun PeriodHighlightsCard(analytics: PeriodAnalyticsOut) {
     LedgerCardContent {
         Column(verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s12)) {
             Text(
-                text = "消费亮点",
+                text = stringResource(R.string.period_highlights_title),
                 style = LedgerTheme.typography.cardTitle,
                 color = colors.textPrimary
             )
@@ -585,15 +595,20 @@ private fun PeriodHighlightsCard(analytics: PeriodAnalyticsOut) {
             // 最大单笔支出
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = "最大单笔支出",
+                    text = stringResource(R.string.period_max_single_bill),
                     style = LedgerTheme.typography.caption,
                     color = colors.textSecondary
                 )
                 if (maxBill != null && maxBill.amountCents > 0L) {
+                    val fallbackCat = if (maxBill.category.isBlank()) {
+                        stringResource(R.string.cat_uncategorized)
+                    } else {
+                        CategoryLocalization.displayCategory(context, maxBill.category)
+                    }
                     val title = listOf(maxBill.merchant.trim(), maxBill.itemDesc.trim())
                         .filter { it.isNotEmpty() }
                         .joinToString(" · ")
-                        .ifBlank { maxBill.category.trim().ifBlank { "未分类" } }
+                        .ifBlank { fallbackCat }
                     Text(
                         text = title,
                         style = LedgerTheme.typography.listTitle,
@@ -621,7 +636,7 @@ private fun PeriodHighlightsCard(analytics: PeriodAnalyticsOut) {
                     }
                 } else {
                     Text(
-                        text = "暂无大额支出记录",
+                        text = stringResource(R.string.period_no_large_bills),
                         style = LedgerTheme.typography.bodySmall,
                         color = colors.textTertiary
                     )
@@ -633,7 +648,7 @@ private fun PeriodHighlightsCard(analytics: PeriodAnalyticsOut) {
             // 单日最高支出日
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = "单日最高支出",
+                    text = stringResource(R.string.period_max_day_title),
                     style = LedgerTheme.typography.caption,
                     color = colors.textSecondary
                 )
@@ -643,7 +658,7 @@ private fun PeriodHighlightsCard(analytics: PeriodAnalyticsOut) {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = maxDay.date.ifBlank { "未知日期" },
+                            text = maxDay.date.ifBlank { stringResource(R.string.period_unknown_date) },
                             style = LedgerTheme.typography.listTitle,
                             color = colors.textPrimary,
                             modifier = Modifier.weight(1f)
@@ -657,7 +672,7 @@ private fun PeriodHighlightsCard(analytics: PeriodAnalyticsOut) {
                     }
                 } else {
                     Text(
-                        text = "暂无单日支出记录",
+                        text = stringResource(R.string.period_no_daily_records),
                         style = LedgerTheme.typography.bodySmall,
                         color = colors.textTertiary
                     )
@@ -669,7 +684,7 @@ private fun PeriodHighlightsCard(analytics: PeriodAnalyticsOut) {
             // 拿铁因子（小额高频）
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = "拿铁因子 · 小额高频",
+                    text = stringResource(R.string.dashboard_latte_factor),
                     style = LedgerTheme.typography.caption,
                     color = colors.textSecondary
                 )
@@ -683,12 +698,16 @@ private fun PeriodHighlightsCard(analytics: PeriodAnalyticsOut) {
                             verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             Text(
-                                text = "$latteCount 笔",
+                                text = stringResource(R.string.dashboard_count_items_fmt, latteCount),
                                 style = LedgerTheme.typography.listTitle.copy(fontFeatureSettings = "tnum"),
                                 color = colors.textPrimary
                             )
                             Text(
-                                text = "外卖 ${latte.takeoutCount} 笔 · 奶茶零食 ${latte.drinkSnackCount} 笔",
+                                text = stringResource(
+                                    R.string.period_latte_breakdown_fmt,
+                                    latte.takeoutCount,
+                                    latte.drinkSnackCount
+                                ),
                                 style = LedgerTheme.typography.caption,
                                 color = colors.textTertiary,
                                 maxLines = 1,
@@ -704,7 +723,7 @@ private fun PeriodHighlightsCard(analytics: PeriodAnalyticsOut) {
                     }
                 } else {
                     Text(
-                        text = "这段时间没有外卖和奶茶零食消费",
+                        text = stringResource(R.string.period_latte_empty),
                         style = LedgerTheme.typography.bodySmall,
                         color = colors.textTertiary
                     )
@@ -719,6 +738,7 @@ private fun PeriodHighlightsCard(analytics: PeriodAnalyticsOut) {
 @Composable
 private fun PeriodCategoryTopCard(analytics: PeriodAnalyticsOut) {
     val colors = LedgerTheme.colors
+    val context = LocalContext.current
     val topCategories = analytics.categoryBreakdown
         .filter { it.amountCents > 0 }
         .sortedByDescending { it.amountCents }
@@ -736,13 +756,13 @@ private fun PeriodCategoryTopCard(analytics: PeriodAnalyticsOut) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "分类支出 Top ${topCategories.size}",
+                    text = stringResource(R.string.period_top_categories_fmt, topCategories.size),
                     style = LedgerTheme.typography.cardTitle,
                     color = colors.textPrimary,
                     modifier = Modifier.weight(1f)
                 )
                 Text(
-                    text = "占期间总支出",
+                    text = stringResource(R.string.period_share_of_total),
                     style = LedgerTheme.typography.caption,
                     color = colors.textTertiary
                 )
@@ -750,7 +770,7 @@ private fun PeriodCategoryTopCard(analytics: PeriodAnalyticsOut) {
 
             if (topCategories.isEmpty()) {
                 Text(
-                    text = "暂无分类支出数据",
+                    text = stringResource(R.string.period_no_category_data),
                     style = LedgerTheme.typography.bodySmall,
                     color = colors.textTertiary
                 )
@@ -779,7 +799,11 @@ private fun PeriodCategoryTopCard(analytics: PeriodAnalyticsOut) {
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = item.category.ifBlank { "未分类" },
+                                text = if (item.category.isBlank()) {
+                                    stringResource(R.string.cat_uncategorized)
+                                } else {
+                                    CategoryLocalization.displayCategory(context, item.category)
+                                },
                                 style = LedgerTheme.typography.listTitle,
                                 color = colors.textPrimary,
                                 maxLines = 1,
@@ -829,14 +853,14 @@ private fun PeriodTopMerchantsCard(analytics: PeriodAnalyticsOut) {
     LedgerCardContent {
         Column(verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s12)) {
             Text(
-                text = "高频消费商户 Top 5",
+                text = stringResource(R.string.period_top_merchants_title),
                 style = LedgerTheme.typography.cardTitle,
                 color = colors.textPrimary
             )
 
             if (merchants.isEmpty()) {
                 Text(
-                    text = "暂无商户消费统计",
+                    text = stringResource(R.string.period_no_merchant_data),
                     style = LedgerTheme.typography.bodySmall,
                     color = colors.textTertiary
                 )
@@ -872,7 +896,7 @@ private fun PeriodTopMerchantsCard(analytics: PeriodAnalyticsOut) {
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "${item.count} 笔",
+                                text = stringResource(R.string.dashboard_count_items_fmt, item.count),
                                 style = LedgerTheme.typography.caption,
                                 color = colors.textTertiary
                             )
@@ -917,7 +941,7 @@ private fun PeriodAiReviewSection(
             LedgerBanner(
                 title = message,
                 tone = BannerTone.Danger,
-                actionLabel = "重试",
+                actionLabel = stringResource(R.string.retry),
                 onAction = onGenerate
             )
         }
@@ -930,13 +954,13 @@ private fun PeriodAiReviewSection(
             LedgerCardContent {
                 Column(verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s8)) {
                     Text(
-                        text = report.title.trim().ifBlank { "期间消费复盘" },
+                        text = report.title.trim().ifBlank { stringResource(R.string.period_ai_review_title) },
                         style = LedgerTheme.typography.cardAmount,
                         color = colors.textPrimary
                     )
                     Text(
                         text = "${AiPresets.personaLabel(report.persona)} · " +
-                            "${report.modelName.trim().ifBlank { "离线规则简报" }} · " +
+                            "${report.modelName.trim().ifBlank { stringResource(R.string.ai_offline_btn) }} · " +
                             report.createdAt.take(16).replace("T", " "),
                         style = LedgerTheme.typography.caption,
                         color = colors.textTertiary
@@ -946,7 +970,7 @@ private fun PeriodAiReviewSection(
 
                     if (maskedMarkdown.isBlank()) {
                         LedgerBanner(
-                            title = "本次复盘正文为空，请点击下方按钮重新生成。",
+                            title = stringResource(R.string.period_ai_empty_body),
                             tone = BannerTone.Warning
                         )
                     } else {
@@ -960,19 +984,19 @@ private fun PeriodAiReviewSection(
                         horizontalArrangement = Arrangement.spacedBy(LedgerSpacing.s12)
                     ) {
                         LedgerOutlineButton(
-                            text = "复制全文",
+                            text = stringResource(R.string.ai_copy_full_btn),
                             onClick = {
                                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                                 clipboard?.setPrimaryClip(
                                     ClipData.newPlainText("campus_ledger_ai_period", report.reportMarkdown)
                                 )
-                                onShowSnackbar("报告全文已复制")
+                                onShowSnackbar(context.getString(R.string.ai_report_copied))
                             },
                             height = 42.dp,
                             modifier = Modifier.weight(1f)
                         )
                         LedgerOutlineButton(
-                            text = "分享报告",
+                            text = stringResource(R.string.ai_share_report_btn),
                             onClick = {
                                 scope.launch {
                                     val sharedFile = withContext(Dispatchers.IO) {
@@ -985,12 +1009,12 @@ private fun PeriodAiReviewSection(
                                         }.getOrNull()
                                     }
                                     when {
-                                        sharedFile == null -> onShowSnackbar("生成报告分享文件失败")
+                                        sharedFile == null -> onShowSnackbar(context.getString(R.string.ai_share_file_failed))
                                         !sharePeriodReportFile(
                                             context = context,
                                             file = sharedFile,
-                                            title = report.title.trim().ifBlank { "期间消费复盘" }
-                                        ) -> onShowSnackbar("未能调起系统分享")
+                                            title = report.title.trim().ifBlank { context.getString(R.string.period_ai_review_title) }
+                                        ) -> onShowSnackbar(context.getString(R.string.ai_share_launch_failed))
                                     }
                                 }
                             },
@@ -1000,7 +1024,7 @@ private fun PeriodAiReviewSection(
                     }
 
                     Text(
-                        text = "已同步保存到 AI 顾问历史报告列表",
+                        text = stringResource(R.string.period_ai_saved_hint),
                         style = LedgerTheme.typography.caption,
                         color = colors.textTertiary,
                         textAlign = TextAlign.Center,
@@ -1012,7 +1036,7 @@ private fun PeriodAiReviewSection(
 
         if (!hasApiKey) {
             Text(
-                text = "未配置 API Key（将使用免费离线规则简报，可在设置页配置大模型）",
+                text = stringResource(R.string.ai_no_key_footer),
                 style = LedgerTheme.typography.caption,
                 color = colors.textTertiary,
                 textAlign = TextAlign.Center,
@@ -1021,11 +1045,13 @@ private fun PeriodAiReviewSection(
         }
 
         LedgerPrimaryButton(
-            text = when {
-                isGenerating -> "正在生成期间复盘…"
-                report != null -> "重新生成期间复盘"
-                else -> "让 AI 生成期间复盘"
-            },
+            text = stringResource(
+                when {
+                    isGenerating -> R.string.period_ai_generating
+                    report != null -> R.string.period_ai_regenerate
+                    else -> R.string.period_ai_generate
+                }
+            ),
             loading = isGenerating,
             height = 52.dp,
             onClick = onGenerate,
@@ -1192,7 +1218,7 @@ private fun sharePeriodReportFile(context: Context, file: File, title: String): 
         putExtra(Intent.EXTRA_SUBJECT, title)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
-    context.startActivity(Intent.createChooser(shareIntent, "分享 AI 期间复盘"))
+    context.startActivity(Intent.createChooser(shareIntent, context.getString(R.string.period_share_chooser)))
     true
 }.getOrDefault(false)
 

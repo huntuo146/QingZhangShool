@@ -3,7 +3,9 @@ package com.campusledger.app.ui.planning
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.campusledger.app.R
 import com.campusledger.app.core.AmountFormatter
+import com.campusledger.app.core.AppStrings
 import com.campusledger.app.data.remote.dto.SavingsGoalCreate
 import com.campusledger.app.data.remote.dto.SavingsGoalOut
 import com.campusledger.app.data.remote.dto.SavingsGoalPatch
@@ -70,7 +72,8 @@ class SavingsGoalsViewModel(
                 _uiState.update {
                     it.copy(
                         isLoading = false,
-                        errorMessage = error.message ?: "加载攒钱心愿失败"
+                        errorMessage = error.message
+                            ?: AppStrings.get(R.string.vm_goal_err_load, "加载攒钱心愿失败")
                     )
                 }
             }
@@ -93,7 +96,14 @@ class SavingsGoalsViewModel(
             return
         }
         if (savedCents < 0L) {
-            _uiState.update { it.copy(snackbarMessage = "初始已存金额不能小于 0") }
+            _uiState.update {
+                it.copy(
+                    snackbarMessage = AppStrings.get(
+                        R.string.vm_goal_val_saved_neg,
+                        "初始已存金额不能小于 0"
+                    )
+                )
+            }
             return
         }
 
@@ -115,7 +125,11 @@ class SavingsGoalsViewModel(
                             goals = sortGoals(
                                 listOf(created) + state.goals.filterNot { it.id == created.id }
                             ),
-                            snackbarMessage = "已新建心愿「${created.name}」"
+                            snackbarMessage = AppStrings.get(
+                                R.string.vm_goal_msg_created_fmt,
+                                "已新建心愿「%1\$s」",
+                                created.name
+                            )
                         )
                     }
                     onSuccess()
@@ -124,7 +138,8 @@ class SavingsGoalsViewModel(
                     _uiState.update {
                         it.copy(
                             isSaving = false,
-                            snackbarMessage = error.message ?: "新建心愿失败"
+                            snackbarMessage = error.message
+                                ?: AppStrings.get(R.string.vm_goal_err_create, "新建心愿失败")
                         )
                     }
                 }
@@ -164,7 +179,7 @@ class SavingsGoalsViewModel(
                             goals = sortGoals(
                                 state.goals.map { if (it.id == updated.id) updated else it }
                             ),
-                            snackbarMessage = "心愿已更新"
+                            snackbarMessage = AppStrings.get(R.string.vm_goal_msg_updated, "心愿已更新")
                         )
                     }
                     onSuccess()
@@ -173,7 +188,8 @@ class SavingsGoalsViewModel(
                     _uiState.update {
                         it.copy(
                             isSaving = false,
-                            snackbarMessage = error.message ?: "更新心愿失败"
+                            snackbarMessage = error.message
+                                ?: AppStrings.get(R.string.vm_goal_err_update, "更新心愿失败")
                         )
                     }
                 }
@@ -185,12 +201,21 @@ class SavingsGoalsViewModel(
     fun contribute(goalId: Int, deltaCents: Long, onSuccess: () -> Unit = {}) {
         if (_uiState.value.isSaving) return
         if (deltaCents == 0L) {
-            _uiState.update { it.copy(snackbarMessage = "金额不能为 0") }
+            _uiState.update {
+                it.copy(snackbarMessage = AppStrings.get(R.string.vm_goal_val_zero, "金额不能为 0"))
+            }
             return
         }
         val current = _uiState.value.goals.firstOrNull { it.id == goalId }
         if (current != null && deltaCents < 0L && abs(deltaCents) > current.savedCents) {
-            _uiState.update { it.copy(snackbarMessage = "取出金额不能超过当前已存金额") }
+            _uiState.update {
+                it.copy(
+                    snackbarMessage = AppStrings.get(
+                        R.string.vm_goal_val_withdraw_exceed,
+                        "取出金额不能超过当前已存金额"
+                    )
+                )
+            }
             return
         }
 
@@ -199,10 +224,15 @@ class SavingsGoalsViewModel(
             planningRepository.contributeGoal(goalId, deltaCents)
                 .onSuccess { updated ->
                     val absText = AmountFormatter.formatAbsolute(
-                        PlanningFormatters.toIntCents(abs(deltaCents)),
-                        omitZeroDecimals = true
+                        abs(deltaCents),
+                        omitZeroDecimals = true,
+                        currency = AppStrings.currentCurrency()
                     )
-                    val message = if (deltaCents > 0L) "已存入 $absText" else "已取出 $absText"
+                    val message = if (deltaCents > 0L) {
+                        AppStrings.get(R.string.vm_goal_msg_deposited_fmt, "已存入 %1\$s", absText)
+                    } else {
+                        AppStrings.get(R.string.vm_goal_msg_withdrawn_fmt, "已取出 %1\$s", absText)
+                    }
                     _uiState.update { state ->
                         state.copy(
                             isSaving = false,
@@ -218,7 +248,8 @@ class SavingsGoalsViewModel(
                     _uiState.update {
                         it.copy(
                             isSaving = false,
-                            snackbarMessage = error.message ?: "更新心愿金额失败"
+                            snackbarMessage = error.message
+                                ?: AppStrings.get(R.string.vm_goal_err_contribute, "更新心愿金额失败")
                         )
                     }
                 }
@@ -235,7 +266,7 @@ class SavingsGoalsViewModel(
                         state.copy(
                             isSaving = false,
                             goals = state.goals.filterNot { it.id == goalId },
-                            snackbarMessage = "心愿已删除"
+                            snackbarMessage = AppStrings.get(R.string.vm_goal_msg_deleted, "心愿已删除")
                         )
                     }
                     onSuccess()
@@ -244,7 +275,8 @@ class SavingsGoalsViewModel(
                     _uiState.update {
                         it.copy(
                             isSaving = false,
-                            snackbarMessage = error.message ?: "删除心愿失败"
+                            snackbarMessage = error.message
+                                ?: AppStrings.get(R.string.vm_goal_err_delete, "删除心愿失败")
                         )
                     }
                 }
@@ -262,13 +294,13 @@ class SavingsGoalsViewModel(
         targetCents: Long,
         deadlineDate: String?
     ): String? {
-        if (name.isEmpty()) return "心愿名称不能为空"
-        if (name.length > 64) return "心愿名称不能超过 64 个字符"
-        if (targetCents <= 0L) return "目标金额必须大于 0"
+        if (name.isEmpty()) return AppStrings.get(R.string.vm_goal_val_name_empty, "心愿名称不能为空")
+        if (name.length > 64) return AppStrings.get(R.string.vm_goal_val_name_long, "心愿名称不能超过 64 个字符")
+        if (targetCents <= 0L) return AppStrings.get(R.string.vm_goal_val_target_pos, "目标金额必须大于 0")
         val deadline = deadlineDate?.trim().orEmpty()
         if (deadline.isNotEmpty()) {
             val parsed = runCatching { LocalDate.parse(deadline) }.getOrNull()
-            if (parsed == null) return "截止日期格式应为 YYYY-MM-DD"
+            if (parsed == null) return AppStrings.get(R.string.vm_goal_val_deadline_fmt, "截止日期格式应为 YYYY-MM-DD")
         }
         return null
     }

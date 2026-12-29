@@ -39,6 +39,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,6 +49,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -97,6 +99,7 @@ fun UserAgreementGateDialog(
 ) {
     val colors = LedgerTheme.colors
     val context = LocalContext.current
+    val configuration = LocalConfiguration.current
     var readingDoc by remember { mutableStateOf<LegalDocumentTab?>(null) }
     var showDeclineConfirm by remember { mutableStateOf(false) }
     val permissionSpecs = remember { AppPermissions.requiredSpecs() }
@@ -109,6 +112,10 @@ fun UserAgreementGateDialog(
             usePlatformDefaultWidth = false
         )
     ) {
+        CompositionLocalProvider(
+            LocalContext provides context,
+            LocalConfiguration provides configuration
+        ) {
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
@@ -259,6 +266,7 @@ fun UserAgreementGateDialog(
                     )
                 }
             }
+        }
         }
     }
 
@@ -483,6 +491,7 @@ fun PermissionStatusSheet(
 ) {
     val colors = LedgerTheme.colors
     val context = LocalContext.current
+    val configuration = LocalConfiguration.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val missingCount = statuses.count { !it.isGranted }
 
@@ -493,6 +502,10 @@ fun PermissionStatusSheet(
         shape = LedgerShapes.sheetTop,
         scrimColor = colors.scrim
     ) {
+        CompositionLocalProvider(
+            LocalContext provides context,
+            LocalConfiguration provides configuration
+        ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -626,6 +639,7 @@ fun PermissionStatusSheet(
                 )
             }
         }
+        }
     }
 }
 
@@ -639,6 +653,8 @@ fun LegalDocumentSheet(
     onDismiss: () -> Unit
 ) {
     val colors = LedgerTheme.colors
+    val context = LocalContext.current
+    val configuration = LocalConfiguration.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var currentTab by remember(initialTab) { mutableStateOf(initialTab) }
     val scrollState = rememberScrollState()
@@ -650,6 +666,10 @@ fun LegalDocumentSheet(
         shape = LedgerShapes.sheetTop,
         scrimColor = colors.scrim
     ) {
+        CompositionLocalProvider(
+            LocalContext provides context,
+            LocalConfiguration provides configuration
+        ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -724,6 +744,7 @@ fun LegalDocumentSheet(
                 height = 46.dp,
                 modifier = Modifier.fillMaxWidth()
             )
+        }
         }
     }
 }

@@ -26,10 +26,12 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.campusledger.app.R
 import com.campusledger.app.core.AmountFormatter
 import com.campusledger.app.data.remote.dto.DesensitizedBillRowOut
 import com.campusledger.app.ui.components.LedgerBadge
@@ -78,19 +80,19 @@ fun FileDesensitizePreviewDialog(
                 .padding(bottom = LedgerSpacing.s24),
             verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s16)
         ) {
-            LedgerSheetPickerHeader(title = "发送前脱敏预览", onClose = { if (!isAnalyzing) onDismiss() })
+            LedgerSheetPickerHeader(title = stringResource(R.string.ai_preview_title), onClose = { if (!isAnalyzing) onDismiss() })
 
             // 三栏统计
             LedgerCardInset(contentPadding = PaddingValues(14.dp)) {
                 Row(modifier = Modifier.fillMaxWidth()) {
-                    PreviewStatCol(value = preview.totalRows.toString(), label = "有效账单", modifier = Modifier.weight(1f))
-                    PreviewStatCol(value = stats.totalRedacted.toString(), label = "处敏感项已脱敏", modifier = Modifier.weight(1f))
-                    PreviewStatCol(value = stats.headerLinesRemoved.toString(), label = "行表头已移除", modifier = Modifier.weight(1f))
+                    PreviewStatCol(value = preview.totalRows.toString(), label = stringResource(R.string.ai_preview_stat_rows), modifier = Modifier.weight(1f))
+                    PreviewStatCol(value = stats.totalRedacted.toString(), label = stringResource(R.string.ai_preview_stat_redacted), modifier = Modifier.weight(1f))
+                    PreviewStatCol(value = stats.headerLinesRemoved.toString(), label = stringResource(R.string.ai_preview_stat_headers), modifier = Modifier.weight(1f))
                 }
             }
 
             Text(
-                text = "姓名、手机号、身份证、银行卡/订单长号、邮箱、宿舍地址与个人转账姓名均已替换为占位符。",
+                text = stringResource(R.string.ai_preview_desc),
                 style = LedgerTheme.typography.caption,
                 color = colors.textTertiary
             )
@@ -113,10 +115,10 @@ fun FileDesensitizePreviewDialog(
                             .padding(horizontal = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("日期", style = LedgerTheme.typography.caption.copy(fontWeight = FontWeight.SemiBold), color = colors.textSecondary, modifier = Modifier.width(60.dp))
-                        Text("分类", style = LedgerTheme.typography.caption.copy(fontWeight = FontWeight.SemiBold), color = colors.textSecondary, modifier = Modifier.width(68.dp))
-                        Text("脱敏内容", style = LedgerTheme.typography.caption.copy(fontWeight = FontWeight.SemiBold), color = colors.textSecondary, modifier = Modifier.width(156.dp))
-                        Text("金额", style = LedgerTheme.typography.caption.copy(fontWeight = FontWeight.SemiBold), color = colors.textSecondary, textAlign = TextAlign.End, modifier = Modifier.width(76.dp))
+                        Text(stringResource(R.string.bill_field_date), style = LedgerTheme.typography.caption.copy(fontWeight = FontWeight.SemiBold), color = colors.textSecondary, modifier = Modifier.width(60.dp))
+                        Text(stringResource(R.string.bill_category_label), style = LedgerTheme.typography.caption.copy(fontWeight = FontWeight.SemiBold), color = colors.textSecondary, modifier = Modifier.width(68.dp))
+                        Text(stringResource(R.string.ai_preview_col_content), style = LedgerTheme.typography.caption.copy(fontWeight = FontWeight.SemiBold), color = colors.textSecondary, modifier = Modifier.width(156.dp))
+                        Text(stringResource(R.string.bills_amount_label), style = LedgerTheme.typography.caption.copy(fontWeight = FontWeight.SemiBold), color = colors.textSecondary, textAlign = TextAlign.End, modifier = Modifier.width(76.dp))
                     }
 
                     if (preview.previewRows.isEmpty()) {
@@ -126,7 +128,7 @@ fun FileDesensitizePreviewDialog(
                                 .padding(20.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text("暂无预览明细", style = LedgerTheme.typography.caption, color = colors.textTertiary)
+                            Text(stringResource(R.string.ai_preview_empty), style = LedgerTheme.typography.caption, color = colors.textTertiary)
                         }
                     } else {
                         LazyColumn(
@@ -144,7 +146,12 @@ fun FileDesensitizePreviewDialog(
             }
 
             Text(
-                text = "展示前 ${preview.previewRows.size} 条样本（共 ${preview.totalRows} 条，区间 ${preview.dateRange.ifBlank { "未知" }}）",
+                text = stringResource(
+                    R.string.ai_preview_sample_fmt,
+                    preview.previewRows.size,
+                    preview.totalRows,
+                    preview.dateRange.ifBlank { stringResource(R.string.common_unknown) }
+                ),
                 style = LedgerTheme.typography.caption,
                 color = colors.textTertiary
             )
@@ -152,21 +159,21 @@ fun FileDesensitizePreviewDialog(
             Column(verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s8)) {
                 if (hasApiKey) {
                     LedgerPrimaryButton(
-                        text = "确认发送并分析",
+                        text = stringResource(R.string.ai_preview_confirm_online),
                         loading = isAnalyzing,
                         height = 50.dp,
                         onClick = onConfirmOnline,
                         modifier = Modifier.fillMaxWidth()
                     )
                     LedgerSecondaryButton(
-                        text = "改用离线规则简报（不联网）",
+                        text = stringResource(R.string.ai_preview_use_offline),
                         enabled = !isAnalyzing,
                         onClick = onConfirmOffline,
                         modifier = Modifier.fillMaxWidth()
                     )
                 } else {
                     LedgerPrimaryButton(
-                        text = "生成离线规则简报",
+                        text = stringResource(R.string.ai_btn_generate_offline),
                         loading = isAnalyzing,
                         height = 50.dp,
                         onClick = onConfirmOffline,
@@ -195,7 +202,11 @@ private fun PreviewStatCol(value: String, label: String, modifier: Modifier = Mo
 private fun DesensitizedTableRow(row: DesensitizedBillRowOut) {
     val colors = LedgerTheme.colors
     val isIncome = row.direction == "income"
-    val amountText = AmountFormatter.formatTransaction(row.amountCents, row.direction)
+    val amountText = AmountFormatter.formatTransaction(
+        row.amountCents,
+        row.direction,
+        currency = LedgerTheme.currency
+    )
 
     Row(
         modifier = Modifier

@@ -1,5 +1,7 @@
 package com.campusledger.app.data.repository
 
+import com.campusledger.app.R
+import com.campusledger.app.core.AppStrings
 import com.campusledger.app.core.BillFileValidator
 import com.campusledger.app.data.remote.ApiErrorParser
 import com.campusledger.app.data.remote.ApiService
@@ -179,7 +181,12 @@ class BillRepository(
                 throw HttpException(response)
             }
             val body = response.body()
-                ?: throw IllegalStateException("导出内容为空")
+                ?: throw IllegalStateException(
+                    com.campusledger.app.core.AppStrings.get(
+                        com.campusledger.app.R.string.err_export_empty,
+                        "导出内容为空"
+                    )
+                )
             body.use { it.bytes() }
         }
     }
@@ -194,7 +201,12 @@ class BillRepository(
         val validation = BillFileValidator.validate(fileName, bytes.size.toLong())
         val validName = validation.getOrNull()
             ?: return Result.failure(
-                validation.exceptionOrNull() ?: IllegalArgumentException("文件校验失败")
+                validation.exceptionOrNull() ?: IllegalArgumentException(
+                    com.campusledger.app.core.AppStrings.get(
+                        com.campusledger.app.R.string.common_file_validation_failed,
+                        "文件校验失败"
+                    )
+                )
             )
 
         val mediaType = when (validName.substringAfterLast('.').lowercase()) {
@@ -219,7 +231,12 @@ class BillRepository(
         val validation = BillFileValidator.validate(fileName, file.length())
         val validName = validation.getOrNull()
             ?: return Result.failure(
-                validation.exceptionOrNull() ?: IllegalArgumentException("文件校验失败")
+                validation.exceptionOrNull() ?: IllegalArgumentException(
+                    com.campusledger.app.core.AppStrings.get(
+                        com.campusledger.app.R.string.common_file_validation_failed,
+                        "文件校验失败"
+                    )
+                )
             )
 
         val mediaType = when (validName.substringAfterLast('.').lowercase()) {

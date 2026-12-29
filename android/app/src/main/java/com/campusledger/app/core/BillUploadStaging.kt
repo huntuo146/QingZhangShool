@@ -2,6 +2,7 @@ package com.campusledger.app.core
 
 import android.content.Context
 import android.net.Uri
+import com.campusledger.app.R
 import java.io.File
 import java.io.FileOutputStream
 
@@ -29,7 +30,9 @@ object BillUploadStaging {
 
         return try {
             val input = context.contentResolver.openInputStream(uri)
-                ?: return Result.failure(IllegalStateException("无法读取所选文件，请重新选择"))
+                ?: return Result.failure(
+                    IllegalStateException(AppStrings.get(R.string.file_err_unreadable, "无法读取所选文件，请重新选择"))
+                )
             var totalBytes = 0L
             input.use { stream ->
                 FileOutputStream(tempFile).use { out ->
@@ -42,7 +45,13 @@ object BillUploadStaging {
                             runCatching { tempFile.delete() }
                             val limitMb = maxBytes / (1024L * 1024L)
                             return Result.failure(
-                                IllegalArgumentException("文件超过 ${limitMb}MB 上限，请拆分后分批导入")
+                                IllegalArgumentException(
+                                    AppStrings.get(
+                                        R.string.file_err_too_large_fmt,
+                                        "文件超过 %1\$dMB 上限，请拆分后分批导入",
+                                        limitMb
+                                    )
+                                )
                             )
                         }
                         out.write(buffer, 0, read)
@@ -52,13 +61,17 @@ object BillUploadStaging {
             }
             if (totalBytes <= 0L) {
                 runCatching { tempFile.delete() }
-                Result.failure(IllegalArgumentException("文件内容为空，请选择有内容的 CSV 或 XLSX 文件"))
+                Result.failure(
+                    IllegalArgumentException(AppStrings.get(R.string.file_err_empty, "文件内容为空，请选择有内容的 CSV 或 XLSX 文件"))
+                )
             } else {
                 Result.success(tempFile)
             }
         } catch (e: Exception) {
             runCatching { tempFile.delete() }
-            Result.failure(IllegalStateException("读取文件失败，请重新选择", e))
+            Result.failure(
+                IllegalStateException(AppStrings.get(R.string.common_file_read_failed, "读取文件失败，请重新选择"), e)
+            )
         }
     }
 }

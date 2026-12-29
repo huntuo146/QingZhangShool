@@ -1,5 +1,7 @@
 package com.campusledger.app.data.remote.dto
 
+import com.campusledger.app.R
+import com.campusledger.app.core.AppStrings
 import com.google.gson.annotations.SerializedName
 
 /**
@@ -98,7 +100,13 @@ data class AIReportOut(
 ) {
     /** 列表展示用标题：空标题自动回退为「YYYY-MM 消费复盘」 */
     val displayTitle: String
-        get() = title.trim().ifBlank { "$yearMonth 消费复盘" }
+        get() = title.trim().ifBlank {
+            com.campusledger.app.core.AppStrings.get(
+                com.campusledger.app.R.string.ai_report_default_title_fmt,
+                "%1\$s 消费复盘",
+                yearMonth
+            )
+        }
 }
 
 /** AI 报告重命名请求，对应 `AiReportRenameRequest` */

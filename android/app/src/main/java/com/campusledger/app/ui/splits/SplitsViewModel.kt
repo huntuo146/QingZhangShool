@@ -5,6 +5,8 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.campusledger.app.R
+import com.campusledger.app.core.AppStrings
 import com.campusledger.app.core.ImageCompressor
 import com.campusledger.app.core.MoneyFormat
 import com.campusledger.app.core.AppPreferences
@@ -86,10 +88,16 @@ data class OcrReviewDraft(
     val extraFeeError: String?
         get() = when {
             feeYuan.isNotBlank() && parseNonNegativeCents(feeYuan) == null ->
-                "附加费金额格式有误，请输入非负金额（最多两位小数）"
+                AppStrings.get(
+                    R.string.vm_split_val_fee_fmt,
+                    "附加费金额格式有误，请输入非负金额（最多两位小数）"
+                )
 
             discountYuan.isNotBlank() && parseNonNegativeCents(discountYuan) == null ->
-                "优惠金额格式有误，请输入非负金额（最多两位小数）"
+                AppStrings.get(
+                    R.string.vm_split_val_discount_fmt,
+                    "优惠金额格式有误，请输入非负金额（最多两位小数）"
+                )
 
             else -> null
         }
@@ -105,9 +113,9 @@ data class OcrReviewDraft(
     private fun parseNonNegativeCents(raw: String): Int? {
         val trimmed = raw.trim()
         if (trimmed.isEmpty()) return 0
-        val stripped = trimmed.trimStart('¥', '￥').replace(",", "").replace("，", "").trim()
+        val stripped = trimmed.trimStart('¥', '￥', '$', '€', '£', '₩').replace(",", "").replace("，", "").trim()
         if (stripped == "0" || stripped == "0.0" || stripped == "0.00") return 0
-        return MoneyFormat.parseYuanToCents(trimmed)
+        return MoneyFormat.parseAmountToIntCents(trimmed, AppStrings.currentCurrency())
     }
 }
 
@@ -191,7 +199,8 @@ class SplitsViewModel(
                     _uiState.update {
                         it.copy(
                             isLoadingGroups = false,
-                            errorMessage = error.message ?: "加载分账组失败"
+                            errorMessage = error.message
+                                ?: AppStrings.get(R.string.vm_split_err_load_groups, "加载分账组失败")
                         )
                     }
                 }
@@ -209,7 +218,12 @@ class SplitsViewModel(
         splitRepository.listSplitBills(groupId)
             .onSuccess { bills -> _uiState.update { it.copy(bills = bills) } }
             .onFailure { error ->
-                _uiState.update { it.copy(errorMessage = error.message ?: "加载组内分账单失败") }
+                _uiState.update {
+                    it.copy(
+                        errorMessage = error.message
+                            ?: AppStrings.get(R.string.vm_split_err_load_bills, "加载组内分账单失败")
+                    )
+                }
             }
 
         splitRepository.getGroupSettlement(groupId)
@@ -232,7 +246,7 @@ class SplitsViewModel(
 
         val trimmedName = name.trim()
         if (trimmedName.isEmpty()) {
-            snackbar("请填写分账组名称")
+            snackbar(AppStrings.get(R.string.vm_split_val_group_name, "请填写分账组名称"))
             return
         }
 
@@ -243,11 +257,17 @@ class SplitsViewModel(
             .distinct()
 
         if (members.size !in 2..20) {
-            snackbar("分账组成员需为 2–20 人，当前 ${members.size} 人")
+            snackbar(
+                AppStrings.get(
+                    R.string.vm_split_val_members_count_fmt,
+                    "分账组成员需为 2–20 人，当前 %1\$d 人",
+                    members.size
+                )
+            )
             return
         }
         if (members.any { it.length > 32 }) {
-            snackbar("成员名称需为 1–32 个字符")
+            snackbar(AppStrings.get(R.string.vm_split_val_member_len, "成员名称需为 1–32 个字符"))
             return
         }
 
@@ -259,7 +279,11 @@ class SplitsViewModel(
                         it.copy(
                             isSubmitting = false,
                             selectedGroupId = group.id,
-                            snackbarMessage = "分账组「${group.name}」已创建"
+                            snackbarMessage = AppStrings.get(
+                                R.string.vm_split_msg_group_created_fmt,
+                                "分账组「%1\$s」已创建",
+                                group.name
+                            )
                         )
                     }
                     onSuccess()
@@ -269,7 +293,8 @@ class SplitsViewModel(
                     _uiState.update {
                         it.copy(
                             isSubmitting = false,
-                            snackbarMessage = error.message ?: "创建分账组失败"
+                            snackbarMessage = error.message
+                                ?: AppStrings.get(R.string.vm_split_err_group_create, "创建分账组失败")
                         )
                     }
                 }
@@ -290,7 +315,10 @@ class SplitsViewModel(
                             selectedGroupId = null,
                             bills = emptyList(),
                             settlement = null,
-                            snackbarMessage = "分账组已删除"
+                            snackbarMessage = AppStrings.get(
+                                R.string.vm_split_msg_group_deleted,
+                                "分账组已删除"
+                            )
                         )
                     }
                     refreshAll()
@@ -299,7 +327,8 @@ class SplitsViewModel(
                     _uiState.update {
                         it.copy(
                             isSubmitting = false,
-                            snackbarMessage = error.message ?: "删除分账组失败"
+                            snackbarMessage = error.message
+                                ?: AppStrings.get(R.string.vm_split_err_group_delete, "删除分账组失败")
                         )
                     }
                 }
@@ -312,7 +341,7 @@ class SplitsViewModel(
     fun openManualReview() {
         val group = _uiState.value.selectedGroup
         if (group == null) {
-            snackbar("请先创建或选择一个分账组")
+            snackbar(AppStrings.get(R.string.vm_split_val_need_group, "请先创建或选择一个分账组"))
             return
         }
 
@@ -322,7 +351,7 @@ class SplitsViewModel(
             it.copy(
                 reviewDraft = OcrReviewDraft(
                     mode = OCR_MODE_AUTO,
-                    title = "宿舍分账",
+                    title = AppStrings.get(R.string.vm_split_default_title_dorm, "宿舍分账"),
                     payerName = members.firstOrNull().orEmpty(),
                     selfMemberName = preferredSelfMember(members),
                     items = listOf(
@@ -352,7 +381,7 @@ class SplitsViewModel(
     ) {
         if (_uiState.value.isRunningOcr) return
         if (_uiState.value.selectedGroupId == null) {
-            snackbar("请先创建或选择一个分账组")
+            snackbar(AppStrings.get(R.string.vm_split_val_need_group, "请先创建或选择一个分账组"))
             return
         }
         if (cleanupOriginalFile != null) {
@@ -380,7 +409,12 @@ class SplitsViewModel(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    Result.failure(IllegalStateException(e.message ?: "图片处理失败", e))
+                    Result.failure(
+                        IllegalStateException(
+                            e.message ?: AppStrings.get(R.string.vm_split_err_img_process, "图片处理失败"),
+                            e
+                        )
+                    )
                 }
             }
 
@@ -392,10 +426,21 @@ class SplitsViewModel(
                             reviewDraft = buildDraft(ocr = ocr, mode = mode, sourceUri = uri),
                             snackbarMessage = when {
                                 !ocr.fallbackReason.isNullOrBlank() ->
-                                    "${ocr.fallbackReason}，请核对后保存"
+                                    AppStrings.get(
+                                        R.string.vm_ocr_msg_fallback_split_fmt,
+                                        "%1\$s，请核对后保存",
+                                        ocr.fallbackReason
+                                    )
                                 ocr.engineUsed == "ai_vision" ->
-                                    "已通过 AI 视觉识别完成，请核对后保存"
-                                else -> "已通过本地 OCR 识别完成，请核对后保存"
+                                    AppStrings.get(
+                                        R.string.vm_ocr_msg_ai_ok,
+                                        "已通过 AI 视觉识别完成，请核对后保存"
+                                    )
+                                else ->
+                                    AppStrings.get(
+                                        R.string.vm_ocr_msg_local_ok,
+                                        "已通过本地 OCR 识别完成，请核对后保存"
+                                    )
                             }
                         )
                     }
@@ -407,7 +452,8 @@ class SplitsViewModel(
                     _uiState.update {
                         it.copy(
                             isRunningOcr = false,
-                            snackbarMessage = error.message ?: "OCR 识别失败，请重试或手动记账"
+                            snackbarMessage = error.message
+                                ?: AppStrings.get(R.string.vm_ocr_err_split, "OCR 识别失败，请重试或手动记账")
                         )
                     }
                 }
@@ -526,7 +572,7 @@ class SplitsViewModel(
 
         val groupId = state.selectedGroupId
         if (groupId == null) {
-            snackbar("请先选择分账组")
+            snackbar(AppStrings.get(R.string.vm_split_val_select_group, "请先选择分账组"))
             return
         }
 
@@ -573,9 +619,15 @@ class SplitsViewModel(
                                 billRepository.notifyDataChanged()
                             }
                             val successMessage = when {
-                                synced -> "分账单已保存，已同步计入个人账单"
-                                syncRequested -> "分账单已保存（个人账单本次未同步）"
-                                else -> "分账单已保存"
+                                synced -> AppStrings.get(
+                                    R.string.vm_split_msg_saved_synced,
+                                    "分账单已保存，已同步计入个人账单"
+                                )
+                                syncRequested -> AppStrings.get(
+                                    R.string.vm_split_msg_saved_unsynced,
+                                    "分账单已保存（个人账单本次未同步）"
+                                )
+                                else -> AppStrings.get(R.string.vm_split_msg_saved, "分账单已保存")
                             }
                             _uiState.update {
                                 it.copy(isSubmitting = false, snackbarMessage = successMessage)
@@ -587,7 +639,8 @@ class SplitsViewModel(
                             _uiState.update {
                                 it.copy(
                                     isSubmitting = false,
-                                    snackbarMessage = error.message ?: "保存分账单失败"
+                                    snackbarMessage = error.message
+                                        ?: AppStrings.get(R.string.vm_split_err_save_bill, "保存分账单失败")
                                 )
                             }
                         }
@@ -601,12 +654,19 @@ class SplitsViewModel(
         viewModelScope.launch {
             splitRepository.deleteSplitBill(billId)
                 .onSuccess {
-                    _uiState.update { it.copy(snackbarMessage = "分账单已删除") }
+                    _uiState.update {
+                        it.copy(
+                            snackbarMessage = AppStrings.get(R.string.vm_split_msg_bill_deleted, "分账单已删除")
+                        )
+                    }
                     loadDetail(groupId)
                 }
                 .onFailure { error ->
                     _uiState.update {
-                        it.copy(snackbarMessage = error.message ?: "删除分账单失败")
+                        it.copy(
+                            snackbarMessage = error.message
+                                ?: AppStrings.get(R.string.vm_split_err_del_bill, "删除分账单失败")
+                        )
                     }
                 }
         }
@@ -615,7 +675,7 @@ class SplitsViewModel(
     fun markTransferPaid(transfer: TransferItemOut) {
         val groupId = _uiState.value.selectedGroupId ?: return
         if (transfer.amountCents <= 0) {
-            snackbar("转账金额无效")
+            snackbar(AppStrings.get(R.string.vm_split_val_transfer_amt, "转账金额无效"))
             return
         }
 
@@ -631,14 +691,22 @@ class SplitsViewModel(
                 .onSuccess {
                     _uiState.update {
                         it.copy(
-                            snackbarMessage = "已标记「${transfer.fromMember} → ${transfer.toMember}」为已还"
+                            snackbarMessage = AppStrings.get(
+                                R.string.vm_split_msg_transfer_paid_fmt,
+                                "已标记「%1\$s → %2\$s」为已还",
+                                transfer.fromMember,
+                                transfer.toMember
+                            )
                         )
                     }
                     loadDetail(groupId)
                 }
                 .onFailure { error ->
                     _uiState.update {
-                        it.copy(snackbarMessage = error.message ?: "标记还款失败")
+                        it.copy(
+                            snackbarMessage = error.message
+                                ?: AppStrings.get(R.string.vm_split_err_transfer_paid, "标记还款失败")
+                        )
                     }
                 }
         }
@@ -649,12 +717,19 @@ class SplitsViewModel(
         viewModelScope.launch {
             splitRepository.deleteSplitSettlement(settlementId)
                 .onSuccess {
-                    _uiState.update { it.copy(snackbarMessage = "已撤销该笔还款") }
+                    _uiState.update {
+                        it.copy(
+                            snackbarMessage = AppStrings.get(R.string.vm_split_msg_undo_ok, "已撤销该笔还款")
+                        )
+                    }
                     loadDetail(groupId)
                 }
                 .onFailure { error ->
                     _uiState.update {
-                        it.copy(snackbarMessage = error.message ?: "撤销还款失败")
+                        it.copy(
+                            snackbarMessage = error.message
+                                ?: AppStrings.get(R.string.vm_split_err_undo, "撤销还款失败")
+                        )
                     }
                 }
         }
@@ -671,7 +746,11 @@ class SplitsViewModel(
                     _uiState.update {
                         it.copy(
                             isSubmitting = false,
-                            snackbarMessage = "已整组结清：结算 ${result.billsSettled} 笔分账单"
+                            snackbarMessage = AppStrings.get(
+                                R.string.vm_split_msg_settle_all_fmt,
+                                "已整组结清：结算 %1\$d 笔分账单",
+                                result.billsSettled
+                            )
                         )
                     }
                     loadDetail(groupId)
@@ -680,7 +759,8 @@ class SplitsViewModel(
                     _uiState.update {
                         it.copy(
                             isSubmitting = false,
-                            snackbarMessage = error.message ?: "整组结清失败"
+                            snackbarMessage = error.message
+                                ?: AppStrings.get(R.string.vm_split_err_settle_all, "整组结清失败")
                         )
                     }
                 }
@@ -696,13 +776,14 @@ class SplitsViewModel(
     private fun buildDraft(ocr: OcrResponse, mode: String, sourceUri: Uri?): OcrReviewDraft {
         val group = _uiState.value.selectedGroup
         val members = group?.members.orEmpty()
+        val currency = AppStrings.currentCurrency()
 
         val items = ocr.items.map { item ->
             EditableSplitItem(
                 localId = nextLocalId(),
                 name = item.name,
                 quantity = item.quantity.coerceAtLeast(1),
-                priceYuan = MoneyFormat.formatCents(item.priceCents, withSymbol = false),
+                priceYuan = MoneyFormat.formatCents(item.priceCents, currency, withSymbol = false),
                 participants = members.toSet()
             )
         }.ifEmpty {
@@ -725,9 +806,9 @@ class SplitsViewModel(
 
         val defaultTitle = ocr.merchant?.trim()?.takeIf { it.isNotBlank() }
             ?: when (ocr.detectedMode) {
-                OCR_MODE_TAKEOUT -> "外卖拼单"
-                OCR_MODE_RECEIPT -> "小票分账"
-                else -> "宿舍分账"
+                OCR_MODE_TAKEOUT -> AppStrings.get(R.string.vm_split_default_title_takeout, "外卖拼单")
+                OCR_MODE_RECEIPT -> AppStrings.get(R.string.vm_split_default_title_receipt, "小票分账")
+                else -> AppStrings.get(R.string.vm_split_default_title_dorm, "宿舍分账")
             }
 
         return OcrReviewDraft(
@@ -738,8 +819,8 @@ class SplitsViewModel(
             payerName = members.firstOrNull().orEmpty(),
             selfMemberName = preferredSelfMember(members),
             items = items,
-            feeYuan = feeCents?.let { MoneyFormat.formatCents(it, withSymbol = false) }.orEmpty(),
-            discountYuan = discountCents?.let { MoneyFormat.formatCents(it, withSymbol = false) }.orEmpty(),
+            feeYuan = feeCents?.let { MoneyFormat.formatCents(it, currency, withSymbol = false) }.orEmpty(),
+            discountYuan = discountCents?.let { MoneyFormat.formatCents(it, currency, withSymbol = false) }.orEmpty(),
             detectedTotalCents = ocr.detectedTotalCents,
             diffCents = ocr.diffCents,
             rawLines = ocr.rawLines,
@@ -759,9 +840,9 @@ class SplitsViewModel(
             it.copy(
                 ocrEngine = prefs.ocrEngine,
                 snackbarMessage = if (normalized == AiPresets.OCR_ENGINE_AI) {
-                    "已切换为 AI 视觉识图"
+                    AppStrings.get(R.string.vm_ocr_msg_engine_ai, "已切换为 AI 视觉识图")
                 } else {
-                    "已切换为仅本地 OCR"
+                    AppStrings.get(R.string.vm_ocr_msg_engine_local, "已切换为仅本地 OCR")
                 }
             )
         }

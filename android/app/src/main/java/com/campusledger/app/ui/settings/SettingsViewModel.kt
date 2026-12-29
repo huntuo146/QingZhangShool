@@ -5,9 +5,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.campusledger.app.BuildConfig
+import com.campusledger.app.R
 import com.campusledger.app.core.AppLanguageOption
 import com.campusledger.app.core.AppPreferences
 import com.campusledger.app.core.AppReleaseInfo
+import com.campusledger.app.core.AppStrings
 import com.campusledger.app.core.AppUpdateManager
 import com.campusledger.app.core.CurrencyCatalog
 import com.campusledger.app.core.LocaleCatalog
@@ -120,7 +122,7 @@ data class SettingsUiState(
     // 数据导出与账号安全
     val isExportingCsv: Boolean = false,
     val isAccountWorking: Boolean = false,
-    val cacheSizeText: String = "计算中…",
+    val cacheSizeText: String = "",
     val isClearingCache: Boolean = false,
     // 演示数据
     val isWorkingDemo: Boolean = false,
@@ -365,7 +367,10 @@ class SettingsViewModel(
                 aiMaxTokensInput = prefs.aiMaxTokens.toString(),
                 aiTemperature = prefs.aiTemperature,
                 aiTemperatureInput = String.format(Locale.US, "%.1f", prefs.aiTemperature),
-                snackbarMessage = "已恢复推荐 AI 参数（思考·中 · 8192 tokens · 温度 0.7）"
+                snackbarMessage = AppStrings.get(
+                    R.string.vm_set_msg_ai_defaults,
+                    "已恢复推荐 AI 参数（思考·中 · 8192 tokens · 温度 0.7）"
+                )
             )
         }
     }
@@ -378,7 +383,10 @@ class SettingsViewModel(
         if (normalized == null) {
             _uiState.update {
                 it.copy(
-                    aiTestMessage = "请先填写合法的 AI Base URL（http/https）",
+                    aiTestMessage = AppStrings.get(
+                        R.string.vm_set_err_ai_url,
+                        "请先填写合法的 AI Base URL（http/https）"
+                    ),
                     aiTestIsError = true
                 )
             }
@@ -407,7 +415,11 @@ class SettingsViewModel(
                                 showModelPicker = true,
                                 aiTestIsError = false,
                                 aiTestMessage = result.message.ifBlank {
-                                    "已拉取 ${result.models.size} 个模型，点击即可选用"
+                                    AppStrings.get(
+                                        R.string.vm_set_msg_models_fetched_fmt,
+                                        "已拉取 %1\$d 个模型，点击即可选用",
+                                        result.models.size
+                                    )
                                 }
                             )
                         }
@@ -416,7 +428,9 @@ class SettingsViewModel(
                             it.copy(
                                 isFetchingModels = false,
                                 aiTestIsError = true,
-                                aiTestMessage = result.message.ifBlank { "未拉取到可用模型，请手动填写" }
+                                aiTestMessage = result.message.ifBlank {
+                                    AppStrings.get(R.string.vm_set_err_no_models, "未拉取到可用模型，请手动填写")
+                                }
                             )
                         }
                     }
@@ -424,9 +438,12 @@ class SettingsViewModel(
                 .onFailure { failure ->
                     val raw = failure.message.orEmpty()
                     val friendly = if (raw.contains("404")) {
-                        "拉取模型失败（404）：请确认服务端已更新最新代码，或手动填写模型 ID"
+                        AppStrings.get(
+                            R.string.vm_set_err_models_404,
+                            "拉取模型失败（404）：请确认服务端已更新最新代码，或手动填写模型 ID"
+                        )
                     } else {
-                        raw.ifBlank { "拉取模型列表失败" }
+                        raw.ifBlank { AppStrings.get(R.string.vm_set_err_models_fail, "拉取模型列表失败") }
                     }
                     _uiState.update {
                         it.copy(
@@ -448,7 +465,11 @@ class SettingsViewModel(
                 aiModelName = trimmed,
                 showModelPicker = false,
                 aiTestIsError = false,
-                aiTestMessage = "已选用模型：$trimmed（别忘了点「保存配置」）"
+                aiTestMessage = AppStrings.get(
+                    R.string.vm_set_msg_model_selected_fmt,
+                    "已选用模型：%1\$s（别忘了点「保存配置」）",
+                    trimmed
+                )
             )
         }
     }
@@ -466,9 +487,9 @@ class SettingsViewModel(
         }
         _uiState.update {
             it.copy(
-                aiTestMessage = "AI 配置已加密保存到本机",
+                aiTestMessage = AppStrings.get(R.string.vm_set_msg_ai_saved_local, "AI 配置已加密保存到本机"),
                 aiTestIsError = false,
-                snackbarMessage = "AI 配置已保存"
+                snackbarMessage = AppStrings.get(R.string.vm_set_msg_ai_saved, "AI 配置已保存")
             )
         }
     }
@@ -486,7 +507,10 @@ class SettingsViewModel(
         val apiKey = prefs.aiApiKey.trim()
         if (apiKey.isEmpty()) {
             _uiState.update {
-                it.copy(aiTestMessage = "请先填写 API Key", aiTestIsError = true)
+                it.copy(
+                    aiTestMessage = AppStrings.get(R.string.vm_set_err_api_key, "请先填写 API Key"),
+                    aiTestIsError = true
+                )
             }
             return
         }
@@ -507,9 +531,18 @@ class SettingsViewModel(
                             isTestingAi = false,
                             aiTestIsError = !result.ok,
                             aiTestMessage = if (result.ok) {
-                                "连接成功（${result.latencyMs} ms）：${result.message}"
+                                AppStrings.get(
+                                    R.string.vm_set_msg_conn_ok_fmt,
+                                    "连接成功（%1\$d ms）：%2\$s",
+                                    result.latencyMs,
+                                    result.message
+                                )
                             } else {
-                                "连接失败：${result.message}"
+                                AppStrings.get(
+                                    R.string.vm_set_msg_conn_fail_fmt,
+                                    "连接失败：%1\$s",
+                                    result.message
+                                )
                             }
                         )
                     }
@@ -519,7 +552,8 @@ class SettingsViewModel(
                         it.copy(
                             isTestingAi = false,
                             aiTestIsError = true,
-                            aiTestMessage = failure.message ?: "连接测试失败"
+                            aiTestMessage = failure.message
+                                ?: AppStrings.get(R.string.vm_set_err_conn_test, "连接测试失败")
                         )
                     }
                 }
@@ -539,9 +573,9 @@ class SettingsViewModel(
             it.copy(
                 ocrEngine = prefs.ocrEngine,
                 snackbarMessage = if (normalized == AiPresets.OCR_ENGINE_AI) {
-                    "已切换为 AI 视觉识图"
+                    AppStrings.get(R.string.vm_ocr_msg_engine_ai, "已切换为 AI 视觉识图")
                 } else {
-                    "已切换为仅本地 OCR"
+                    AppStrings.get(R.string.vm_ocr_msg_engine_local, "已切换为仅本地 OCR")
                 }
             )
         }
@@ -555,9 +589,9 @@ class SettingsViewModel(
             it.copy(
                 ocrFallbackToLocal = prefs.ocrFallbackToLocal,
                 snackbarMessage = if (next) {
-                    "AI 识图失败将自动切换本地 OCR"
+                    AppStrings.get(R.string.vm_set_msg_ocr_fallback_on, "AI 识图失败将自动切换本地 OCR")
                 } else {
-                    "已关闭自动切换，AI 失败时直接报错"
+                    AppStrings.get(R.string.vm_set_msg_ocr_fallback_off, "已关闭自动切换，AI 失败时直接报错")
                 }
             )
         }
@@ -621,7 +655,10 @@ class SettingsViewModel(
         if (normalized == null) {
             _uiState.update {
                 it.copy(
-                    visionTestMessage = "请先填写合法的视觉模型 Base URL（http/https）",
+                    visionTestMessage = AppStrings.get(
+                        R.string.vm_set_err_vision_url,
+                        "请先填写合法的视觉模型 Base URL（http/https）"
+                    ),
                     visionTestIsError = true
                 )
             }
@@ -650,7 +687,11 @@ class SettingsViewModel(
                                 showVisionModelPicker = true,
                                 visionTestIsError = false,
                                 visionTestMessage = result.message.ifBlank {
-                                    "已拉取 ${result.models.size} 个模型，点击即可选用"
+                                    AppStrings.get(
+                                        R.string.vm_set_msg_models_fetched_fmt,
+                                        "已拉取 %1\$d 个模型，点击即可选用",
+                                        result.models.size
+                                    )
                                 }
                             )
                         }
@@ -660,7 +701,10 @@ class SettingsViewModel(
                                 isFetchingVisionModels = false,
                                 visionTestIsError = true,
                                 visionTestMessage = result.message.ifBlank {
-                                    "未拉取到可用视觉模型，请手动填写"
+                                    AppStrings.get(
+                                        R.string.vm_set_err_no_vision_models,
+                                        "未拉取到可用视觉模型，请手动填写"
+                                    )
                                 }
                             )
                         }
@@ -669,9 +713,14 @@ class SettingsViewModel(
                 .onFailure { failure ->
                     val raw = failure.message.orEmpty()
                     val friendly = if (raw.contains("404")) {
-                        "拉取模型失败（404）：请确认服务端已更新最新代码，或手动填写模型 ID"
+                        AppStrings.get(
+                            R.string.vm_set_err_models_404,
+                            "拉取模型失败（404）：请确认服务端已更新最新代码，或手动填写模型 ID"
+                        )
                     } else {
-                        raw.ifBlank { "拉取视觉模型列表失败" }
+                        raw.ifBlank {
+                            AppStrings.get(R.string.vm_set_err_vision_models_fail, "拉取视觉模型列表失败")
+                        }
                     }
                     _uiState.update {
                         it.copy(
@@ -693,7 +742,11 @@ class SettingsViewModel(
                 ocrVisionModelName = trimmed,
                 showVisionModelPicker = false,
                 visionTestIsError = false,
-                visionTestMessage = "已选用视觉模型：$trimmed（别忘了点「保存视觉配置」）"
+                visionTestMessage = AppStrings.get(
+                    R.string.vm_set_msg_vision_model_selected_fmt,
+                    "已选用视觉模型：%1\$s（别忘了点「保存视觉配置」）",
+                    trimmed
+                )
             )
         }
     }
@@ -711,9 +764,12 @@ class SettingsViewModel(
         }
         _uiState.update {
             it.copy(
-                visionTestMessage = "视觉识图配置已加密保存到本机",
+                visionTestMessage = AppStrings.get(
+                    R.string.vm_set_msg_vision_saved_local,
+                    "视觉识图配置已加密保存到本机"
+                ),
                 visionTestIsError = false,
-                snackbarMessage = "视觉识图配置已保存"
+                snackbarMessage = AppStrings.get(R.string.vm_set_msg_vision_saved, "视觉识图配置已保存")
             )
         }
     }
@@ -729,7 +785,13 @@ class SettingsViewModel(
         }
         if (prefs.ocrVisionApiKey.isBlank()) {
             _uiState.update {
-                it.copy(visionTestMessage = "请先填写视觉模型 API Key", visionTestIsError = true)
+                it.copy(
+                    visionTestMessage = AppStrings.get(
+                        R.string.vm_set_err_vision_key,
+                        "请先填写视觉模型 API Key"
+                    ),
+                    visionTestIsError = true
+                )
             }
             return
         }
@@ -750,9 +812,18 @@ class SettingsViewModel(
                             isTestingVisionAi = false,
                             visionTestIsError = !result.ok,
                             visionTestMessage = if (result.ok) {
-                                "视觉模型连接成功（${result.latencyMs} ms）：${result.message}"
+                                AppStrings.get(
+                                    R.string.vm_set_msg_vision_conn_ok_fmt,
+                                    "视觉模型连接成功（%1\$d ms）：%2\$s",
+                                    result.latencyMs,
+                                    result.message
+                                )
                             } else {
-                                "视觉模型连接失败：${result.message}"
+                                AppStrings.get(
+                                    R.string.vm_set_msg_vision_conn_fail_fmt,
+                                    "视觉模型连接失败：%1\$s",
+                                    result.message
+                                )
                             }
                         )
                     }
@@ -762,7 +833,8 @@ class SettingsViewModel(
                         it.copy(
                             isTestingVisionAi = false,
                             visionTestIsError = true,
-                            visionTestMessage = failure.message ?: "视觉模型连接测试失败"
+                            visionTestMessage = failure.message
+                                ?: AppStrings.get(R.string.vm_set_err_vision_conn_test, "视觉模型连接测试失败")
                         )
                     }
                 }
@@ -774,11 +846,17 @@ class SettingsViewModel(
         val state = _uiState.value
 
         val normalized = UrlNormalizer.normalizeBaseUrl(state.ocrVisionBaseUrl).getOrNull()
-            ?: return "视觉模型 Base URL 无效，请填写合法的 http/https 地址"
+            ?: return AppStrings.get(
+                R.string.vm_set_err_vision_url_invalid,
+                "视觉模型 Base URL 无效，请填写合法的 http/https 地址"
+            )
 
         val modelName = state.ocrVisionModelName.trim()
         if (modelName.isEmpty()) {
-            return "请填写或自动拉取视觉模型名称，例如 qwen-vl-max"
+            return AppStrings.get(
+                R.string.vm_set_err_vision_model_empty,
+                "请填写或自动拉取视觉模型名称，例如 qwen-vl-max"
+            )
         }
 
         val baseUrl = normalized.trimEnd('/')
@@ -805,7 +883,9 @@ class SettingsViewModel(
     fun saveCurrentMonthBudget(limitCents: Int, warningPercent: Int? = null, onSuccess: () -> Unit) {
         if (_uiState.value.isSavingBudget) return
         if (limitCents <= 0) {
-            _uiState.update { it.copy(snackbarMessage = "预算金额必须大于 0") }
+            _uiState.update {
+                it.copy(snackbarMessage = AppStrings.get(R.string.vm_budget_val_pos, "预算金额必须大于 0"))
+            }
             return
         }
         if (warningPercent != null) {
@@ -820,7 +900,10 @@ class SettingsViewModel(
                         it.copy(
                             isSavingBudget = false,
                             currentMonthBudgetCents = budget.limitCents,
-                            snackbarMessage = "本月总预算已更新，洞察页将同步提醒"
+                            snackbarMessage = AppStrings.get(
+                                R.string.vm_set_msg_budget_updated_sync,
+                                "本月总预算已更新，洞察页将同步提醒"
+                            )
                         )
                     }
                     onSuccess()
@@ -829,7 +912,8 @@ class SettingsViewModel(
                     _uiState.update {
                         it.copy(
                             isSavingBudget = false,
-                            snackbarMessage = error.message ?: "保存本月预算失败"
+                            snackbarMessage = error.message
+                                ?: AppStrings.get(R.string.vm_set_err_budget_save, "保存本月预算失败")
                         )
                     }
                 }
@@ -841,7 +925,11 @@ class SettingsViewModel(
         _uiState.update {
             it.copy(
                 budgetWarningPercent = percent,
-                snackbarMessage = "预算预警阈值已设为 $percent%"
+                snackbarMessage = AppStrings.get(
+                    R.string.vm_set_msg_warn_pct_fmt,
+                    "预算预警阈值已设为 %1\$d%%",
+                    percent
+                )
             )
         }
     }
@@ -972,7 +1060,11 @@ class SettingsViewModel(
                             _uiState.update {
                                 it.copy(
                                     isExportingCsv = false,
-                                    snackbarMessage = "账单 CSV 已导出（${file.name}）"
+                                    snackbarMessage = AppStrings.get(
+                                        R.string.vm_set_msg_csv_exported_fmt,
+                                        "账单 CSV 已导出（%1\$s）",
+                                        file.name
+                                    )
                                 )
                             }
                             onExported(file)
@@ -981,7 +1073,8 @@ class SettingsViewModel(
                             _uiState.update {
                                 it.copy(
                                     isExportingCsv = false,
-                                    snackbarMessage = error.message ?: "写入导出文件失败"
+                                    snackbarMessage = error.message
+                                        ?: AppStrings.get(R.string.vm_set_err_csv_write, "写入导出文件失败")
                                 )
                             }
                         }
@@ -990,7 +1083,8 @@ class SettingsViewModel(
                     _uiState.update {
                         it.copy(
                             isExportingCsv = false,
-                            snackbarMessage = error.message ?: "导出账单 CSV 失败"
+                            snackbarMessage = error.message
+                                ?: AppStrings.get(R.string.vm_set_err_csv_export, "导出账单 CSV 失败")
                         )
                     }
                 }
@@ -1061,7 +1155,9 @@ class SettingsViewModel(
                 activeCaptchaScene = null,
                 pendingEmailAction = null,
                 isSendingEmailCode = false,
-                snackbarMessage = message.ifBlank { "安全验证未通过，请重试" }
+                snackbarMessage = message.ifBlank {
+                    AppStrings.get(R.string.vm_auth_err_captcha_failed, "安全验证未通过，请重试")
+                }
             )
         }
     }
@@ -1072,7 +1168,14 @@ class SettingsViewModel(
         if (state.isSendingEmailCode || state.emailCodeCooldownSeconds > 0 || state.activeCaptchaScene != null) return
         val cleaned = email.trim()
         if (!AuthValidators.isValidEmail(cleaned)) {
-            _uiState.update { it.copy(snackbarMessage = "请输入有效的电子邮箱地址") }
+            _uiState.update {
+                it.copy(
+                    snackbarMessage = AppStrings.get(
+                        R.string.vm_auth_err_email_invalid,
+                        "请输入有效的电子邮箱地址"
+                    )
+                )
+            }
             return
         }
         _uiState.update { it.copy(isSendingEmailCode = true) }
@@ -1109,14 +1212,19 @@ class SettingsViewModel(
                 _uiState.update {
                     it.copy(
                         isSendingEmailCode = false,
-                        snackbarMessage = "验证码已发送至 $target，请查收邮件（如长时间未收到验证码，请检查垃圾箱）"
+                        snackbarMessage = AppStrings.get(
+                            R.string.vm_set_msg_code_sent_fmt,
+                            "验证码已发送至 %1\$s，请查收邮件（如长时间未收到验证码，请检查垃圾箱）",
+                            target
+                        )
                     )
                 }
             }.onFailure { failure ->
                 _uiState.update {
                     it.copy(
                         isSendingEmailCode = false,
-                        snackbarMessage = failure.message ?: "验证码发送失败"
+                        snackbarMessage = failure.message
+                            ?: AppStrings.get(R.string.vm_set_err_code_send, "验证码发送失败")
                     )
                 }
             }
@@ -1134,9 +1242,12 @@ class SettingsViewModel(
         val cleanedEmail = email.trim()
         val cleanedCode = emailCode.trim()
         val error = when {
-            !AuthValidators.isValidEmail(cleanedEmail) -> "请输入有效的电子邮箱地址"
-            !AuthValidators.isValidSixDigitCode(cleanedCode) -> "请输入 6 位数字邮箱验证码"
-            password.isEmpty() -> "请输入当前登录密码"
+            !AuthValidators.isValidEmail(cleanedEmail) ->
+                AppStrings.get(R.string.vm_auth_err_email_invalid, "请输入有效的电子邮箱地址")
+            !AuthValidators.isValidSixDigitCode(cleanedCode) ->
+                AppStrings.get(R.string.vm_auth_val_code_six, "请输入 6 位数字邮箱验证码")
+            password.isEmpty() ->
+                AppStrings.get(R.string.vm_set_val_cur_pwd, "请输入当前登录密码")
             else -> null
         }
         if (error != null) {
@@ -1153,7 +1264,7 @@ class SettingsViewModel(
                             isAccountWorking = false,
                             userEmail = user.email?.trim()?.takeIf { e -> e.isNotEmpty() },
                             emailVerified = user.emailVerified,
-                            snackbarMessage = "验证邮箱已绑定"
+                            snackbarMessage = AppStrings.get(R.string.vm_set_msg_email_bound, "验证邮箱已绑定")
                         )
                     }
                     onSuccess()
@@ -1162,7 +1273,8 @@ class SettingsViewModel(
                     _uiState.update {
                         it.copy(
                             isAccountWorking = false,
-                            snackbarMessage = failure.message ?: "绑定邮箱失败"
+                            snackbarMessage = failure.message
+                                ?: AppStrings.get(R.string.vm_set_err_bind_email, "绑定邮箱失败")
                         )
                     }
                 }
@@ -1174,7 +1286,14 @@ class SettingsViewModel(
         val state = _uiState.value
         if (state.isSendingEmailCode || state.emailCodeCooldownSeconds > 0 || state.activeCaptchaScene != null) return
         if (state.userEmail.isNullOrBlank() || !state.emailVerified) {
-            _uiState.update { it.copy(snackbarMessage = "请先绑定并验证邮箱后再修改密码") }
+            _uiState.update {
+                it.copy(
+                    snackbarMessage = AppStrings.get(
+                        R.string.vm_set_val_bind_email_first,
+                        "请先绑定并验证邮箱后再修改密码"
+                    )
+                )
+            }
             return
         }
         _uiState.update { it.copy(isSendingEmailCode = true) }
@@ -1210,14 +1329,19 @@ class SettingsViewModel(
                 _uiState.update {
                     it.copy(
                         isSendingEmailCode = false,
-                        snackbarMessage = "验证码已发送至 $target，请查收邮件（如长时间未收到验证码，请检查垃圾箱）"
+                        snackbarMessage = AppStrings.get(
+                            R.string.vm_set_msg_code_sent_fmt,
+                            "验证码已发送至 %1\$s，请查收邮件（如长时间未收到验证码，请检查垃圾箱）",
+                            target
+                        )
                     )
                 }
             }.onFailure { failure ->
                 _uiState.update {
                     it.copy(
                         isSendingEmailCode = false,
-                        snackbarMessage = failure.message ?: "验证码发送失败"
+                        snackbarMessage = failure.message
+                            ?: AppStrings.get(R.string.vm_set_err_code_send, "验证码发送失败")
                     )
                 }
             }
@@ -1247,13 +1371,19 @@ class SettingsViewModel(
         val cleanedCode = emailCode.trim()
         val error = when {
             _uiState.value.userEmail.isNullOrBlank() || !_uiState.value.emailVerified ->
-                "请先绑定验证邮箱后再修改密码"
-            oldPassword.isEmpty() -> "请输入旧密码"
-            !AuthValidators.isValidSixDigitCode(cleanedCode) -> "请输入 6 位数字邮箱验证码"
-            newPassword.length < 6 -> "新密码长度至少为 6 位"
-            newPassword.length > 128 -> "新密码长度不能超过 128 位"
-            newPassword != confirmPassword -> "两次输入的新密码不一致"
-            newPassword == oldPassword -> "新密码不能与旧密码相同"
+                AppStrings.get(R.string.vm_set_val_bind_email_first, "请先绑定并验证邮箱后再修改密码")
+            oldPassword.isEmpty() ->
+                AppStrings.get(R.string.vm_set_val_old_pwd, "请输入旧密码")
+            !AuthValidators.isValidSixDigitCode(cleanedCode) ->
+                AppStrings.get(R.string.vm_auth_val_code_six, "请输入 6 位数字邮箱验证码")
+            newPassword.length < 6 ->
+                AppStrings.get(R.string.vm_auth_val_new_pwd_short, "新密码长度至少为 6 位")
+            newPassword.length > 128 ->
+                AppStrings.get(R.string.vm_auth_val_new_pwd_long, "新密码长度不能超过 128 位")
+            newPassword != confirmPassword ->
+                AppStrings.get(R.string.vm_set_val_pwd_mismatch, "两次输入的新密码不一致")
+            newPassword == oldPassword ->
+                AppStrings.get(R.string.vm_set_val_pwd_same, "新密码不能与旧密码相同")
             else -> null
         }
         if (error != null) {
@@ -1266,7 +1396,10 @@ class SettingsViewModel(
             authRepository.changePassword(oldPassword, newPassword, cleanedCode)
                 .onSuccess {
                     _uiState.update {
-                        it.copy(isAccountWorking = false, snackbarMessage = "密码已修改")
+                        it.copy(
+                            isAccountWorking = false,
+                            snackbarMessage = AppStrings.get(R.string.vm_set_msg_pwd_changed, "密码已修改")
+                        )
                     }
                     onSuccess()
                 }
@@ -1274,7 +1407,8 @@ class SettingsViewModel(
                     _uiState.update {
                         it.copy(
                             isAccountWorking = false,
-                            snackbarMessage = failure.message ?: "修改密码失败"
+                            snackbarMessage = failure.message
+                                ?: AppStrings.get(R.string.vm_set_err_pwd_change, "修改密码失败")
                         )
                     }
                 }
@@ -1285,7 +1419,9 @@ class SettingsViewModel(
     fun deleteAccount(password: String, onDeleted: () -> Unit) {
         if (_uiState.value.isAccountWorking) return
         if (password.isEmpty()) {
-            _uiState.update { it.copy(snackbarMessage = "请输入当前登录密码") }
+            _uiState.update {
+                it.copy(snackbarMessage = AppStrings.get(R.string.vm_set_val_cur_pwd, "请输入当前登录密码"))
+            }
             return
         }
 
@@ -1297,7 +1433,7 @@ class SettingsViewModel(
                         it.copy(
                             isAccountWorking = false,
                             username = "",
-                            snackbarMessage = "账号已注销"
+                            snackbarMessage = AppStrings.get(R.string.vm_set_msg_acct_deleted, "账号已注销")
                         )
                     }
                     onDeleted()
@@ -1306,7 +1442,8 @@ class SettingsViewModel(
                     _uiState.update {
                         it.copy(
                             isAccountWorking = false,
-                            snackbarMessage = failure.message ?: "注销账号失败"
+                            snackbarMessage = failure.message
+                                ?: AppStrings.get(R.string.vm_set_err_acct_delete, "注销账号失败")
                         )
                     }
                 }
@@ -1331,9 +1468,13 @@ class SettingsViewModel(
                     isClearingCache = false,
                     cacheSizeText = formatBytes(remaining),
                     snackbarMessage = if (freed > 0L) {
-                        "已清理 ${formatBytes(freed)} 临时图片缓存"
+                        AppStrings.get(
+                            R.string.vm_set_msg_cache_freed_fmt,
+                            "已清理 %1\$s 临时图片缓存",
+                            formatBytes(freed)
+                        )
                     } else {
-                        "当前没有可清理的图片缓存"
+                        AppStrings.get(R.string.vm_set_msg_cache_empty, "当前没有可清理的图片缓存")
                     }
                 )
             }
@@ -1353,10 +1494,14 @@ class SettingsViewModel(
                     _uiState.update {
                         it.copy(
                             isWorkingDemo = false,
-                            snackbarMessage = "已载入演示数据：${result.transactionsCreated} 笔账单、" +
-                                "${result.budgetsCreated} 条预算、" +
-                                "${result.splitGroupsCreated} 个分账组、" +
-                                "${result.splitBillsCreated} 笔分账明细"
+                            snackbarMessage = AppStrings.get(
+                                R.string.vm_demo_loaded_fmt,
+                                "已载入演示数据：%1\$d 笔账单、%2\$d 条预算、%3\$d 个分账组、%4\$d 笔分账明细",
+                                result.transactionsCreated,
+                                result.budgetsCreated,
+                                result.splitGroupsCreated,
+                                result.splitBillsCreated
+                            )
                         )
                     }
                 }
@@ -1364,7 +1509,8 @@ class SettingsViewModel(
                     _uiState.update {
                         it.copy(
                             isWorkingDemo = false,
-                            snackbarMessage = error.message ?: "载入演示数据失败"
+                            snackbarMessage = error.message
+                                ?: AppStrings.get(R.string.vm_demo_load_err, "载入演示数据失败")
                         )
                     }
                 }
@@ -1382,9 +1528,13 @@ class SettingsViewModel(
                     _uiState.update {
                         it.copy(
                             isWorkingDemo = false,
-                            snackbarMessage = "已清除演示数据：${result.transactionsDeleted} 笔账单、" +
-                                "${result.splitGroupsDeleted} 个分账组、" +
-                                "${result.splitBillsDeleted} 笔分账明细"
+                            snackbarMessage = AppStrings.get(
+                                R.string.vm_demo_cleared_fmt,
+                                "已清除演示数据：%1\$d 笔账单、%2\$d 个分账组、%3\$d 笔分账明细",
+                                result.transactionsDeleted,
+                                result.splitGroupsDeleted,
+                                result.splitBillsDeleted
+                            )
                         )
                     }
                 }
@@ -1392,7 +1542,8 @@ class SettingsViewModel(
                     _uiState.update {
                         it.copy(
                             isWorkingDemo = false,
-                            snackbarMessage = error.message ?: "清除演示数据失败"
+                            snackbarMessage = error.message
+                                ?: AppStrings.get(R.string.vm_demo_clear_err, "清除演示数据失败")
                         )
                     }
                 }
@@ -1421,11 +1572,17 @@ class SettingsViewModel(
         val state = _uiState.value
 
         val normalized = UrlNormalizer.normalizeBaseUrl(state.aiBaseUrl).getOrNull()
-            ?: return "AI Base URL 无效，请填写合法的 http/https 地址（以 / 结尾亦可）"
+            ?: return AppStrings.get(
+                R.string.vm_set_err_ai_url_invalid,
+                "AI Base URL 无效，请填写合法的 http/https 地址（以 / 结尾亦可）"
+            )
 
         val modelName = state.aiModelName.trim()
         if (modelName.isEmpty()) {
-            return "请填写或自动拉取模型名称，例如 deepseek-chat"
+            return AppStrings.get(
+                R.string.vm_set_err_ai_model_empty,
+                "请填写或自动拉取模型名称，例如 deepseek-chat"
+            )
         }
 
         val baseUrl = normalized.trimEnd('/')
@@ -1496,7 +1653,11 @@ class SettingsViewModel(
                             _uiState.update {
                                 it.copy(
                                     isCheckingUpdate = false,
-                                    snackbarMessage = "当前已是最新版本（v${result.currentVersion}）"
+                                    snackbarMessage = AppStrings.get(
+                                        R.string.vm_set_msg_up_to_date_fmt,
+                                        "当前已是最新版本（v%1\$s）",
+                                        result.currentVersion
+                                    )
                                 )
                             }
                         }
@@ -1504,7 +1665,10 @@ class SettingsViewModel(
                             _uiState.update {
                                 it.copy(
                                     isCheckingUpdate = false,
-                                    snackbarMessage = "仓库暂未发布 Release 安装包，可点击「仓库地址」查看"
+                                    snackbarMessage = AppStrings.get(
+                                        R.string.vm_set_msg_no_release,
+                                        "仓库暂未发布 Release 安装包，可点击「仓库地址」查看"
+                                    )
                                 )
                             }
                         }
@@ -1523,7 +1687,11 @@ class SettingsViewModel(
                         _uiState.update {
                             it.copy(
                                 isCheckingUpdate = false,
-                                snackbarMessage = failure.message ?: "检查更新失败，请检查网络连接后重试"
+                                snackbarMessage = failure.message
+                                    ?: AppStrings.get(
+                                        R.string.vm_set_err_check_update,
+                                        "检查更新失败，请检查网络连接后重试"
+                                    )
                             )
                         }
                     }
@@ -1622,7 +1790,8 @@ class SettingsViewModel(
                         _uiState.update {
                             it.copy(
                                 isDownloadingUpdate = false,
-                                updateErrorMessage = failure.message ?: "下载安装包失败，请重试"
+                                updateErrorMessage = failure.message
+                                    ?: AppStrings.get(R.string.vm_set_err_download_apk, "下载安装包失败，请重试")
                             )
                         }
                     }

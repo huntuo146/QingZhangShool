@@ -187,7 +187,7 @@ fun SettingsScreen(
         if (denied.isEmpty()) {
             showPermissionSheet = false
             deniedPermissionSpecs = emptyList()
-            onShowSnackbar("已成功获取全部应用权限")
+            onShowSnackbar(context.getString(R.string.settings_snack_all_perms_ok))
         } else {
             deniedPermissionSpecs = denied
             deniedPermanently = AppPermissions.isPermanentlyDenied(
@@ -212,7 +212,7 @@ fun SettingsScreen(
             true
         }.getOrDefault(false)
         if (!launched) {
-            viewModel.showUpdateMessage("拉起系统安装器失败，请检查安装权限或改用浏览器下载")
+            viewModel.showUpdateMessage(context.getString(R.string.settings_snack_installer_failed))
         }
     }
 
@@ -229,13 +229,13 @@ fun SettingsScreen(
                 }
             }
         } else {
-            viewModel.showUpdateMessage("未开启「安装未知应用」权限，暂无法拉起安装器")
+            viewModel.showUpdateMessage(context.getString(R.string.settings_snack_no_unknown_sources))
         }
     }
 
     fun requestInstallPermissionOrDownload() {
         if (!AppUpdateManager.canRequestPackageInstalls(context)) {
-            viewModel.showUpdateMessage("请开启「允许来自此来源的应用」，返回后将自动继续更新")
+            viewModel.showUpdateMessage(context.getString(R.string.settings_snack_enable_unknown_sources))
             unknownSourcesLauncher.launch(AppUpdateManager.buildUnknownSourcesSettingsIntent(context))
             return
         }
@@ -254,7 +254,7 @@ fun SettingsScreen(
         if (granted) {
             requestInstallPermissionOrDownload()
         } else {
-            viewModel.showUpdateMessage("需要文件写入权限才能保存更新安装包")
+            viewModel.showUpdateMessage(context.getString(R.string.settings_snack_need_storage_perm))
         }
     }
 
@@ -281,9 +281,9 @@ fun SettingsScreen(
                 hour = uiState.dailyReminderHour,
                 minute = uiState.dailyReminderMinute
             )
-            onShowSnackbar("通知权限已授予，提醒已生效")
+            onShowSnackbar(context.getString(R.string.settings_snack_notif_granted))
         } else {
-            onShowSnackbar("未授予通知权限，提醒可能在系统层面被静默，可在「权限与合规」中开启")
+            onShowSnackbar(context.getString(R.string.settings_snack_notif_denied))
         }
     }
 
@@ -384,7 +384,7 @@ fun SettingsScreen(
                 SettingsRow(
                     title = stringResource(R.string.settings_ai_entry_title),
                     subtitle = if (uiState.isOnlineAiConfigured) {
-                        "${currentPreset.displayName}  ${uiState.aiModelName}"
+                        "${AiPresets.localizedProviderName(currentPreset)}  ${uiState.aiModelName}"
                     } else {
                         stringResource(R.string.settings_ai_entry_sub)
                     },
@@ -413,14 +413,14 @@ fun SettingsScreen(
                 // 折叠式模型与接口配置
                 SettingsRow(
                     title = stringResource(R.string.settings_ai_model_config),
-                    trailingValue = currentPreset.displayName,
+                    trailingValue = AiPresets.localizedProviderName(currentPreset),
                     trailing = {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
-                                text = currentPreset.displayName,
+                                text = AiPresets.localizedProviderName(currentPreset),
                                 style = LedgerTheme.typography.body,
                                 color = colors.textSecondary
                             )
@@ -457,7 +457,7 @@ fun SettingsScreen(
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 items(AiPresets.all, key = { it.id }) { preset ->
                                     FilterPill(
-                                        label = preset.displayName,
+                                        label = AiPresets.localizedProviderName(preset),
                                         selected = uiState.presetId == preset.id,
                                         onClick = { viewModel.selectPreset(preset.id) }
                                     )
@@ -874,7 +874,7 @@ fun SettingsScreen(
                                             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                                 items(AiPresets.all, key = { it.id }) { preset ->
                                                     FilterPill(
-                                                        label = preset.displayName,
+                                                        label = AiPresets.localizedProviderName(preset),
                                                         selected = uiState.ocrVisionPresetId == preset.id,
                                                         onClick = { viewModel.selectVisionPreset(preset.id) }
                                                     )
@@ -1192,7 +1192,7 @@ fun SettingsScreen(
                     trailingValue = if (uiState.isClearingCache) {
                         stringResource(R.string.settings_clearing_cache)
                     } else {
-                        uiState.cacheSizeText
+                        uiState.cacheSizeText.ifBlank { stringResource(R.string.settings_cache_calculating) }
                     },
                     showChevron = true,
                     onClick = { if (!uiState.isClearingCache) showClearCacheConfirm = true }
@@ -1271,7 +1271,7 @@ fun SettingsScreen(
                                 exportsDir = File(context.cacheDir, "exports")
                             ) { file ->
                                 if (!shareExportedFile(context, file, "text/csv", context.getString(R.string.settings_export_month))) {
-                                    onShowSnackbar("已导出，但未能调起系统分享：${file.name}")
+                                    onShowSnackbar(context.getString(R.string.settings_snack_export_share_failed_fmt, file.name))
                                 }
                             }
                         }
@@ -1289,7 +1289,7 @@ fun SettingsScreen(
                                 exportsDir = File(context.cacheDir, "exports")
                             ) { file ->
                                 if (!shareExportedFile(context, file, "text/csv", context.getString(R.string.settings_export_all))) {
-                                    onShowSnackbar("已导出，但未能调起系统分享：${file.name}")
+                                    onShowSnackbar(context.getString(R.string.settings_snack_export_share_failed_fmt, file.name))
                                 }
                             }
                         }
@@ -1303,7 +1303,7 @@ fun SettingsScreen(
                         if (recurringBillsViewModel != null) {
                             showRecurringSheet = true
                         } else {
-                            onShowSnackbar("周期账单服务暂不可用，请稍后重试")
+                            onShowSnackbar(context.getString(R.string.settings_snack_recurring_unavailable))
                         }
                     }
                 )
@@ -1391,7 +1391,7 @@ fun SettingsScreen(
                     showChevron = true,
                     onClick = {
                         if (!AppUpdateManager.openExternalUrl(context, AppUpdateManager.GITHUB_REPO_URL)) {
-                            onShowSnackbar("未检测到可用浏览器")
+                            onShowSnackbar(context.getString(R.string.settings_snack_no_browser))
                         }
                     }
                 )
@@ -1567,10 +1567,13 @@ fun SettingsScreen(
             onDismissRequest = { showClearCacheConfirm = false },
             containerColor = colors.sheet,
             shape = LedgerShapes.dialog,
-            title = { Text("清理图片缓存", style = LedgerTheme.typography.barTitle, color = colors.textPrimary) },
+            title = { Text(stringResource(R.string.settings_dialog_clear_cache_title), style = LedgerTheme.typography.barTitle, color = colors.textPrimary) },
             text = {
                 Text(
-                    text = "将删除 ${uiState.cacheSizeText} 的 OCR 本地临时图片，不会影响已保存的账单记录。",
+                    text = stringResource(
+                        R.string.settings_dialog_clear_cache_body_fmt,
+                        uiState.cacheSizeText.ifBlank { stringResource(R.string.settings_cache_calculating) }
+                    ),
                     style = LedgerTheme.typography.bodySmall,
                     color = colors.textSecondary
                 )
@@ -1582,12 +1585,12 @@ fun SettingsScreen(
                         viewModel.clearImageCache(context.cacheDir)
                     }
                 ) {
-                    Text("清理缓存", style = LedgerTheme.typography.label, color = colors.brand)
+                    Text(stringResource(R.string.settings_dialog_clear_cache_confirm), style = LedgerTheme.typography.label, color = colors.brand)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showClearCacheConfirm = false }) {
-                    Text("取消", style = LedgerTheme.typography.body, color = colors.textSecondary)
+                    Text(stringResource(R.string.common_cancel), style = LedgerTheme.typography.body, color = colors.textSecondary)
                 }
             }
         )
@@ -1598,10 +1601,10 @@ fun SettingsScreen(
             onDismissRequest = { showClearDemoConfirm = false },
             containerColor = colors.sheet,
             shape = LedgerShapes.dialog,
-            title = { Text("清除模拟数据", style = LedgerTheme.typography.barTitle, color = colors.textPrimary) },
+            title = { Text(stringResource(R.string.settings_clear_demo), style = LedgerTheme.typography.barTitle, color = colors.textPrimary) },
             text = {
                 Text(
-                    text = "仅清除模拟生成的账单与分账，保留你自己的真实记录与预算。确定继续？",
+                    text = stringResource(R.string.settings_dialog_clear_demo_body),
                     style = LedgerTheme.typography.bodySmall,
                     color = colors.textSecondary
                 )
@@ -1613,12 +1616,12 @@ fun SettingsScreen(
                         viewModel.clearDemoData()
                     }
                 ) {
-                    Text("清除模拟数据", style = LedgerTheme.typography.label, color = colors.danger)
+                    Text(stringResource(R.string.settings_clear_demo), style = LedgerTheme.typography.label, color = colors.danger)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showClearDemoConfirm = false }) {
-                    Text("取消", style = LedgerTheme.typography.body, color = colors.textSecondary)
+                    Text(stringResource(R.string.common_cancel), style = LedgerTheme.typography.body, color = colors.textSecondary)
                 }
             }
         )
@@ -1629,10 +1632,10 @@ fun SettingsScreen(
             onDismissRequest = { showLogoutConfirm = false },
             containerColor = colors.sheet,
             shape = LedgerShapes.dialog,
-            title = { Text("退出登录", style = LedgerTheme.typography.barTitle, color = colors.textPrimary) },
+            title = { Text(stringResource(R.string.settings_logout), style = LedgerTheme.typography.barTitle, color = colors.textPrimary) },
             text = {
                 Text(
-                    text = "退出后需要重新输入用户名和密码登录，本机保存的 AI 配置与主题偏好会保留。",
+                    text = stringResource(R.string.settings_dialog_logout_body),
                     style = LedgerTheme.typography.bodySmall,
                     color = colors.textSecondary
                 )
@@ -1645,12 +1648,12 @@ fun SettingsScreen(
                         onLoggedOut()
                     }
                 ) {
-                    Text("退出登录", style = LedgerTheme.typography.label, color = colors.danger)
+                    Text(stringResource(R.string.settings_logout), style = LedgerTheme.typography.label, color = colors.danger)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showLogoutConfirm = false }) {
-                    Text("取消", style = LedgerTheme.typography.body, color = colors.textSecondary)
+                    Text(stringResource(R.string.common_cancel), style = LedgerTheme.typography.body, color = colors.textSecondary)
                 }
             }
         )
@@ -1673,7 +1676,10 @@ fun SettingsScreen(
             shape = LedgerShapes.dialog,
             title = {
                 Text(
-                    text = if (uiState.emailVerified) "更换验证邮箱" else "绑定验证邮箱",
+                    text = stringResource(
+                        if (uiState.emailVerified) R.string.settings_dialog_change_email_title
+                        else R.string.settings_dialog_bind_email_title
+                    ),
                     style = LedgerTheme.typography.barTitle,
                     color = colors.textPrimary
                 )
@@ -1681,7 +1687,7 @@ fun SettingsScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "绑定后可用于修改密码安全验证、忘记密码重置以及邮箱登录。",
+                        text = stringResource(R.string.settings_dialog_bind_email_desc),
                         style = LedgerTheme.typography.bodySmall,
                         color = colors.textSecondary
                     )
@@ -1691,8 +1697,8 @@ fun SettingsScreen(
                             emailInput = it
                             localError = null
                         },
-                        label = "电子邮箱",
-                        placeholder = "请输入常用邮箱地址",
+                        label = stringResource(R.string.auth_email_label),
+                        placeholder = stringResource(R.string.settings_dialog_email_placeholder),
                         enabled = !uiState.isAccountWorking,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email)
                     )
@@ -1702,21 +1708,21 @@ fun SettingsScreen(
                             emailCode = AuthValidators.sanitizeCodeInput(it)
                             localError = null
                         },
-                        label = "邮箱验证码",
-                        placeholder = "6 位数字验证码",
+                        label = stringResource(R.string.auth_code_label),
+                        placeholder = stringResource(R.string.settings_dialog_code_placeholder),
                         enabled = !uiState.isAccountWorking,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         trailing = {
                             InlineFieldActionButton(
                                 text = when {
-                                    uiState.isSendingEmailCode -> "发送中…"
+                                    uiState.isSendingEmailCode -> stringResource(R.string.settings_dialog_sending_code)
                                     uiState.emailCodeCooldownSeconds > 0 -> "${uiState.emailCodeCooldownSeconds}s"
-                                    else -> "获取验证码"
+                                    else -> stringResource(R.string.auth_send_code)
                                 },
                                 enabled = canSendCode,
                                 onClick = {
                                     if (!AuthValidators.isValidEmail(emailInput)) {
-                                        localError = "请输入有效的电子邮箱地址"
+                                        localError = context.getString(R.string.settings_err_invalid_email)
                                     } else {
                                         localError = null
                                         viewModel.sendBindEmailCode(emailInput)
@@ -1731,8 +1737,8 @@ fun SettingsScreen(
                             currentPassword = it
                             localError = null
                         },
-                        label = "当前登录密码",
-                        placeholder = "请输入登录密码确认本人操作",
+                        label = stringResource(R.string.settings_dialog_current_pwd_label),
+                        placeholder = stringResource(R.string.settings_dialog_current_pwd_hint),
                         isPassword = true,
                         errorText = localError,
                         enabled = !uiState.isAccountWorking
@@ -1744,9 +1750,9 @@ fun SettingsScreen(
                     enabled = !uiState.isAccountWorking,
                     onClick = {
                         val error = when {
-                            !AuthValidators.isValidEmail(emailInput) -> "请输入有效的电子邮箱地址"
-                            !AuthValidators.isValidSixDigitCode(emailCode) -> "请输入 6 位数字邮箱验证码"
-                            currentPassword.isEmpty() -> "请输入当前登录密码"
+                            !AuthValidators.isValidEmail(emailInput) -> context.getString(R.string.settings_err_invalid_email)
+                            !AuthValidators.isValidSixDigitCode(emailCode) -> context.getString(R.string.settings_err_invalid_code)
+                            currentPassword.isEmpty() -> context.getString(R.string.settings_err_enter_current_pwd)
                             else -> null
                         }
                         if (error != null) {
@@ -1758,7 +1764,7 @@ fun SettingsScreen(
                         }
                     }
                 ) {
-                    Text("确认绑定", style = LedgerTheme.typography.label, color = colors.brand)
+                    Text(stringResource(R.string.settings_dialog_confirm_bind), style = LedgerTheme.typography.label, color = colors.brand)
                 }
             },
             dismissButton = {
@@ -1766,7 +1772,7 @@ fun SettingsScreen(
                     enabled = !uiState.isAccountWorking,
                     onClick = { showBindEmailDialog = false }
                 ) {
-                    Text("取消", style = LedgerTheme.typography.body, color = colors.textSecondary)
+                    Text(stringResource(R.string.common_cancel), style = LedgerTheme.typography.body, color = colors.textSecondary)
                 }
             }
         )
@@ -1779,11 +1785,11 @@ fun SettingsScreen(
                 containerColor = colors.sheet,
                 shape = LedgerShapes.dialog,
                 title = {
-                    Text("请先绑定验证邮箱", style = LedgerTheme.typography.barTitle, color = colors.textPrimary)
+                    Text(stringResource(R.string.settings_dialog_need_email_title), style = LedgerTheme.typography.barTitle, color = colors.textPrimary)
                 },
                 text = {
                     Text(
-                        text = "为保障账号安全，修改密码前必须先绑定并验证个人邮箱。",
+                        text = stringResource(R.string.settings_dialog_need_email_body),
                         style = LedgerTheme.typography.bodySmall,
                         color = colors.textSecondary
                     )
@@ -1795,12 +1801,12 @@ fun SettingsScreen(
                             showBindEmailDialog = true
                         }
                     ) {
-                        Text("去绑定邮箱", style = LedgerTheme.typography.label, color = colors.brand)
+                        Text(stringResource(R.string.settings_dialog_go_bind_email), style = LedgerTheme.typography.label, color = colors.brand)
                     }
                 },
                 dismissButton = {
                     TextButton(onClick = { showChangePasswordDialog = false }) {
-                        Text("稍后再说", style = LedgerTheme.typography.body, color = colors.textSecondary)
+                        Text(stringResource(R.string.update_later), style = LedgerTheme.typography.body, color = colors.textSecondary)
                     }
                 }
             )
@@ -1822,12 +1828,12 @@ fun SettingsScreen(
                 containerColor = colors.sheet,
                 shape = LedgerShapes.dialog,
                 title = {
-                    Text("修改密码", style = LedgerTheme.typography.barTitle, color = colors.textPrimary)
+                    Text(stringResource(R.string.settings_change_password), style = LedgerTheme.typography.barTitle, color = colors.textPrimary)
                 },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
-                            text = "验证码将发送至已绑定邮箱：$maskedTarget",
+                            text = stringResource(R.string.settings_dialog_pwd_code_target_fmt, maskedTarget),
                             style = LedgerTheme.typography.caption,
                             color = colors.textSecondary
                         )
@@ -1837,8 +1843,8 @@ fun SettingsScreen(
                                 oldPassword = it
                                 localError = null
                             },
-                            label = "旧密码",
-                            placeholder = "请输入当前密码",
+                            label = stringResource(R.string.settings_dialog_old_pwd_label),
+                            placeholder = stringResource(R.string.settings_dialog_old_pwd_hint),
                             isPassword = true,
                             enabled = !uiState.isAccountWorking
                         )
@@ -1848,16 +1854,16 @@ fun SettingsScreen(
                                 emailCode = AuthValidators.sanitizeCodeInput(it)
                                 localError = null
                             },
-                            label = "邮箱验证码",
-                            placeholder = "6 位数字验证码",
+                            label = stringResource(R.string.auth_code_label),
+                            placeholder = stringResource(R.string.settings_dialog_code_placeholder),
                             enabled = !uiState.isAccountWorking,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             trailing = {
                                 InlineFieldActionButton(
                                     text = when {
-                                        uiState.isSendingEmailCode -> "发送中…"
+                                        uiState.isSendingEmailCode -> stringResource(R.string.settings_dialog_sending_code)
                                         uiState.emailCodeCooldownSeconds > 0 -> "${uiState.emailCodeCooldownSeconds}s"
-                                        else -> "获取验证码"
+                                        else -> stringResource(R.string.auth_send_code)
                                     },
                                     enabled = canSendCode,
                                     onClick = { viewModel.sendChangePasswordEmailCode() }
@@ -1870,8 +1876,8 @@ fun SettingsScreen(
                                 newPassword = it
                                 localError = null
                             },
-                            label = "新密码",
-                            placeholder = "至少 6 位",
+                            label = stringResource(R.string.auth_new_password_label),
+                            placeholder = stringResource(R.string.settings_dialog_new_pwd_hint),
                             isPassword = true,
                             errorText = localError,
                             enabled = !uiState.isAccountWorking
@@ -1882,8 +1888,8 @@ fun SettingsScreen(
                                 confirmPassword = it
                                 localError = null
                             },
-                            label = "确认新密码",
-                            placeholder = "再次输入新密码",
+                            label = stringResource(R.string.auth_confirm_password_label),
+                            placeholder = stringResource(R.string.settings_dialog_confirm_pwd_hint),
                             isPassword = true,
                             enabled = !uiState.isAccountWorking
                         )
@@ -1894,11 +1900,11 @@ fun SettingsScreen(
                         enabled = !uiState.isAccountWorking,
                         onClick = {
                             val error = when {
-                                oldPassword.isEmpty() -> "请输入旧密码"
-                                !AuthValidators.isValidSixDigitCode(emailCode) -> "请输入 6 位数字邮箱验证码"
-                                newPassword.length < 6 -> "新密码长度至少为 6 位"
-                                newPassword != confirmPassword -> "两次输入的新密码不一致"
-                                newPassword == oldPassword -> "新密码不能与旧密码相同"
+                                oldPassword.isEmpty() -> context.getString(R.string.settings_err_enter_old_pwd)
+                                !AuthValidators.isValidSixDigitCode(emailCode) -> context.getString(R.string.settings_err_invalid_code)
+                                newPassword.length < 6 -> context.getString(R.string.settings_err_pwd_min_6)
+                                newPassword != confirmPassword -> context.getString(R.string.settings_err_pwd_mismatch)
+                                newPassword == oldPassword -> context.getString(R.string.settings_err_pwd_same)
                                 else -> null
                             }
                             if (error != null) {
@@ -1915,7 +1921,7 @@ fun SettingsScreen(
                             }
                         }
                     ) {
-                        Text("确认修改", style = LedgerTheme.typography.label, color = colors.brand)
+                        Text(stringResource(R.string.settings_dialog_confirm_change), style = LedgerTheme.typography.label, color = colors.brand)
                     }
                 },
                 dismissButton = {
@@ -1923,7 +1929,7 @@ fun SettingsScreen(
                         enabled = !uiState.isAccountWorking,
                         onClick = { showChangePasswordDialog = false }
                     ) {
-                        Text("取消", style = LedgerTheme.typography.body, color = colors.textSecondary)
+                        Text(stringResource(R.string.common_cancel), style = LedgerTheme.typography.body, color = colors.textSecondary)
                     }
                 }
             )
@@ -1972,14 +1978,14 @@ fun SettingsScreen(
             shape = LedgerShapes.dialog,
             title = {
                 Text(
-                    text = "切换国内镜像",
+                    text = stringResource(R.string.settings_dialog_mirror_title),
                     style = LedgerTheme.typography.barTitle,
                     color = colors.textPrimary
                 )
             },
             text = {
                 Text(
-                    text = "当前网络环境可能无法通过 GitHub 直连下载，是否切换到国内镜像？",
+                    text = stringResource(R.string.settings_dialog_mirror_body),
                     style = LedgerTheme.typography.bodySmall,
                     color = colors.textSecondary
                 )
@@ -1999,7 +2005,7 @@ fun SettingsScreen(
                     }
                 ) {
                     Text(
-                        text = "切换到国内镜像",
+                        text = stringResource(R.string.settings_dialog_mirror_confirm),
                         style = LedgerTheme.typography.label,
                         color = colors.brand
                     )
@@ -2008,7 +2014,7 @@ fun SettingsScreen(
             dismissButton = {
                 TextButton(onClick = viewModel::dismissMirrorPrompt) {
                     Text(
-                        text = "取消",
+                        text = stringResource(R.string.common_cancel),
                         style = LedgerTheme.typography.body,
                         color = colors.textSecondary
                     )
@@ -2026,20 +2032,20 @@ fun SettingsScreen(
             containerColor = colors.sheet,
             shape = LedgerShapes.dialog,
             title = {
-                Text("注销账号", style = LedgerTheme.typography.barTitle, color = colors.danger)
+                Text(stringResource(R.string.settings_delete_account), style = LedgerTheme.typography.barTitle, color = colors.danger)
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "注销后将永久删除该账号下的所有账单、分账、预算、周期计划、攒钱心愿单与 AI 报告，且不可恢复。",
+                        text = stringResource(R.string.settings_dialog_delete_account_body),
                         style = LedgerTheme.typography.bodySmall,
                         color = colors.textSecondary
                     )
                     LedgerTextField(
                         value = password,
                         onValueChange = { password = it },
-                        label = "当前登录密码",
-                        placeholder = "请输入密码确认注销",
+                        label = stringResource(R.string.settings_dialog_current_pwd_label),
+                        placeholder = stringResource(R.string.settings_dialog_delete_pwd_hint),
                         isPassword = true,
                         enabled = !uiState.isAccountWorking
                     )
@@ -2055,7 +2061,7 @@ fun SettingsScreen(
                         }
                     }
                 ) {
-                    Text("永久注销", style = LedgerTheme.typography.label, color = colors.danger)
+                    Text(stringResource(R.string.settings_dialog_delete_confirm), style = LedgerTheme.typography.label, color = colors.danger)
                 }
             },
             dismissButton = {
@@ -2063,7 +2069,7 @@ fun SettingsScreen(
                     enabled = !uiState.isAccountWorking,
                     onClick = { showDeleteAccountDialog = false }
                 ) {
-                    Text("取消", style = LedgerTheme.typography.body, color = colors.textSecondary)
+                    Text(stringResource(R.string.common_cancel), style = LedgerTheme.typography.body, color = colors.textSecondary)
                 }
             }
         )
@@ -2083,7 +2089,7 @@ fun SettingsScreen(
                 val missing = AppPermissions.missingPermissions(context)
                 if (missing.isEmpty()) {
                     showPermissionSheet = false
-                    onShowSnackbar("所有所需权限均已开启")
+                    onShowSnackbar(context.getString(R.string.settings_snack_all_perms_ok))
                 } else {
                     settingsPermissionLauncher.launch(missing)
                 }
@@ -2163,11 +2169,11 @@ private fun ModelPickerSheet(
                 .padding(bottom = LedgerSpacing.s24),
             verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s12)
         ) {
-            LedgerSheetPickerHeader(title = "选择模型（${models.size}）", onClose = onDismiss)
+            LedgerSheetPickerHeader(title = stringResource(R.string.settings_model_picker_title_fmt, models.size), onClose = onDismiss)
             LedgerTextField(
                 value = query,
                 onValueChange = { query = it },
-                placeholder = "搜索模型 ID（如 deepseek / qwen / glm）",
+                placeholder = stringResource(R.string.settings_model_picker_search_hint),
                 leadingIcon = Icons.Rounded.Search
             )
 
@@ -2180,14 +2186,14 @@ private fun ModelPickerSheet(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = "没有匹配的模型",
+                        text = stringResource(R.string.settings_model_picker_empty),
                         style = LedgerTheme.typography.bodySmall,
                         color = colors.textSecondary
                     )
                     if (query.trim().isNotEmpty()) {
                         TextButton(onClick = { onSelect(query.trim()) }) {
                             Text(
-                                text = "直接使用「${query.trim()}」",
+                                text = stringResource(R.string.settings_model_picker_use_raw_fmt, query.trim()),
                                 style = LedgerTheme.typography.label,
                                 color = colors.brand
                             )
@@ -2221,7 +2227,7 @@ private fun ModelPickerSheet(
                             if (isSel) {
                                 Icon(
                                     imageVector = Icons.Rounded.Check,
-                                    contentDescription = "已选中",
+                                    contentDescription = stringResource(R.string.common_selected),
                                     tint = colors.brand,
                                     modifier = Modifier.size(20.dp)
                                 )
@@ -2282,7 +2288,7 @@ private fun SingleChoiceSheet(
                         if (isSel) {
                             Icon(
                                 imageVector = Icons.Rounded.Check,
-                                contentDescription = "已选中",
+                                contentDescription = stringResource(R.string.common_selected),
                                 tint = colors.brand,
                                 modifier = Modifier.size(20.dp)
                             )
@@ -2295,12 +2301,6 @@ private fun SingleChoiceSheet(
             }
         }
     }
-}
-
-private fun ocrModeDisplay(mode: String): String = when (mode) {
-    "receipt" -> "纸质小票"
-    "takeout" -> "外卖截图"
-    else -> "智能自动"
 }
 
 private fun formatReminderTime(hour: Int, minute: Int): String =

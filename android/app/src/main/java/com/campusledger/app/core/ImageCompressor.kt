@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.net.Uri
 import androidx.exifinterface.media.ExifInterface
+import com.campusledger.app.R
 import java.io.File
 import java.io.FileOutputStream
 
@@ -33,7 +34,7 @@ object ImageCompressor {
         maxEdge: Int = DEFAULT_MAX_EDGE,
         quality: Int = DEFAULT_QUALITY
     ): File {
-        require(maxEdge > 0) { "maxEdge 必须大于 0" }
+        require(maxEdge > 0) { "maxEdge must be > 0" }
         val resolver = context.contentResolver
 
         // 1) 读 EXIF 方向（无 EXIF / 不支持时不报错）
@@ -52,7 +53,7 @@ object ImageCompressor {
             BitmapFactory.decodeStream(input, null, boundsOptions)
         }
         if (boundsOptions.outWidth <= 0 || boundsOptions.outHeight <= 0) {
-            throw IllegalStateException("无法读取图片尺寸，请重新选择图片")
+            throw IllegalStateException(AppStrings.get(R.string.img_err_bounds, "无法读取图片尺寸，请重新选择图片"))
         }
 
         val decodeOptions = BitmapFactory.Options().apply {
@@ -61,7 +62,7 @@ object ImageCompressor {
         }
         val decoded = resolver.openInputStream(sourceUri)?.use { input ->
             BitmapFactory.decodeStream(input, null, decodeOptions)
-        } ?: throw IllegalStateException("图片解码失败，请重新选择图片")
+        } ?: throw IllegalStateException(AppStrings.get(R.string.img_err_decode, "图片解码失败，请重新选择图片"))
 
         var working = decoded
 
@@ -84,7 +85,7 @@ object ImageCompressor {
         try {
             FileOutputStream(outputFile).use { stream ->
                 if (!working.compress(Bitmap.CompressFormat.JPEG, quality.coerceIn(1, 100), stream)) {
-                    throw IllegalStateException("图片压缩失败，请重新选择图片")
+                    throw IllegalStateException(AppStrings.get(R.string.img_err_compress, "图片压缩失败，请重新选择图片"))
                 }
             }
         } finally {

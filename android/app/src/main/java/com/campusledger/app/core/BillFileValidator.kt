@@ -1,5 +1,7 @@
 package com.campusledger.app.core
 
+import com.campusledger.app.R
+
 /**
  * 账单导入文件校验（纯 JVM，可单测）。
  *
@@ -29,32 +31,44 @@ object BillFileValidator {
     fun validate(fileName: String?, sizeBytes: Long?): Result<String> {
         val raw = fileName?.trim().orEmpty()
         if (raw.isEmpty()) {
-            return failure("请选择要导入的账单文件")
+            return failure(AppStrings.get(R.string.file_err_choose, "请选择要导入的账单文件"))
         }
 
         // 兼容外部传入带路径的文件名（如 content://... 里取出的 "downloads/账单.csv"）
         val baseName = raw.substringAfterLast('/').substringAfterLast('\\').trim()
         if (baseName.isEmpty()) {
-            return failure("请选择要导入的账单文件")
+            return failure(AppStrings.get(R.string.file_err_choose, "请选择要导入的账单文件"))
         }
 
         val dotIndex = baseName.lastIndexOf('.')
         if (dotIndex <= 0 || dotIndex == baseName.length - 1) {
-            return failure("文件名缺少有效扩展名，仅支持 CSV 或 XLSX")
+            return failure(AppStrings.get(R.string.file_err_no_ext, "文件名缺少有效扩展名，仅支持 CSV 或 XLSX"))
         }
 
         val extension = baseName.substring(dotIndex + 1).lowercase()
         if (extension !in SUPPORTED_EXTENSIONS) {
-            return failure("不支持的文件类型 .$extension，仅支持 CSV 或 XLSX")
+            return failure(
+                AppStrings.get(
+                    R.string.file_err_bad_ext_fmt,
+                    "不支持的文件类型 .%1\$s，仅支持 CSV 或 XLSX",
+                    extension
+                )
+            )
         }
 
         if (sizeBytes != null) {
             if (sizeBytes <= 0L) {
-                return failure("文件内容为空，请选择有内容的 CSV 或 XLSX 文件")
+                return failure(AppStrings.get(R.string.file_err_empty, "文件内容为空，请选择有内容的 CSV 或 XLSX 文件"))
             }
             if (sizeBytes > MAX_BILL_FILE_BYTES) {
                 val limitMb = MAX_BILL_FILE_BYTES / (1024L * 1024L)
-                return failure("文件超过 ${limitMb}MB 上限，请拆分后分批导入")
+                return failure(
+                    AppStrings.get(
+                        R.string.file_err_too_large_fmt,
+                        "文件超过 %1\$dMB 上限，请拆分后分批导入",
+                        limitMb
+                    )
+                )
             }
         }
 

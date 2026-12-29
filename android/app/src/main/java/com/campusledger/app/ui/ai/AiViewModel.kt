@@ -3,11 +3,14 @@ package com.campusledger.app.ui.ai
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.campusledger.app.R
 import com.campusledger.app.core.AppPreferences
+import com.campusledger.app.core.AppStrings
 import com.campusledger.app.data.remote.dto.AIReportOut
 import com.campusledger.app.data.remote.dto.FileDesensitizePreviewOut
 import com.campusledger.app.data.repository.AiRepository
 import com.campusledger.app.ui.components.clampSelectableMonth
+import com.campusledger.app.ui.components.formatLocalizedYearMonth
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -45,7 +48,7 @@ data class AiUiState(
     val snackbarMessage: String? = null
 ) {
     val monthLabel: String
-        get() = "${selectedMonth.year}年${selectedMonth.monthValue}月"
+        get() = formatLocalizedYearMonth(selectedMonth, AppStrings.currentLanguageTag())
 
     val monthParam: String
         get() = "${selectedMonth.year}-${selectedMonth.monthValue.toString().padStart(2, '0')}"
@@ -84,7 +87,9 @@ class AiViewModel(
                 persona = prefs.aiPersona.takeIf { id -> AiPresets.personas.any { it.id == id } }
                     ?: state.persona,
                 customPersonaPrompt = prefs.aiCustomPersonaPrompt,
-                currentModelLabel = prefs.aiModelName.ifBlank { "未配置模型" },
+                currentModelLabel = prefs.aiModelName.ifBlank {
+                    AppStrings.get(R.string.vm_ai_model_unconfigured, "未配置模型")
+                },
                 generationSummary = AiPresets.generationSummary(
                     enableThinking = prefs.aiEnableThinking,
                     reasoningEffort = prefs.aiReasoningEffort,
@@ -150,7 +155,8 @@ class AiViewModel(
                     _uiState.update {
                         it.copy(
                             isLoadingReports = false,
-                            errorMessage = error.message ?: "加载历史报告失败"
+                            errorMessage = error.message
+                                ?: AppStrings.get(R.string.vm_ai_err_load_reports, "加载历史报告失败")
                         )
                     }
                 }
@@ -167,11 +173,25 @@ class AiViewModel(
 
         val trimmed = newTitle.trim()
         if (trimmed.isEmpty()) {
-            _uiState.update { it.copy(snackbarMessage = "报告标题不能为空") }
+            _uiState.update {
+                it.copy(
+                    snackbarMessage = AppStrings.get(
+                        R.string.vm_ai_err_title_empty,
+                        "报告标题不能为空"
+                    )
+                )
+            }
             return
         }
         if (trimmed.length > 64) {
-            _uiState.update { it.copy(snackbarMessage = "报告标题不能超过 64 个字符") }
+            _uiState.update {
+                it.copy(
+                    snackbarMessage = AppStrings.get(
+                        R.string.vm_ai_err_title_too_long,
+                        "报告标题不能超过 64 个字符"
+                    )
+                )
+            }
             return
         }
 
@@ -190,7 +210,7 @@ class AiViewModel(
                             } else {
                                 state.selectedReport
                             },
-                            snackbarMessage = "报告已重命名"
+                            snackbarMessage = AppStrings.get(R.string.vm_ai_msg_renamed, "报告已重命名")
                         )
                     }
                     onSuccess()
@@ -199,7 +219,8 @@ class AiViewModel(
                     _uiState.update {
                         it.copy(
                             isMutatingReport = false,
-                            errorMessage = error.message ?: "重命名报告失败"
+                            errorMessage = error.message
+                                ?: AppStrings.get(R.string.vm_ai_err_rename, "重命名报告失败")
                         )
                     }
                 }
@@ -225,7 +246,7 @@ class AiViewModel(
                             isMutatingReport = false,
                             reports = remaining,
                             selectedReport = nextSelected,
-                            snackbarMessage = "历史报告已删除"
+                            snackbarMessage = AppStrings.get(R.string.vm_ai_msg_deleted, "历史报告已删除")
                         )
                     }
                     onSuccess()
@@ -234,7 +255,8 @@ class AiViewModel(
                     _uiState.update {
                         it.copy(
                             isMutatingReport = false,
-                            errorMessage = error.message ?: "删除报告失败"
+                            errorMessage = error.message
+                                ?: AppStrings.get(R.string.vm_ai_err_delete, "删除报告失败")
                         )
                     }
                 }
@@ -282,7 +304,10 @@ class AiViewModel(
                     aiRepository.analyzeMonthly(plan.request)
                         .onSuccess { report ->
                             if (report.reportMarkdown.isBlank()) {
-                                val emptyMsg = "上游模型本次未返回有效正文，请点击重试或切换标准对话模型"
+                                val emptyMsg = AppStrings.get(
+                                    R.string.vm_ai_err_empty_body,
+                                    "上游模型本次未返回有效正文，请点击重试或切换标准对话模型"
+                                )
                                 _uiState.update { current ->
                                     current.copy(
                                         isAnalyzing = false,
@@ -298,13 +323,17 @@ class AiViewModel(
                                         reports = listOf(report) +
                                             current.reports.filterNot { it.id == report.id },
                                         selectedReport = report,
-                                        snackbarMessage = "AI 消费分析已生成"
+                                        snackbarMessage = AppStrings.get(
+                                            R.string.vm_ai_msg_generated,
+                                            "AI 消费分析已生成"
+                                        )
                                     )
                                 }
                             }
                         }
                         .onFailure { error ->
-                            val message = error.message ?: "AI 分析失败，请稍后重试"
+                            val message = error.message
+                                ?: AppStrings.get(R.string.vm_ai_err_analyze, "AI 分析失败，请稍后重试")
                             _uiState.update {
                                 it.copy(
                                     isAnalyzing = false,
@@ -345,7 +374,8 @@ class AiViewModel(
                     _uiState.update {
                         it.copy(
                             isDesensitizingFile = false,
-                            snackbarMessage = error.message ?: "账单文件脱敏预览失败"
+                            snackbarMessage = error.message
+                                ?: AppStrings.get(R.string.vm_ai_err_desensitize, "账单文件脱敏预览失败")
                         )
                     }
                 }
@@ -382,7 +412,8 @@ class AiViewModel(
                     _uiState.update {
                         it.copy(
                             isDesensitizingFile = false,
-                            snackbarMessage = error.message ?: "账单文件脱敏预览失败"
+                            snackbarMessage = error.message
+                                ?: AppStrings.get(R.string.vm_ai_err_desensitize, "账单文件脱敏预览失败")
                         )
                     }
                 }
@@ -463,7 +494,10 @@ class AiViewModel(
                         .onSuccess { report ->
                             cleanupPendingTempFile(pending)
                             if (report.reportMarkdown.isBlank()) {
-                                val emptyMsg = "上游模型本次未返回有效正文，请点击重试或切换标准对话模型"
+                                val emptyMsg = AppStrings.get(
+                                    R.string.vm_ai_err_empty_body,
+                                    "上游模型本次未返回有效正文，请点击重试或切换标准对话模型"
+                                )
                                 _uiState.update { current ->
                                     current.copy(
                                         isAnalyzing = false,
@@ -481,7 +515,10 @@ class AiViewModel(
                                         reports = listOf(report) +
                                             current.reports.filterNot { it.id == report.id },
                                         selectedReport = report,
-                                        snackbarMessage = "文件分析报告已生成"
+                                        snackbarMessage = AppStrings.get(
+                                            R.string.vm_ai_msg_file_generated,
+                                            "文件分析报告已生成"
+                                        )
                                     )
                                 }
                             }
@@ -490,7 +527,8 @@ class AiViewModel(
                             _uiState.update {
                                 it.copy(
                                     isAnalyzing = false,
-                                    snackbarMessage = error.message ?: "文件分析失败"
+                                    snackbarMessage = error.message
+                                        ?: AppStrings.get(R.string.vm_ai_err_file_analyze, "文件分析失败")
                                 )
                             }
                         }

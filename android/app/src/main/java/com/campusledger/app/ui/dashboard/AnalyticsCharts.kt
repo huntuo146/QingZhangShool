@@ -178,13 +178,13 @@ fun BudgetPaceRail(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "已用 $usedPercent%",
+                    text = stringResource(R.string.dashboard_budget_used_pct_fmt, usedPercent),
                     style = LedgerTheme.typography.caption,
                     color = colors.textSecondary
                 )
                 if (overPercent > 0) {
                     Text(
-                        text = "超 $overPercent%",
+                        text = stringResource(R.string.dashboard_budget_over_pct_fmt, overPercent),
                         style = LedgerTheme.typography.caption.copy(fontWeight = FontWeight.SemiBold),
                         color = colors.danger
                     )
@@ -195,7 +195,7 @@ fun BudgetPaceRail(
             if (timeRatio != null && timeRatio in 0.24f..0.82f) {
                 val labelOffsetX = (totalWidth * timeRatio - 14.dp).coerceIn(68.dp, totalWidth - 40.dp)
                 Text(
-                    text = "今天",
+                    text = stringResource(R.string.dashboard_budget_today),
                     style = LedgerTheme.typography.caption,
                     color = colors.textTertiary,
                     modifier = Modifier.offset(x = labelOffsetX)
@@ -250,7 +250,7 @@ fun CategoryDonutChart(
                     )
                 }
                 Text(
-                    text = "暂无支出",
+                    text = stringResource(R.string.dashboard_no_expense_short),
                     style = LedgerTheme.typography.bodySmall,
                     color = colors.textTertiary
                 )

@@ -1,5 +1,7 @@
 package com.campusledger.app.data.remote
 
+import com.campusledger.app.R
+import com.campusledger.app.core.AppStrings
 import com.google.gson.JsonParser
 import kotlinx.coroutines.CancellationException
 import retrofit2.HttpException
@@ -32,20 +34,23 @@ object ApiErrorParser {
         option = RegexOption.IGNORE_CASE
     )
 
-    fun extractMessage(throwable: Throwable, fallback: String = DEFAULT_FALLBACK): String {
+    fun extractMessage(
+        throwable: Throwable,
+        fallback: String = AppStrings.get(R.string.err_request_failed, DEFAULT_FALLBACK)
+    ): String {
         if (throwable is CancellationException) {
             throw throwable
         }
 
         return when (throwable) {
             is HttpException -> httpMessage(throwable, fallback)
-            is SSLException -> MESSAGE_SSL_ERROR
-            is SocketTimeoutException -> MESSAGE_TIMEOUT
+            is SSLException -> AppStrings.get(R.string.err_ssl, MESSAGE_SSL_ERROR)
+            is SocketTimeoutException -> AppStrings.get(R.string.err_timeout, MESSAGE_TIMEOUT)
             // ConnectException 是 SocketException 的子类，必须排在前面
-            is ConnectException -> MESSAGE_NO_CONNECTION
-            is UnknownHostException -> MESSAGE_NO_CONNECTION
-            is SocketException -> MESSAGE_NO_CONNECTION
-            is IOException -> MESSAGE_NO_CONNECTION
+            is ConnectException -> AppStrings.get(R.string.err_no_connection, MESSAGE_NO_CONNECTION)
+            is UnknownHostException -> AppStrings.get(R.string.err_no_connection, MESSAGE_NO_CONNECTION)
+            is SocketException -> AppStrings.get(R.string.err_no_connection, MESSAGE_NO_CONNECTION)
+            is IOException -> AppStrings.get(R.string.err_no_connection, MESSAGE_NO_CONNECTION)
             else -> sanitizeFallback(throwable.message, fallback)
         }
     }
@@ -72,17 +77,17 @@ object ApiErrorParser {
                     rawBody.orEmpty().contains("http_captcha", ignoreCase = true)
                 )
         ) {
-            return "人机安全验证未通过，请重新完成验证后再试"
+            return AppStrings.get(R.string.err_http_captcha, "人机安全验证未通过，请重新完成验证后再试")
         }
         return when (val code = exception.code()) {
-            400 -> "请求参数有误"
-            401 -> "登录状态已失效或账号密码错误"
-            403 -> "没有权限执行该操作"
-            404 -> "请求资源不存在"
-            409 -> "数据已存在"
-            422 -> "提交的数据格式不正确"
-            in 500..599 -> "服务器开小差了，请稍后重试"
-            else -> if (code >= 500) "服务器开小差了，请稍后重试" else fallback
+            400 -> AppStrings.get(R.string.err_http_400, "请求参数有误")
+            401 -> AppStrings.get(R.string.err_http_401, "登录状态已失效或账号密码错误")
+            403 -> AppStrings.get(R.string.err_http_403, "没有权限执行该操作")
+            404 -> AppStrings.get(R.string.err_http_404, "请求资源不存在")
+            409 -> AppStrings.get(R.string.err_http_409, "数据已存在")
+            422 -> AppStrings.get(R.string.err_http_422, "提交的数据格式不正确")
+            in 500..599 -> AppStrings.get(R.string.err_http_5xx, "服务器开小差了，请稍后重试")
+            else -> if (code >= 500) AppStrings.get(R.string.err_http_5xx, "服务器开小差了，请稍后重试") else fallback
         }
     }
 

@@ -165,7 +165,7 @@ fun AiAdvisorScreen(
             val validation = BillFileValidator.validate(displayName, meta.second)
             val validName = validation.getOrNull()
             if (validName == null) {
-                onShowSnackbar(validation.exceptionOrNull()?.message ?: "文件校验失败")
+                onShowSnackbar(validation.exceptionOrNull()?.message ?: context.getString(R.string.common_file_validation_failed))
                 return@launch
             }
             val staged = withContext(Dispatchers.IO) {
@@ -177,7 +177,7 @@ fun AiAdvisorScreen(
             }
             val tempFile = staged.getOrNull()
             if (tempFile == null) {
-                onShowSnackbar(staged.exceptionOrNull()?.message ?: "读取文件失败，请重新选择")
+                onShowSnackbar(staged.exceptionOrNull()?.message ?: context.getString(R.string.common_file_read_failed))
                 return@launch
             }
             viewModel.previewBillTempFile(validName, tempFile)
@@ -320,21 +320,21 @@ fun AiAdvisorScreen(
                         LedgerTextField(
                             value = uiState.customPersonaPrompt,
                             onValueChange = viewModel::updateCustomPersonaPrompt,
-                            label = "自定义分析人设提示词",
-                            placeholder = "例如：像严厉的理财教练，每条建议都要给出每周具体省钱金额",
+                            label = stringResource(R.string.ai_custom_prompt_label),
+                            placeholder = stringResource(R.string.ai_custom_prompt_hint),
                             singleLine = false,
                             minLines = 2,
                             maxLines = 4,
-                            helperText = "自动保存，发送给 AI 时将严格按此风格复盘你的账单"
+                            helperText = stringResource(R.string.ai_custom_prompt_helper)
                         )
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             listOf(
-                                "严厉理财教练" to "像严厉的理财教练，直指冲动消费并给出每周省钱目标金额",
-                                "攒钱买设备规划师" to "以帮我半年攒够买电脑/手机资金为目标，拆解可压缩开销",
-                                "温柔学姐" to "像贴心的学姐，语气温暖有共情，给出轻松易坚持的省钱小习惯"
+                                stringResource(R.string.ai_preset_coach_label) to stringResource(R.string.ai_preset_coach_prompt),
+                                stringResource(R.string.ai_preset_gear_label) to stringResource(R.string.ai_preset_gear_prompt),
+                                stringResource(R.string.ai_preset_senior_label) to stringResource(R.string.ai_preset_senior_prompt)
                             ).forEach { (chipLabel, promptText) ->
                                 FilterPill(
                                     label = chipLabel,
@@ -389,7 +389,7 @@ fun AiAdvisorScreen(
                 verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s16)
             ) {
                 Text(
-                    text = "正在分析 ${uiState.monthLabel} 账单，约需 15–25 秒…",
+                    text = stringResource(R.string.ai_analyzing_month_fmt, localizedMonthLabel),
                     style = LedgerTheme.typography.caption,
                     color = colors.textSecondary
                 )
@@ -411,7 +411,7 @@ fun AiAdvisorScreen(
                     onCopyFull = {
                         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                         cm?.setPrimaryClip(ClipData.newPlainText("campus_ledger_ai", report.reportMarkdown))
-                        onShowSnackbar("报告全文已复制")
+                        onShowSnackbar(context.getString(R.string.ai_report_copied))
                     },
                     onShare = {
                         scope.launch {
@@ -425,9 +425,9 @@ fun AiAdvisorScreen(
                                 }.getOrNull()
                             }
                             when {
-                                sharedFile == null -> onShowSnackbar("生成报告分享文件失败")
+                                sharedFile == null -> onShowSnackbar(context.getString(R.string.ai_share_file_failed))
                                 !shareReportFile(context, sharedFile, report.displayTitle) ->
-                                    onShowSnackbar("未能调起系统分享")
+                                    onShowSnackbar(context.getString(R.string.ai_share_launch_failed))
                             }
                         }
                     },
@@ -603,12 +603,12 @@ fun AiAdvisorScreen(
                     .padding(bottom = LedgerSpacing.s24),
                 verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s12)
             ) {
-                LedgerSheetPickerHeader(title = "历史报告", onClose = { showHistorySheet = false })
+                LedgerSheetPickerHeader(title = stringResource(R.string.ai_history_title), onClose = { showHistorySheet = false })
                 if (uiState.reports.isEmpty()) {
                     LedgerEmptyState(
                         icon = Icons.Rounded.QueryStats,
-                        title = "还没有生成过报告",
-                        subtitle = "点击下方「生成分析报告」即可沉淀你的月度消费复盘。"
+                        title = stringResource(R.string.ai_history_empty_title),
+                        subtitle = stringResource(R.string.ai_history_empty_sub)
                     )
                 } else {
                     LazyColumn(
@@ -619,7 +619,10 @@ fun AiAdvisorScreen(
                         item {
                             LedgerCardList {
                                 uiState.reports.forEachIndexed { idx, item ->
-                                    val sourceLabel = if (item.sourceType == "exported_file") "账单文件" else "月度分析"
+                                    val sourceLabel = stringResource(
+                                        if (item.sourceType == "exported_file") R.string.ai_source_badge_file
+                                        else R.string.ai_source_monthly_title
+                                    )
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -651,7 +654,7 @@ fun AiAdvisorScreen(
                                             ) {
                                                 Icon(
                                                     imageVector = Icons.Rounded.Edit,
-                                                    contentDescription = "重命名报告",
+                                                    contentDescription = stringResource(R.string.ai_rename_title),
                                                     tint = colors.textSecondary,
                                                     modifier = Modifier.size(18.dp)
                                                 )
@@ -666,7 +669,7 @@ fun AiAdvisorScreen(
                                             ) {
                                                 Icon(
                                                     imageVector = Icons.Rounded.DeleteOutline,
-                                                    contentDescription = "删除报告",
+                                                    contentDescription = stringResource(R.string.ai_delete_title),
                                                     tint = colors.danger,
                                                     modifier = Modifier.size(18.dp)
                                                 )
@@ -694,7 +697,7 @@ fun AiAdvisorScreen(
             shape = LedgerShapes.dialog,
             title = {
                 Text(
-                    text = "重命名报告",
+                    text = stringResource(R.string.ai_rename_title),
                     style = LedgerTheme.typography.barTitle,
                     color = colors.textPrimary
                 )
@@ -704,9 +707,9 @@ fun AiAdvisorScreen(
                     LedgerTextField(
                         value = renameInput,
                         onValueChange = { if (it.length <= 64) renameInput = it },
-                        label = "报告标题",
-                        placeholder = "例如：12 月食堂复盘",
-                        helperText = "1–64 个字符，保存后可在历史报告中看到"
+                        label = stringResource(R.string.ai_report_title_label),
+                        placeholder = stringResource(R.string.ai_report_title_hint),
+                        helperText = stringResource(R.string.ai_report_title_helper)
                     )
                 }
             },
@@ -719,12 +722,12 @@ fun AiAdvisorScreen(
                         }
                     }
                 ) {
-                    Text("保存", style = LedgerTheme.typography.label, color = colors.brand)
+                    Text(stringResource(R.string.common_save), style = LedgerTheme.typography.label, color = colors.brand)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { renamingReport = null }) {
-                    Text("取消", style = LedgerTheme.typography.body, color = colors.textSecondary)
+                    Text(stringResource(R.string.common_cancel), style = LedgerTheme.typography.body, color = colors.textSecondary)
                 }
             }
         )
@@ -738,14 +741,14 @@ fun AiAdvisorScreen(
             shape = LedgerShapes.dialog,
             title = {
                 Text(
-                    text = "删除报告",
+                    text = stringResource(R.string.ai_delete_title),
                     style = LedgerTheme.typography.barTitle,
                     color = colors.textPrimary
                 )
             },
             text = {
                 Text(
-                    text = "删除后无法恢复该条消费复盘，确定删除「${report.displayTitle}」？",
+                    text = stringResource(R.string.ai_delete_body_fmt, report.displayTitle),
                     style = LedgerTheme.typography.bodySmall,
                     color = colors.textSecondary
                 )
@@ -758,12 +761,12 @@ fun AiAdvisorScreen(
                         }
                     }
                 ) {
-                    Text("删除", style = LedgerTheme.typography.label, color = colors.danger)
+                    Text(stringResource(R.string.common_delete), style = LedgerTheme.typography.label, color = colors.danger)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { deletingReport = null }) {
-                    Text("取消", style = LedgerTheme.typography.body, color = colors.textSecondary)
+                    Text(stringResource(R.string.common_cancel), style = LedgerTheme.typography.body, color = colors.textSecondary)
                 }
             }
         )
@@ -847,7 +850,7 @@ private fun EditorialReportSection(
                 IconButton(onClick = onRename) {
                     Icon(
                         imageVector = Icons.Rounded.Edit,
-                        contentDescription = "重命名报告",
+                        contentDescription = stringResource(R.string.ai_rename_title),
                         tint = colors.textSecondary,
                         modifier = Modifier.size(18.dp)
                     )
@@ -857,7 +860,7 @@ private fun EditorialReportSection(
                 IconButton(onClick = onDelete) {
                     Icon(
                         imageVector = Icons.Rounded.DeleteOutline,
-                        contentDescription = "删除报告",
+                        contentDescription = stringResource(R.string.ai_delete_title),
                         tint = colors.danger,
                         modifier = Modifier.size(18.dp)
                     )
@@ -877,7 +880,7 @@ private fun EditorialReportSection(
         }
         if (maskedMarkdown.isBlank()) {
             LedgerBanner(
-                title = "该条历史报告正文为空（可能是上游模型当时返回异常），点击下方「重新生成」即可重新获取。",
+                title = stringResource(R.string.ai_empty_report_banner),
                 tone = BannerTone.Warning
             )
         } else {
@@ -995,24 +998,24 @@ private fun EditorialReportSection(
             horizontalArrangement = Arrangement.spacedBy(LedgerSpacing.s12)
         ) {
             LedgerOutlineButton(
-                text = "复制全文",
+                text = stringResource(R.string.ai_copy_full_btn),
                 onClick = onCopyFull,
                 modifier = Modifier.weight(1f)
             )
             LedgerOutlineButton(
-                text = "分享",
+                text = stringResource(R.string.common_share),
                 onClick = onShare,
                 modifier = Modifier.weight(1f)
             )
             LedgerOutlineButton(
-                text = "重新生成",
+                text = stringResource(R.string.ai_regenerate_btn),
                 onClick = onRegenerate,
                 modifier = Modifier.weight(1f)
             )
         }
 
         Text(
-            text = "AI 生成内容仅供参考，所有金额均来自你的账单统计。",
+            text = stringResource(R.string.ai_disclaimer),
             style = LedgerTheme.typography.caption,
             color = colors.textTertiary,
             textAlign = TextAlign.Center,
@@ -1073,6 +1076,6 @@ private fun shareReportFile(context: Context, file: File, title: String): Boolea
         putExtra(Intent.EXTRA_SUBJECT, title)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
-    context.startActivity(Intent.createChooser(shareIntent, "分享 AI 报告"))
+    context.startActivity(Intent.createChooser(shareIntent, context.getString(R.string.ai_share_chooser)))
     true
 }.getOrDefault(false)

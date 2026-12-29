@@ -78,6 +78,7 @@ import com.campusledger.app.ui.components.SkeletonBox
 import com.campusledger.app.ui.components.TopBarRefreshButton
 import com.campusledger.app.ui.components.TransactionAmountText
 import com.campusledger.app.ui.components.TrendBadge
+import com.campusledger.app.ui.components.formatLocalizedYearMonth
 import com.campusledger.app.ui.planning.SavingsGoalsEntryCard
 import com.campusledger.app.ui.planning.SavingsGoalsSheet
 import com.campusledger.app.ui.planning.SavingsGoalsViewModel
@@ -481,8 +482,9 @@ fun DashboardScreen(
     }
 
     if (showBudgetSheet) {
+        val localizedMonth = formatLocalizedYearMonth(uiState.selectedMonth, LedgerTheme.languageTag)
         BudgetSettingSheet(
-            monthLabel = uiState.monthLabel,
+            monthLabel = localizedMonth,
             initialBudgetCents = uiState.analytics?.budgetLimitCents ?: 0,
             initialWarningPercent = uiState.budgetWarningPercent,
             isSaving = uiState.isSavingBudget,
@@ -495,8 +497,9 @@ fun DashboardScreen(
     }
 
     if (showCategoryBudgetSheet) {
+        val localizedMonth = formatLocalizedYearMonth(uiState.selectedMonth, LedgerTheme.languageTag)
         CategoryBudgetSheet(
-            monthLabel = uiState.monthLabel,
+            monthLabel = localizedMonth,
             budgets = uiState.categoryBudgetOuts,
             expenseCategories = expenseCategories,
             isLoading = uiState.isLoadingCategoryBudgets,
@@ -550,7 +553,9 @@ private fun HeroSummarySection(
             ) {
                 Icon(
                     imageVector = if (hideAmounts) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                    contentDescription = if (hideAmounts) "显示金额" else "隐藏金额",
+                    contentDescription = stringResource(
+                        if (hideAmounts) R.string.dashboard_show_amounts else R.string.dashboard_hide_amounts
+                    ),
                     tint = colors.textTertiary,
                     modifier = Modifier.size(20.dp)
                 )

@@ -231,7 +231,7 @@ fun AddEditBillSheet(
             return
         }
         if (tags.size >= MAX_BILL_TAGS) {
-            tagError = "最多添加 $MAX_BILL_TAGS 个标签"
+            tagError = context.getString(R.string.bill_err_max_tags_fmt, MAX_BILL_TAGS)
             return
         }
         tags = tags + cleaned
@@ -283,12 +283,12 @@ fun AddEditBillSheet(
         if (quickParsing) return
         val text = quickText.trim()
         if (text.isEmpty()) {
-            quickError = "请先输入一句话消费描述"
+            quickError = context.getString(R.string.bill_err_quick_empty)
             return
         }
         val parser = onQuickParse
         if (parser == null) {
-            quickError = "当前页面暂不支持一句话速记"
+            quickError = context.getString(R.string.bill_err_quick_unsupported)
             return
         }
         quickParsing = true
@@ -301,7 +301,7 @@ fun AddEditBillSheet(
                 .onSuccess { response ->
                     when {
                         response.items.isEmpty() -> {
-                            quickError = "没有识别出账单，换种说法试试，例如「午饭 15 元」"
+                            quickError = context.getString(R.string.bill_err_quick_no_match)
                         }
                         response.items.size == 1 -> {
                             quickResponse = response
@@ -315,7 +315,7 @@ fun AddEditBillSheet(
                     }
                 }
                 .onFailure { error ->
-                    quickError = error.message ?: "解析失败，请稍后重试"
+                    quickError = error.message ?: context.getString(R.string.bill_err_quick_parse_failed)
                 }
         }
     }
@@ -328,12 +328,12 @@ fun AddEditBillSheet(
             .map { it.toBillCreateRequest() }
             .filter { it.amountCents > 0 }
         if (requests.isEmpty()) {
-            quickError = "请至少勾选一笔金额大于 0 的账单"
+            quickError = context.getString(R.string.bill_err_quick_select_one)
             return
         }
         val batch = onBatchCreate
         if (batch == null) {
-            quickError = "当前页面暂不支持批量入账"
+            quickError = context.getString(R.string.bill_err_batch_unsupported)
             return
         }
         quickBatchSaving = true
@@ -343,7 +343,7 @@ fun AddEditBillSheet(
             result
                 .onSuccess { onDismiss() }
                 .onFailure { error ->
-                    quickError = error.message ?: "批量入账失败"
+                    quickError = error.message ?: context.getString(R.string.bill_err_batch_failed)
                 }
         }
     }
@@ -359,14 +359,14 @@ fun AddEditBillSheet(
                 errorMessage = if (activeBillCurrency.isZeroDecimal) {
                     context.getString(R.string.bills_amount_hint_0dec)
                 } else {
-                    "请输入大于 0 的金额，最多两位小数"
+                    context.getString(R.string.bill_err_invalid_amount)
                 }
             }
             trimmedCategory.isEmpty() -> {
-                errorMessage = "请选择一个分类"
+                errorMessage = context.getString(R.string.bill_err_choose_category)
             }
             dateText.isNotEmpty() && !isValidDate(dateText) -> {
-                errorMessage = "日期格式应为 YYYY-MM-DD"
+                errorMessage = context.getString(R.string.bill_err_date_format)
             }
             else -> {
                 errorMessage = null
@@ -447,7 +447,7 @@ fun AddEditBillSheet(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "一句话 AI 速记",
+                                text = stringResource(R.string.bill_quick_title),
                                 style = LedgerTheme.typography.bodySmall.copy(
                                     fontWeight = FontWeight.SemiBold
                                 ),
@@ -456,11 +456,10 @@ fun AddEditBillSheet(
                             )
                             quickResponse?.let { response ->
                                 LedgerBadge(
-                                    text = if (response.engineUsed == "ai") {
-                                        "AI 解析"
-                                    } else {
-                                        "本地规则解析"
-                                    },
+                                    text = stringResource(
+                                        if (response.engineUsed == "ai") R.string.bill_quick_badge_ai
+                                        else R.string.bill_quick_badge_local
+                                    ),
                                     containerColor = colors.brandContainer,
                                     contentColor = colors.onBrandContainer
                                 )
@@ -472,7 +471,7 @@ fun AddEditBillSheet(
                                 quickText = raw.take(200)
                                 quickError = null
                             },
-                            placeholder = "例：刚在二食堂吃麻辣烫18.5，顺手买了瓶水3块",
+                            placeholder = stringResource(R.string.bill_quick_placeholder),
                             singleLine = false,
                             minLines = 2,
                             maxLines = 3,
@@ -486,7 +485,9 @@ fun AddEditBillSheet(
                                     )
                                 ) {
                                     Text(
-                                        text = if (quickParsing) "解析中…" else "解析",
+                                        text = stringResource(
+                                            if (quickParsing) R.string.bill_quick_parsing else R.string.bill_quick_parse_btn
+                                        ),
                                         style = LedgerTheme.typography.chip,
                                         color = if (quickParsing || quickText.isBlank()) {
                                             colors.textDisabled
@@ -504,7 +505,7 @@ fun AddEditBillSheet(
                             val fallbackReason = response.fallbackReason?.trim().orEmpty()
                             if (fallbackReason.isNotEmpty()) {
                                 Text(
-                                    text = "回退说明：$fallbackReason",
+                                    text = stringResource(R.string.bill_quick_note_fmt, fallbackReason),
                                     style = LedgerTheme.typography.caption,
                                     color = colors.textTertiary
                                 )
@@ -512,7 +513,10 @@ fun AddEditBillSheet(
                             when {
                                 response.items.size == 1 -> {
                                     Text(
-                                        text = "已回填 1 笔账单：${quickDraftSummary(response.items.first())}，核对后点右上角「保存」即可。",
+                                        text = stringResource(
+                                            R.string.bill_quick_single_filled_fmt,
+                                            quickDraftSummary(context, response.items.first(), activeBillCurrency)
+                                        ),
                                         style = LedgerTheme.typography.bodySmall,
                                         color = colors.textSecondary
                                     )
@@ -520,7 +524,7 @@ fun AddEditBillSheet(
 
                                 response.items.size >= 2 -> {
                                     Text(
-                                        text = "识别出 ${response.items.size} 笔草稿，可勾选后一键全部入账，或点某笔单独填入下方表单编辑。",
+                                        text = stringResource(R.string.bill_quick_multi_found_fmt, response.items.size),
                                         style = LedgerTheme.typography.bodySmall,
                                         color = colors.textSecondary
                                     )
@@ -557,7 +561,7 @@ fun AddEditBillSheet(
                                                     )
                                                 )
                                                 Text(
-                                                    text = quickDraftSummary(item),
+                                                    text = quickDraftSummary(context, item, activeBillCurrency),
                                                     style = LedgerTheme.typography.bodySmall,
                                                     color = colors.textPrimary,
                                                     maxLines = 2,
@@ -568,7 +572,7 @@ fun AddEditBillSheet(
                                         }
                                     }
                                     LedgerPrimaryButton(
-                                        text = "一键全部入账（${quickSelected.size} 笔）",
+                                        text = stringResource(R.string.bill_quick_save_all_fmt, quickSelected.size),
                                         onClick = { submitSelectedQuickDrafts() },
                                         enabled = quickSelected.isNotEmpty() &&
                                             !quickBatchSaving && !isSaving,
@@ -585,13 +589,21 @@ fun AddEditBillSheet(
 
             // OCR 自动填单条 / 快捷入口
             if (!isEditing && ocrDraft != null) {
-                val modeLabel = if (ocrDraft.detectedMode == "takeout") "外卖截图" else "小票识别"
+                val modeLabel = stringResource(
+                    if (ocrDraft.detectedMode == "takeout") R.string.settings_ocr_mode_takeout
+                    else R.string.settings_ocr_mode_receipt
+                )
                 val diffSubtitle = ocrDraft.diffCents
                     ?.takeIf { abs(it) > 0 }
-                    ?.let { "明细与实付差额 ${AmountFormatter.formatAbsolute(it)}，请核对实付金额" }
+                    ?.let {
+                        stringResource(
+                            R.string.bill_ocr_diff_sub_fmt,
+                            AmountFormatter.formatAbsolute(it, currency = activeBillCurrency)
+                        )
+                    }
                 LedgerBanner(
-                    title = "已通过 $modeLabel 自动填写（${ocrDraft.recognizedItemCount} 项）",
-                    subtitle = diffSubtitle ?: "核对金额、分类与备注后点右上角保存即可",
+                    title = stringResource(R.string.bill_ocr_filled_title_fmt, modeLabel, ocrDraft.recognizedItemCount),
+                    subtitle = diffSubtitle ?: stringResource(R.string.bill_ocr_filled_sub),
                     tone = if (diffSubtitle != null) BannerTone.Warning else BannerTone.Success
                 )
             } else if (!isEditing && onRequestOcr != null) {
@@ -619,7 +631,7 @@ fun AddEditBillSheet(
                             modifier = Modifier.size(18.dp)
                         )
                         Text(
-                            text = "扫小票或外卖截图自动填写",
+                            text = stringResource(R.string.bill_ocr_entry_cta),
                             style = LedgerTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                             color = colors.onBrandContainer,
                             modifier = Modifier.weight(1f)
@@ -763,14 +775,14 @@ fun AddEditBillSheet(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "分类",
+                        text = stringResource(R.string.bill_category_label),
                         style = LedgerTheme.typography.groupHeader,
                         color = colors.textSecondary,
                         modifier = Modifier.weight(1f)
                     )
                     if (customCategories.isNotEmpty()) {
                         Text(
-                            text = "长按自定义分类可删除",
+                            text = stringResource(R.string.bill_custom_cat_longpress_hint),
                             style = LedgerTheme.typography.caption,
                             color = colors.textTertiary
                         )
@@ -784,7 +796,7 @@ fun AddEditBillSheet(
                             add(CategoryCell(c.name, customId = c.id))
                         }
                     }
-                    add(CategoryCell("自定义", isAdd = true))
+                    add(CategoryCell("__custom__", isAdd = true))
                 }
 
                 val rows = cells.chunked(4)
@@ -818,13 +830,13 @@ fun AddEditBillSheet(
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Rounded.Add,
-                                                contentDescription = "自定义分类",
+                                                contentDescription = stringResource(R.string.bill_custom_cat_desc),
                                                 tint = colors.textSecondary,
                                                 modifier = Modifier.size(20.dp)
                                             )
                                         }
                                         Text(
-                                            text = "自定义",
+                                            text = stringResource(R.string.common_custom),
                                             style = LedgerTheme.typography.caption,
                                             color = colors.textSecondary,
                                             maxLines = 1
@@ -880,9 +892,9 @@ fun AddEditBillSheet(
             // 详情分组（fieldFill 块，行内右对齐输入）
             LedgerCardInset(contentPadding = PaddingValues(0.dp)) {
                 InlineDetailRow(
-                    label = "消费项目",
+                    label = stringResource(R.string.bill_field_item),
                     value = itemDesc,
-                    placeholder = "例如：食堂午饭、瑞幸拿铁",
+                    placeholder = stringResource(R.string.bill_field_item_hint),
                     onValueChange = {
                         itemDesc = it
                         errorMessage = null
@@ -890,7 +902,7 @@ fun AddEditBillSheet(
                 )
                 LedgerHairlineDivider(startIndent = 16.dp)
                 InlineDetailRow(
-                    label = "日期",
+                    label = stringResource(R.string.bill_field_date),
                     value = occurredAtText,
                     placeholder = "YYYY-MM-DD",
                     onValueChange = {
@@ -907,13 +919,13 @@ fun AddEditBillSheet(
                     val todayStr = remember { LocalDate.now().toString() }
                     val yesterdayStr = remember { LocalDate.now().minusDays(1).toString() }
                     FilterPill(
-                        label = "今天",
+                        label = stringResource(R.string.bills_day_today),
                         selected = occurredAtText == todayStr,
                         height = 28.dp,
                         onClick = { occurredAtText = todayStr }
                     )
                     FilterPill(
-                        label = "昨天",
+                        label = stringResource(R.string.bills_day_yesterday),
                         selected = occurredAtText == yesterdayStr,
                         height = 28.dp,
                         onClick = { occurredAtText = yesterdayStr }
@@ -921,16 +933,16 @@ fun AddEditBillSheet(
                 }
                 LedgerHairlineDivider(startIndent = 16.dp)
                 InlineDetailRow(
-                    label = "商户",
+                    label = stringResource(R.string.bill_field_merchant),
                     value = merchant,
-                    placeholder = "选填（如：麦当劳）",
+                    placeholder = stringResource(R.string.bill_field_merchant_hint),
                     onValueChange = { merchant = it }
                 )
                 LedgerHairlineDivider(startIndent = 16.dp)
                 InlineDetailRow(
-                    label = "备注",
+                    label = stringResource(R.string.bill_field_note),
                     value = note,
-                    placeholder = "添加备注",
+                    placeholder = stringResource(R.string.bill_field_note_hint),
                     onValueChange = { note = it }
                 )
             }
@@ -942,7 +954,7 @@ fun AddEditBillSheet(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "标签",
+                        text = stringResource(R.string.bill_field_tags),
                         style = LedgerTheme.typography.groupHeader,
                         color = colors.textSecondary,
                         modifier = Modifier.weight(1f)
@@ -972,7 +984,7 @@ fun AddEditBillSheet(
                         }
                     }
                     Text(
-                        text = "点击已选标签可移除",
+                        text = stringResource(R.string.bill_tag_remove_hint),
                         style = LedgerTheme.typography.caption,
                         color = colors.textTertiary
                     )
@@ -981,7 +993,7 @@ fun AddEditBillSheet(
                 LedgerTextField(
                     value = tagInput,
                     onValueChange = ::onTagInputChange,
-                    placeholder = "输入标签，逗号或回车添加（如：夜宵、AA）",
+                    placeholder = stringResource(R.string.bill_tag_input_hint),
                     errorText = tagError,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(
@@ -999,7 +1011,7 @@ fun AddEditBillSheet(
                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
                         ) {
                             Text(
-                                text = "添加",
+                                text = stringResource(R.string.common_add),
                                 style = LedgerTheme.typography.chip,
                                 color = colors.brand
                             )
@@ -1010,7 +1022,7 @@ fun AddEditBillSheet(
                 val suggestions = availableTags.filter { it !in tags }.take(12)
                 if (suggestions.isNotEmpty()) {
                     Text(
-                        text = "已有标签",
+                        text = stringResource(R.string.bill_tag_existing),
                         style = LedgerTheme.typography.caption,
                         color = colors.textTertiary
                     )
@@ -1034,17 +1046,22 @@ fun AddEditBillSheet(
             if (isEditing && existingBill != null) {
                 val targetMerchant = merchant.trim().ifBlank { existingBill.merchant }
                 if (targetMerchant.isNotBlank()) {
+                    val displayCatName = if (category.isBlank()) {
+                        stringResource(R.string.bill_merchant_rule_default_cat)
+                    } else {
+                        CategoryLocalization.displayCategory(context, category)
+                    }
                     LedgerCardInset(contentPadding = PaddingValues(14.dp)) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "以后「$targetMerchant」都记为 ${category.ifBlank { "当前分类" }}",
+                                        text = stringResource(R.string.bill_merchant_rule_fmt, targetMerchant, displayCatName),
                                         style = LedgerTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                                         color = colors.textPrimary
                                     )
                                     Text(
-                                        text = "下次导入或识别该商户时自动归类",
+                                        text = stringResource(R.string.bill_merchant_rule_sub),
                                         style = LedgerTheme.typography.caption,
                                         color = colors.textSecondary
                                     )
@@ -1074,7 +1091,7 @@ fun AddEditBillSheet(
                                         )
                                     )
                                     Text(
-                                        text = "同时更新历史相同商户的账单分类",
+                                        text = stringResource(R.string.bill_merchant_rule_history),
                                         style = LedgerTheme.typography.bodySmall,
                                         color = colors.textSecondary
                                     )
@@ -1088,7 +1105,7 @@ fun AddEditBillSheet(
                     Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                         TextButton(onClick = { showDeleteConfirm = true }) {
                             Text(
-                                text = "删除这笔账单",
+                                text = stringResource(R.string.bill_delete_this),
                                 style = LedgerTheme.typography.label,
                                 color = colors.danger
                             )
@@ -1124,7 +1141,9 @@ fun AddEditBillSheet(
             shape = LedgerShapes.dialog,
             title = {
                 Text(
-                    text = if (direction == "income") "新建收入分类" else "新建支出分类",
+                    text = stringResource(
+                        if (direction == "income") R.string.bill_new_cat_income else R.string.bill_new_cat_expense
+                    ),
                     style = LedgerTheme.typography.barTitle,
                     color = colors.textPrimary
                 )
@@ -1136,7 +1155,7 @@ fun AddEditBillSheet(
                         newCategoryName = it
                         categoryDialogError = null
                     },
-                    placeholder = "例如：社团活动、宠物、数码",
+                    placeholder = stringResource(R.string.bill_new_cat_hint),
                     errorText = categoryDialogError
                 )
             },
@@ -1145,7 +1164,7 @@ fun AddEditBillSheet(
                     onClick = {
                         val trimmed = newCategoryName.trim()
                         if (trimmed.isEmpty() || trimmed.length > 20) {
-                            categoryDialogError = "分类名称需为 1–20 个字符"
+                            categoryDialogError = context.getString(R.string.bill_new_cat_len_err)
                         } else {
                             showCategoryDialog = false
                             onCreateCategory(direction, trimmed) { createdName ->
@@ -1154,12 +1173,12 @@ fun AddEditBillSheet(
                         }
                     }
                 ) {
-                    Text("创建", style = LedgerTheme.typography.label, color = colors.brand)
+                    Text(stringResource(R.string.common_create), style = LedgerTheme.typography.label, color = colors.brand)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showCategoryDialog = false }) {
-                    Text("取消", style = LedgerTheme.typography.body, color = colors.textSecondary)
+                    Text(stringResource(R.string.common_cancel), style = LedgerTheme.typography.body, color = colors.textSecondary)
                 }
             }
         )
@@ -1170,10 +1189,10 @@ fun AddEditBillSheet(
             onDismissRequest = { pendingDeleteCategoryId = null },
             containerColor = colors.sheet,
             shape = LedgerShapes.dialog,
-            title = { Text("删除自定义分类", style = LedgerTheme.typography.barTitle, color = colors.textPrimary) },
+            title = { Text(stringResource(R.string.bill_delete_cat_title), style = LedgerTheme.typography.barTitle, color = colors.textPrimary) },
             text = {
                 Text(
-                    text = "删除后不影响已有账单的分类名称，确定删除吗？",
+                    text = stringResource(R.string.bill_delete_cat_body),
                     style = LedgerTheme.typography.bodySmall,
                     color = colors.textSecondary
                 )
@@ -1185,26 +1204,27 @@ fun AddEditBillSheet(
                         onDeleteCategory(catId)
                     }
                 ) {
-                    Text("删除", style = LedgerTheme.typography.label, color = colors.danger)
+                    Text(stringResource(R.string.common_delete), style = LedgerTheme.typography.label, color = colors.danger)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { pendingDeleteCategoryId = null }) {
-                    Text("取消", style = LedgerTheme.typography.body, color = colors.textSecondary)
+                    Text(stringResource(R.string.common_cancel), style = LedgerTheme.typography.body, color = colors.textSecondary)
                 }
             }
         )
     }
 
     if (showDeleteConfirm && existingBill != null && onDeleteBill != null) {
+        val billLabel = existingBill.itemDesc.ifBlank { CategoryLocalization.displayCategory(context, existingBill.category) }
         AlertDialog(
             onDismissRequest = { showDeleteConfirm = false },
             containerColor = colors.sheet,
             shape = LedgerShapes.dialog,
-            title = { Text("删除账单", style = LedgerTheme.typography.barTitle, color = colors.textPrimary) },
+            title = { Text(stringResource(R.string.bill_delete_title), style = LedgerTheme.typography.barTitle, color = colors.textPrimary) },
             text = {
                 Text(
-                    text = "确定删除「${existingBill.itemDesc.ifBlank { existingBill.category }}」这笔账单吗？删除后无法恢复。",
+                    text = stringResource(R.string.bill_delete_body_fmt, billLabel),
                     style = LedgerTheme.typography.bodySmall,
                     color = colors.textSecondary
                 )
@@ -1216,12 +1236,12 @@ fun AddEditBillSheet(
                         onDeleteBill(existingBill.id)
                     }
                 ) {
-                    Text("删除", style = LedgerTheme.typography.label, color = colors.danger)
+                    Text(stringResource(R.string.common_delete), style = LedgerTheme.typography.label, color = colors.danger)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showDeleteConfirm = false }) {
-                    Text("取消", style = LedgerTheme.typography.body, color = colors.textSecondary)
+                    Text(stringResource(R.string.common_cancel), style = LedgerTheme.typography.body, color = colors.textSecondary)
                 }
             }
         )
@@ -1247,7 +1267,9 @@ private fun InlineDetailRow(
             text = label,
             style = LedgerTheme.typography.body,
             color = colors.textSecondary,
-            modifier = Modifier.width(76.dp)
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.width(88.dp)
         )
         BasicTextField(
             value = value,
@@ -1282,16 +1304,22 @@ private fun isValidDate(text: String): Boolean {
     return runCatching { LocalDate.parse(text) }.isSuccess
 }
 
-private fun quickDraftSummary(item: QuickParseItem): String {
+private fun quickDraftSummary(
+    context: android.content.Context,
+    item: QuickParseItem,
+    currency: com.campusledger.app.core.CurrencySpec
+): String {
     val sign = if (item.direction.trim().lowercase() == "income") "+" else "-"
-    val amount = MoneyFormat.formatCents(
-        PlanningFormatters.toIntCents(item.amountCents.coerceAtLeast(0L))
+    val amount = AmountFormatter.formatAbsolute(
+        PlanningFormatters.toIntCents(item.amountCents.coerceAtLeast(0L)),
+        currency = currency
     )
+    val localizedCat = item.category.trim().let { if (it.isNotEmpty()) CategoryLocalization.displayCategory(context, it) else "" }
     val title = item.merchant.trim()
         .ifBlank { item.itemDesc.trim() }
-        .ifBlank { item.category.trim() }
-        .ifBlank { "未命名账单" }
-    val categoryPart = item.category.trim()
+        .ifBlank { localizedCat }
+        .ifBlank { context.getString(R.string.bill_unnamed) }
+    val categoryPart = localizedCat
         .takeIf { it.isNotEmpty() && it != title }
         ?.let { " · $it" }
         .orEmpty()

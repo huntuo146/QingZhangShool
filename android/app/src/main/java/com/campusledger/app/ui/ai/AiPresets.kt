@@ -1,6 +1,8 @@
 package com.campusledger.app.ui.ai
 
+import com.campusledger.app.R
 import com.campusledger.app.core.AppPreferences
+import com.campusledger.app.core.AppStrings
 import com.campusledger.app.core.UrlNormalizer
 import com.campusledger.app.data.remote.dto.AiAnalyzeRequest
 
@@ -123,17 +125,53 @@ object AiPresets {
     fun findById(id: String): AiProviderPreset =
         all.firstOrNull { it.id == id } ?: all.first()
 
-    fun personaLabel(id: String): String =
-        personas.firstOrNull { it.id == id }?.label ?: "客观理性"
+    fun localizedProviderName(preset: AiProviderPreset): String = when (preset.id) {
+        ID_QWEN -> AppStrings.get(R.string.ai_provider_qwen, preset.displayName)
+        ID_GLM -> AppStrings.get(R.string.ai_provider_glm, preset.displayName)
+        ID_SILICONFLOW -> AppStrings.get(R.string.ai_provider_siliconflow, preset.displayName)
+        ID_OLLAMA -> AppStrings.get(R.string.ai_provider_ollama, preset.displayName)
+        ID_CUSTOM -> AppStrings.get(R.string.ai_provider_custom, preset.displayName)
+        else -> preset.displayName
+    }
 
-    fun reasoningEffortLabel(effort: String): String =
-        reasoningEfforts.firstOrNull { it.first == effort }?.second ?: "中"
+    fun localizedProviderHint(preset: AiProviderPreset): String = when (preset.id) {
+        ID_OLLAMA -> AppStrings.get(R.string.ai_provider_ollama_hint, preset.hint)
+        ID_CUSTOM -> AppStrings.get(R.string.ai_provider_custom_hint, preset.hint)
+        else -> preset.hint
+    }
+
+    fun personaLabel(id: String): String = when (id) {
+        PERSONA_GENTLE -> AppStrings.get(R.string.ai_persona_gentle, "温和")
+        PERSONA_ROAST -> AppStrings.get(R.string.ai_persona_roast, "毒舌")
+        PERSONA_CUSTOM -> AppStrings.get(R.string.ai_persona_custom, "自定义")
+        PERSONA_RATIONAL -> AppStrings.get(R.string.ai_persona_rational, "理性")
+        else -> AppStrings.get(R.string.ai_persona_rational, "客观理性")
+    }
+
+    fun reasoningEffortLabel(effort: String): String = when (effort) {
+        EFFORT_LOW -> AppStrings.get(R.string.settings_ai_effort_low, "低")
+        EFFORT_HIGH -> AppStrings.get(R.string.settings_ai_effort_high, "高")
+        EFFORT_MAX -> AppStrings.get(R.string.settings_ai_effort_max, "极限")
+        else -> AppStrings.get(R.string.settings_ai_effort_medium, "中")
+    }
 
     fun reasoningEffortDescription(effort: String): String = when (effort) {
-        EFFORT_LOW -> "低：轻度快速推理，响应最快，适合日常月度速览"
-        EFFORT_HIGH -> "高：深入剖析消费结构与隐形支出，耗时略长"
-        EFFORT_MAX -> "极限：最大思考深度，建议将 Max Tokens 设为 16384 或更高"
-        else -> "中：思考深度与生成速度兼顾（推荐）"
+        EFFORT_LOW -> AppStrings.get(
+            R.string.settings_ai_effort_desc_low,
+            "低：轻度快速推理，响应最快，适合日常月度速览"
+        )
+        EFFORT_HIGH -> AppStrings.get(
+            R.string.settings_ai_effort_desc_high,
+            "高：深入剖析消费结构与隐形支出，耗时略长"
+        )
+        EFFORT_MAX -> AppStrings.get(
+            R.string.settings_ai_effort_desc_max,
+            "极限：最大思考深度，建议将 Max Tokens 设为 16384 或更高"
+        )
+        else -> AppStrings.get(
+            R.string.settings_ai_effort_desc_medium,
+            "中：思考深度与生成速度兼顾（推荐）"
+        )
     }
 
     fun generationSummary(
@@ -142,9 +180,23 @@ object AiPresets {
         maxTokens: Int,
         temperature: Float
     ): String {
-        val thinkPart = if (enableThinking) "思考·${reasoningEffortLabel(reasoningEffort)}" else "关闭思考"
+        val thinkPart = if (enableThinking) {
+            AppStrings.get(
+                R.string.settings_ai_think_on_fmt,
+                "思考·%1\$s",
+                reasoningEffortLabel(reasoningEffort)
+            )
+        } else {
+            AppStrings.get(R.string.settings_ai_think_off, "关闭思考")
+        }
         val tempText = String.format(java.util.Locale.US, "%.1f", temperature)
-        return "$thinkPart · $maxTokens tokens · 温度 $tempText"
+        return AppStrings.get(
+            R.string.settings_ai_gen_summary_fmt,
+            "%1\$s · %2\$d tokens · 温度 %3\$s",
+            thinkPart,
+            maxTokens,
+            tempText
+        )
     }
 
     /**
@@ -203,7 +255,7 @@ object AiPresets {
         }
 
         val baseUrl = normalizedBaseUrl(prefs) ?: return AiAnalyzePlan.InvalidConfig(
-            "AI Base URL 无效，请填写合法的 http/https 地址"
+            AppStrings.get(R.string.ai_err_invalid_base_url, "AI Base URL 无效，请填写合法的 http/https 地址")
         )
 
         return AiAnalyzePlan.Ready(
@@ -251,7 +303,9 @@ object AiPresets {
         }
 
         val baseUrl = normalizedBaseUrl(prefs)
-            ?: return AiFileAnalyzeConfig.InvalidConfig("AI Base URL 无效，请填写合法的 http/https 地址")
+            ?: return AiFileAnalyzeConfig.InvalidConfig(
+                AppStrings.get(R.string.ai_err_invalid_base_url, "AI Base URL 无效，请填写合法的 http/https 地址")
+            )
 
         return AiFileAnalyzeConfig.Ready(
             baseUrl = baseUrl,
@@ -333,15 +387,19 @@ object AiPresets {
     fun ocrEngineSummary(prefs: AppPreferences): String {
         val config = resolveVisionOcrConfig(prefs)
         if (config.engine != OCR_ENGINE_AI) {
-            return "仅本地 OCR"
+            return AppStrings.get(R.string.ai_ocr_summary_local, "仅本地 OCR")
         }
         if (prefs.ocrVisionSource.trim() == VISION_SOURCE_CUSTOM) {
             val preset = findById(prefs.ocrVisionPreset)
             val model = config.modelName?.takeIf { it.isNotBlank() }
-                ?: preset.displayName
-            return "AI 视觉（自定义 · $model）"
+                ?: localizedProviderName(preset)
+            return AppStrings.get(
+                R.string.ai_ocr_summary_ai_custom_fmt,
+                "AI 视觉（自定义 · %1\$s）",
+                model
+            )
         }
-        return "AI 视觉（跟随分析模型）"
+        return AppStrings.get(R.string.ai_ocr_summary_ai_follow, "AI 视觉（跟随分析模型）")
     }
 
     // ---------------- 内部 ----------------
@@ -357,11 +415,16 @@ object AiPresets {
     private fun resolveOnlineCredentials(prefs: AppPreferences): AiAnalyzePlan {
         if (prefs.aiApiKey.trim().isEmpty()) {
             return AiAnalyzePlan.MissingApiKey(
-                "尚未配置 AI API Key，可先去设置页填写，或直接生成离线规则简报"
+                AppStrings.get(
+                    R.string.ai_err_missing_key,
+                    "尚未配置 AI API Key，可先去设置页填写，或直接生成离线规则简报"
+                )
             )
         }
         if (prefs.aiModelName.trim().isEmpty()) {
-            return AiAnalyzePlan.InvalidConfig("请填写模型名称，例如 deepseek-chat")
+            return AiAnalyzePlan.InvalidConfig(
+                AppStrings.get(R.string.ai_err_missing_model, "请填写模型名称，例如 deepseek-chat")
+            )
         }
         return AiAnalyzePlan.Ready(AiAnalyzeRequest())
     }

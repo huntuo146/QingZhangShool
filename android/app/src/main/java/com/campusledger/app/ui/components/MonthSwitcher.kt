@@ -48,6 +48,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.campusledger.app.R
 import com.campusledger.app.core.AmountFormatter
+import com.campusledger.app.core.AppStrings
 import com.campusledger.app.core.CurrencySpec
 import com.campusledger.app.core.LocaleCatalog
 import com.campusledger.app.core.MoneyFormat
@@ -128,7 +129,7 @@ fun MonthSwitcherBar(
         ) {
             Icon(
                 imageVector = Icons.Rounded.ChevronLeft,
-                contentDescription = "上个月",
+                contentDescription = stringResource(R.string.month_prev_desc),
                 tint = if (canGoPrev) colors.textSecondary else colors.textDisabled,
                 modifier = Modifier.size(20.dp)
             )
@@ -483,9 +484,9 @@ fun BudgetSettingSheet(
                     val cents = MoneyFormat.parseAmountToIntCents(amountText, currency)
                     if (cents == null || cents <= 0) {
                         errorText = if (currency.isZeroDecimal) {
-                            "Please enter a positive whole number"
+                            com.campusledger.app.core.AppStrings.get(R.string.bills_amount_hint_0dec, "请输入正整数金额")
                         } else {
-                            "请输入大于 0 的金额，最多两位小数"
+                            com.campusledger.app.core.AppStrings.get(R.string.bill_err_invalid_amount, "请输入大于 0 的金额，最多两位小数")
                         }
                     } else {
                         onSave(cents, warningPercent)

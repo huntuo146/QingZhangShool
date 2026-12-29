@@ -174,7 +174,7 @@ internal fun UpdateAvailableDialog(
                             }
                             if (useChinaMirror) {
                                 UpdateMetaChip(
-                                    text = "国内镜像加速",
+                                    text = stringResource(R.string.update_mirror_chip),
                                     highlighted = false
                                 )
                             }
@@ -268,10 +268,10 @@ internal fun UpdateAvailableDialog(
                 // 3. 签名不一致友好提示（仅旧随机测试签名升级至固定正式签名时触发）
                 if (signatureMismatchDetected) {
                     LedgerBanner(
-                        title = "检测到旧版为早期测试签名",
-                        subtitle = "本次新包已切换为固定正式签名，直接覆盖安装会被系统拦截。云端账单数据保存在你的账号内，请先卸载旧版再前往浏览器安装新包，此后所有版本均可一键覆盖升级。",
+                        title = stringResource(R.string.update_sig_mismatch_title),
+                        subtitle = stringResource(R.string.update_sig_mismatch_body),
                         tone = BannerTone.Warning,
-                        actionLabel = "浏览器下载",
+                        actionLabel = stringResource(R.string.update_browser_download),
                         onAction = onOpenReleasePage
                     )
                 }
@@ -299,9 +299,9 @@ internal fun UpdateAvailableDialog(
                             )
                             Text(
                                 text = if (progress != null) {
-                                    "正在下载安装包 ${(progress * 100).toInt()}%"
+                                    stringResource(R.string.update_downloading_pct_fmt, (progress * 100).toInt())
                                 } else {
-                                    "正在下载安装包…"
+                                    stringResource(R.string.update_downloading_indet)
                                 },
                                 style = LedgerTheme.typography.caption.copy(
                                     fontWeight = FontWeight.Medium
@@ -344,11 +344,9 @@ internal fun UpdateAvailableDialog(
                     }
                 } else if (!signatureMismatchDetected) {
                     Text(
-                        text = if (useChinaMirror) {
-                            "当前通过国内加速镜像下载，完成后将自动拉起系统安装器。"
-                        } else {
-                            "下载完成后将自动拉起系统安装器，原有账单与本地设置不受影响。"
-                        },
+                        text = stringResource(
+                            if (useChinaMirror) R.string.update_mirror_footer else R.string.update_direct_footer
+                        ),
                         style = LedgerTheme.typography.caption,
                         color = colors.textTertiary
                     )
@@ -359,7 +357,7 @@ internal fun UpdateAvailableDialog(
                     LedgerBanner(
                         title = errorMessage,
                         tone = BannerTone.Danger,
-                        actionLabel = "浏览器下载",
+                        actionLabel = stringResource(R.string.update_browser_download),
                         onAction = onOpenReleasePage
                     )
                 }
@@ -381,7 +379,7 @@ internal fun UpdateAvailableDialog(
                     LedgerPrimaryButton(
                         text = when {
                             isDownloading -> stringResource(R.string.loading)
-                            signatureMismatchDetected -> "仍尝试安装"
+                            signatureMismatchDetected -> stringResource(R.string.update_try_install_anyway)
                             alreadyDownloaded -> stringResource(R.string.update_download_now)
                             errorMessage != null -> stringResource(R.string.retry)
                             else -> stringResource(R.string.update_download_now)
@@ -411,7 +409,7 @@ internal fun UpdateAvailableDialog(
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = "前往 GitHub Release 页面查看",
+                                text = stringResource(R.string.update_open_github_release),
                                 style = LedgerTheme.typography.caption,
                                 color = colors.textTertiary
                             )

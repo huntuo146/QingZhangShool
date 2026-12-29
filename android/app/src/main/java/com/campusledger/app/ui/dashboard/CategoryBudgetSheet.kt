@@ -33,6 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -40,6 +41,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.campusledger.app.R
 import com.campusledger.app.core.AmountFormatter
+import com.campusledger.app.core.CategoryLocalization
 import com.campusledger.app.core.MoneyFormat
 import com.campusledger.app.data.remote.dto.CategoryBudgetOut
 import com.campusledger.app.data.remote.dto.CategoryBudgetProgressOut
@@ -150,6 +152,7 @@ private fun CategoryBudgetProgressRow(item: CategoryBudgetProgressOut) {
     }
     val effectiveRatio = if (item.usedRatio > 0.0) item.usedRatio else ratio.toDouble()
     val statusLabel = PlanningFormatters.categoryBudgetStatusLabel(effectiveRatio, item.status)
+    val context = LocalContext.current
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
@@ -163,7 +166,11 @@ private fun CategoryBudgetProgressRow(item: CategoryBudgetProgressOut) {
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Text(
-                    text = item.category.ifBlank { "未分类" },
+                    text = if (item.category.isBlank()) {
+                        stringResource(R.string.cat_uncategorized)
+                    } else {
+                        CategoryLocalization.displayCategory(context, item.category)
+                    },
                     style = LedgerTheme.typography.listTitle,
                     color = colors.textPrimary,
                     maxLines = 1,
@@ -226,6 +233,8 @@ fun CategoryBudgetSheet(
     modifier: Modifier = Modifier
 ) {
     val colors = LedgerTheme.colors
+    val context = LocalContext.current
+    val activeCurrency = LedgerTheme.currency
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     var selectedCategory by remember { mutableStateOf("") }
@@ -260,28 +269,28 @@ fun CategoryBudgetSheet(
             verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s16)
         ) {
             LedgerSheetPickerHeader(
-                title = "分类子预算 · $monthLabel",
+                title = stringResource(R.string.cat_budget_sheet_title_fmt, monthLabel),
                 onClose = onDismiss
             )
 
             // 已有分类子预算列表
             Column(verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s8)) {
                 Text(
-                    text = "当前月份已设分类上限",
+                    text = stringResource(R.string.cat_budget_existing_header),
                     style = LedgerTheme.typography.groupHeader,
                     color = colors.textSecondary
                 )
                 when {
                     budgets.isEmpty() && isLoading -> {
                         Text(
-                            text = "正在加载已设分类预算…",
+                            text = stringResource(R.string.cat_budget_loading),
                             style = LedgerTheme.typography.bodySmall,
                             color = colors.textSecondary
                         )
                     }
                     budgets.isEmpty() -> {
                         Text(
-                            text = "还没有分类子预算，在下方为高频分类设置上限吧。",
+                            text = stringResource(R.string.cat_budget_none_yet),
                             style = LedgerTheme.typography.bodySmall,
                             color = colors.textSecondary
                         )
@@ -294,10 +303,12 @@ fun CategoryBudgetSheet(
                                         .fillMaxWidth()
                                         .clickable {
                                             selectedCategory = budget.category
-                                            limitText = MoneyFormat.formatCents(
+                                            limitText = AmountFormatter.formatAbsolute(
                                                 PlanningFormatters.toIntCents(budget.limitCents),
-                                                withSymbol = false
-                                            ).removeSuffix(".00")
+                                                withSymbol = false,
+                                                omitZeroDecimals = true,
+                                                currency = activeCurrency
+                                            ).replace(",", "")
                                             errorText = null
                                         }
                                         .padding(horizontal = 16.dp, vertical = 12.dp),
@@ -314,19 +325,25 @@ fun CategoryBudgetSheet(
                                         verticalArrangement = Arrangement.spacedBy(2.dp)
                                     ) {
                                         Text(
-                                            text = budget.category.ifBlank { "未分类" },
+                                            text = if (budget.category.isBlank()) {
+                                                stringResource(R.string.cat_uncategorized)
+                                            } else {
+                                                CategoryLocalization.displayCategory(context, budget.category)
+                                            },
                                             style = LedgerTheme.typography.listTitle,
                                             color = colors.textPrimary,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
-                                            text = "月度上限 ${
+                                            text = stringResource(
+                                                R.string.cat_budget_monthly_limit_fmt,
                                                 AmountFormatter.formatAbsolute(
                                                     PlanningFormatters.toIntCents(budget.limitCents),
-                                                    omitZeroDecimals = true
+                                                    omitZeroDecimals = true,
+                                                    currency = activeCurrency
                                                 )
-                                            }",
+                                            ),
                                             style = LedgerTheme.typography.caption,
                                             color = colors.textSecondary
                                         )
@@ -334,7 +351,7 @@ fun CategoryBudgetSheet(
                                     IconButton(onClick = { onDelete(budget.id) }) {
                                         Icon(
                                             imageVector = Icons.Rounded.DeleteOutline,
-                                            contentDescription = "删除分类预算",
+                                            contentDescription = stringResource(R.string.cat_budget_delete_desc),
                                             tint = colors.danger,
                                             modifier = Modifier.size(18.dp)
                                         )
@@ -352,12 +369,12 @@ fun CategoryBudgetSheet(
             // 新增 / 更新表单
             Column(verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s12)) {
                 Text(
-                    text = "新增 / 更新分类子预算",
+                    text = stringResource(R.string.cat_budget_form_title),
                     style = LedgerTheme.typography.cardTitle,
                     color = colors.textPrimary
                 )
                 Text(
-                    text = "选择分类",
+                    text = stringResource(R.string.cat_budget_pick_category),
                     style = LedgerTheme.typography.groupHeader,
                     color = colors.textSecondary
                 )
@@ -367,7 +384,7 @@ fun CategoryBudgetSheet(
                 ) {
                     chipCategories.forEach { category ->
                         FilterPill(
-                            label = category,
+                            label = CategoryLocalization.displayCategory(context, category),
                             selected = selectedCategory == category,
                             height = 32.dp,
                             onClick = {
@@ -383,21 +400,23 @@ fun CategoryBudgetSheet(
                         limitText = raw.filter { it.isDigit() || it == '.' }.take(10)
                         errorText = null
                     },
-                    label = "月度上限（元）",
-                    placeholder = "如 800",
+                    label = "${stringResource(R.string.cat_budget_limit_label)} (${activeCurrency.code})",
+                    placeholder = stringResource(R.string.cat_budget_limit_hint),
                     errorText = errorText,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = if (activeCurrency.isZeroDecimal) KeyboardType.Number else KeyboardType.Decimal
+                    )
                 )
                 LedgerPrimaryButton(
-                    text = "保存分类预算",
+                    text = stringResource(R.string.cat_budget_save_btn),
                     loading = isSaving,
                     height = 48.dp,
                     onClick = {
                         val category = selectedCategory.trim()
-                        val cents = MoneyFormat.parseYuanToCents(limitText)
+                        val cents = MoneyFormat.parseAmountToIntCents(limitText, activeCurrency)
                         when {
-                            category.isEmpty() -> errorText = "请先选择分类"
-                            cents == null || cents <= 0 -> errorText = "请输入大于 0 的上限金额，最多两位小数"
+                            category.isEmpty() -> errorText = context.getString(R.string.cat_budget_err_pick)
+                            cents == null || cents <= 0 -> errorText = context.getString(R.string.cat_budget_err_limit)
                             else -> {
                                 errorText = null
                                 onSave(category, cents.toLong())

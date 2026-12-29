@@ -3,6 +3,8 @@ package com.campusledger.app.ui.planning
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.campusledger.app.R
+import com.campusledger.app.core.AppStrings
 import com.campusledger.app.data.remote.dto.RecurringRuleCreate
 import com.campusledger.app.data.remote.dto.RecurringRuleOut
 import com.campusledger.app.data.remote.dto.RecurringRulePatch
@@ -59,7 +61,8 @@ class RecurringBillsViewModel(
                 _uiState.update {
                     it.copy(
                         isLoading = false,
-                        errorMessage = error.message ?: "加载周期账单失败"
+                        errorMessage = error.message
+                            ?: AppStrings.get(R.string.vm_rec_err_load, "加载周期账单失败")
                     )
                 }
             }
@@ -114,7 +117,7 @@ class RecurringBillsViewModel(
                             items = sortRules(
                                 listOf(created) + state.items.filterNot { it.id == created.id }
                             ),
-                            snackbarMessage = "已新建周期规则"
+                            snackbarMessage = AppStrings.get(R.string.vm_rec_msg_created, "已新建周期规则")
                         )
                     }
                     onSuccess()
@@ -124,7 +127,8 @@ class RecurringBillsViewModel(
                     _uiState.update {
                         it.copy(
                             isSaving = false,
-                            snackbarMessage = error.message ?: "新建周期规则失败"
+                            snackbarMessage = error.message
+                                ?: AppStrings.get(R.string.vm_rec_err_create, "新建周期规则失败")
                         )
                     }
                 }
@@ -178,7 +182,7 @@ class RecurringBillsViewModel(
                             items = sortRules(
                                 state.items.map { if (it.id == updated.id) updated else it }
                             ),
-                            snackbarMessage = "周期规则已更新"
+                            snackbarMessage = AppStrings.get(R.string.vm_rec_msg_updated, "周期规则已更新")
                         )
                     }
                     onSuccess()
@@ -188,7 +192,8 @@ class RecurringBillsViewModel(
                     _uiState.update {
                         it.copy(
                             isSaving = false,
-                            snackbarMessage = error.message ?: "更新周期规则失败"
+                            snackbarMessage = error.message
+                                ?: AppStrings.get(R.string.vm_rec_err_update, "更新周期规则失败")
                         )
                     }
                 }
@@ -210,7 +215,11 @@ class RecurringBillsViewModel(
                             items = sortRules(
                                 state.items.map { if (it.id == updated.id) updated else it }
                             ),
-                            snackbarMessage = if (nextActive) "已启用周期规则" else "已暂停周期规则"
+                            snackbarMessage = if (nextActive) {
+                                AppStrings.get(R.string.vm_rec_msg_enabled, "已启用周期规则")
+                            } else {
+                                AppStrings.get(R.string.vm_rec_msg_paused, "已暂停周期规则")
+                            }
                         )
                     }
                     loadInternal()
@@ -219,7 +228,8 @@ class RecurringBillsViewModel(
                     _uiState.update {
                         it.copy(
                             isSaving = false,
-                            snackbarMessage = error.message ?: "切换启用状态失败"
+                            snackbarMessage = error.message
+                                ?: AppStrings.get(R.string.vm_rec_err_toggle, "切换启用状态失败")
                         )
                     }
                 }
@@ -236,7 +246,7 @@ class RecurringBillsViewModel(
                         state.copy(
                             isSaving = false,
                             items = state.items.filterNot { it.id == ruleId },
-                            snackbarMessage = "周期规则已删除"
+                            snackbarMessage = AppStrings.get(R.string.vm_rec_msg_deleted, "周期规则已删除")
                         )
                     }
                     loadInternal()
@@ -245,7 +255,8 @@ class RecurringBillsViewModel(
                     _uiState.update {
                         it.copy(
                             isSaving = false,
-                            snackbarMessage = error.message ?: "删除周期规则失败"
+                            snackbarMessage = error.message
+                                ?: AppStrings.get(R.string.vm_rec_err_delete, "删除周期规则失败")
                         )
                     }
                 }
@@ -263,9 +274,13 @@ class RecurringBillsViewModel(
                             isSaving = false,
                             dueCount = 0,
                             snackbarMessage = if (response.createdCount > 0) {
-                                "已一键补记 ${response.createdCount} 笔到期账单"
+                                AppStrings.get(
+                                    R.string.vm_rec_msg_applied_fmt,
+                                    "已一键补记 %1\$d 笔到期账单",
+                                    response.createdCount
+                                )
                             } else {
-                                "暂无到期账单需要补记"
+                                AppStrings.get(R.string.vm_rec_msg_none_due, "暂无到期账单需要补记")
                             }
                         )
                     }
@@ -275,7 +290,8 @@ class RecurringBillsViewModel(
                     _uiState.update {
                         it.copy(
                             isSaving = false,
-                            snackbarMessage = error.message ?: "一键补记失败"
+                            snackbarMessage = error.message
+                                ?: AppStrings.get(R.string.vm_rec_err_apply, "一键补记失败")
                         )
                     }
                 }
@@ -289,12 +305,22 @@ class RecurringBillsViewModel(
             planningRepository.triggerRecurring(ruleId)
                 .onSuccess { bill ->
                     val title = bill.itemDesc.ifBlank {
-                        bill.merchant.ifBlank { bill.category.ifBlank { "固定收支" } }
+                        bill.merchant.ifBlank {
+                            if (bill.category.isNotBlank()) {
+                                AppStrings.displayCategory(bill.category)
+                            } else {
+                                AppStrings.get(R.string.vm_rec_default_title, "固定收支")
+                            }
+                        }
                     }
                     _uiState.update {
                         it.copy(
                             isSaving = false,
-                            snackbarMessage = "已立即记一笔：$title"
+                            snackbarMessage = AppStrings.get(
+                                R.string.vm_rec_msg_triggered_fmt,
+                                "已立即记一笔：%1\$s",
+                                title
+                            )
                         )
                     }
                     loadInternal()
@@ -303,7 +329,8 @@ class RecurringBillsViewModel(
                     _uiState.update {
                         it.copy(
                             isSaving = false,
-                            snackbarMessage = error.message ?: "立即记账失败"
+                            snackbarMessage = error.message
+                                ?: AppStrings.get(R.string.vm_rec_err_trigger, "立即记账失败")
                         )
                     }
                 }

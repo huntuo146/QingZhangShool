@@ -42,12 +42,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.campusledger.app.R
+import com.campusledger.app.core.AmountFormatter
 import com.campusledger.app.core.MoneyFormat
 import com.campusledger.app.data.remote.dto.SavingsGoalOut
 import com.campusledger.app.ui.components.BannerTone
@@ -199,7 +201,7 @@ fun SavingsGoalsEntryCard(
             Spacer(modifier = Modifier.width(6.dp))
             Icon(
                 imageVector = Icons.Rounded.ChevronRight,
-                contentDescription = "查看攒钱心愿单",
+                contentDescription = stringResource(R.string.goals_open_desc),
                 tint = colors.textTertiary,
                 modifier = Modifier.size(20.dp)
             )
@@ -270,14 +272,14 @@ fun SavingsGoalsSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "攒钱心愿单",
+                    text = stringResource(R.string.dashboard_savings_goals),
                     style = LedgerTheme.typography.barTitle,
                     color = colors.textPrimary,
                     modifier = Modifier.weight(1f)
                 )
                 TextButton(onClick = { creatingGoal = true }) {
                     Text(
-                        text = "新建心愿",
+                        text = stringResource(R.string.goals_new_btn),
                         style = LedgerTheme.typography.chip,
                         color = colors.brand
                     )
@@ -288,7 +290,7 @@ fun SavingsGoalsSheet(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
-                        contentDescription = "关闭",
+                        contentDescription = stringResource(R.string.common_close),
                         tint = colors.textSecondary,
                         modifier = Modifier.size(20.dp)
                     )
@@ -299,7 +301,7 @@ fun SavingsGoalsSheet(
                 LedgerBanner(
                     title = message,
                     tone = BannerTone.Danger,
-                    actionLabel = "重试",
+                    actionLabel = stringResource(R.string.retry),
                     onAction = viewModel::refresh
                 )
             }
@@ -321,9 +323,9 @@ fun SavingsGoalsSheet(
                 uiState.goals.isEmpty() -> {
                     LedgerEmptyState(
                         icon = Icons.Rounded.AccountBalanceWallet,
-                        title = "还没有攒钱心愿",
-                        subtitle = "设一个小目标吧，比如「寒假旅行基金」，每次存一点都看得见进度。",
-                        primaryActionText = "新建心愿",
+                        title = stringResource(R.string.goals_empty_title),
+                        subtitle = stringResource(R.string.goals_empty_sub),
+                        primaryActionText = stringResource(R.string.goals_new_btn),
                         onPrimaryAction = { creatingGoal = true }
                     )
                 }
@@ -333,7 +335,7 @@ fun SavingsGoalsSheet(
                     val completedGoals = uiState.goals.filter { it.isCompleted }
                     Column(verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s12)) {
                         if (activeGoals.isNotEmpty()) {
-                            GoalGroupHeader(text = "进行中 · ${activeGoals.size}")
+                            GoalGroupHeader(text = stringResource(R.string.goals_group_active_fmt, activeGoals.size))
                             activeGoals.forEach { goal ->
                                 GoalCard(
                                     goal = goal,
@@ -349,7 +351,7 @@ fun SavingsGoalsSheet(
                             }
                         }
                         if (completedGoals.isNotEmpty()) {
-                            GoalGroupHeader(text = "已达成 · ${completedGoals.size}")
+                            GoalGroupHeader(text = stringResource(R.string.goals_group_done_fmt, completedGoals.size))
                             completedGoals.forEach { goal ->
                                 GoalCard(
                                     goal = goal,
@@ -369,7 +371,7 @@ fun SavingsGoalsSheet(
             }
 
             LedgerPrimaryButton(
-                text = "新建心愿",
+                text = stringResource(R.string.goals_new_btn),
                 onClick = { creatingGoal = true },
                 height = 48.dp,
                 modifier = Modifier.fillMaxWidth()
@@ -428,14 +430,17 @@ fun SavingsGoalsSheet(
             shape = LedgerShapes.dialog,
             title = {
                 Text(
-                    text = "删除心愿",
+                    text = stringResource(R.string.goals_delete_title),
                     style = LedgerTheme.typography.barTitle,
                     color = colors.textPrimary
                 )
             },
             text = {
                 Text(
-                    text = "删除后无法恢复「${goal.name.ifBlank { "未命名心愿" }}」的攒钱记录，确定删除？",
+                    text = stringResource(
+                        R.string.goals_delete_body_fmt,
+                        goal.name.ifBlank { stringResource(R.string.goals_unnamed) }
+                    ),
                     style = LedgerTheme.typography.bodySmall,
                     color = colors.textSecondary
                 )
@@ -448,7 +453,7 @@ fun SavingsGoalsSheet(
                     }
                 ) {
                     Text(
-                        text = "删除",
+                        text = stringResource(R.string.common_delete),
                         style = LedgerTheme.typography.label,
                         color = if (uiState.isSaving) colors.textDisabled else colors.danger
                     )
@@ -460,7 +465,7 @@ fun SavingsGoalsSheet(
                     onClick = { deletingGoal = null }
                 ) {
                     Text(
-                        text = "取消",
+                        text = stringResource(R.string.common_cancel),
                         style = LedgerTheme.typography.body,
                         color = colors.textSecondary
                     )
@@ -504,7 +509,7 @@ private fun GoalCard(
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Text(
-                        text = goal.name.ifBlank { "未命名心愿" },
+                        text = goal.name.ifBlank { stringResource(R.string.goals_unnamed) },
                         style = LedgerTheme.typography.cardTitle,
                         color = colors.textPrimary,
                         maxLines = 1,
@@ -512,7 +517,7 @@ private fun GoalCard(
                     )
                     if (!goal.deadlineDate.isNullOrBlank()) {
                         Text(
-                            text = "截止 ${goal.deadlineDate}",
+                            text = stringResource(R.string.goals_deadline_fmt, goal.deadlineDate),
                             style = LedgerTheme.typography.caption,
                             color = colors.textTertiary
                         )
@@ -575,13 +580,13 @@ private fun GoalCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 LedgerSecondaryButton(
-                    text = "+ 存入",
+                    text = stringResource(R.string.goals_deposit_btn),
                     onClick = onDeposit,
                     height = 38.dp,
                     modifier = Modifier.weight(1f)
                 )
                 LedgerSecondaryButton(
-                    text = "- 取出",
+                    text = stringResource(R.string.goals_withdraw_btn),
                     onClick = onWithdraw,
                     height = 38.dp,
                     modifier = Modifier.weight(1f)
@@ -592,13 +597,13 @@ private fun GoalCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 LedgerOutlineButton(
-                    text = "编辑",
+                    text = stringResource(R.string.common_edit),
                     onClick = onEdit,
                     height = 38.dp,
                     modifier = Modifier.weight(1f)
                 )
                 LedgerOutlineButton(
-                    text = "删除",
+                    text = stringResource(R.string.common_delete),
                     onClick = onDelete,
                     height = 38.dp,
                     modifier = Modifier.weight(1f)
@@ -617,7 +622,11 @@ private fun ContributeDialog(
     onConfirm: (deltaCents: Long) -> Unit
 ) {
     val colors = LedgerTheme.colors
-    val actionLabel = if (target.isDeposit) "存入" else "取出"
+    val context = LocalContext.current
+    val activeCurrency = LedgerTheme.currency
+    val actionLabel = stringResource(
+        if (target.isDeposit) R.string.goals_action_deposit else R.string.goals_action_withdraw
+    )
     var amountText by remember(target.goal.id, target.isDeposit) { mutableStateOf("") }
     var errorText by remember { mutableStateOf<String?>(null) }
 
@@ -627,7 +636,7 @@ private fun ContributeDialog(
         shape = LedgerShapes.dialog,
         title = {
             Text(
-                text = "$actionLabel · ${target.goal.name.ifBlank { "未命名心愿" }}",
+                text = "$actionLabel · ${target.goal.name.ifBlank { stringResource(R.string.goals_unnamed) }}",
                 style = LedgerTheme.typography.barTitle,
                 color = colors.textPrimary,
                 maxLines = 1,
@@ -641,7 +650,7 @@ private fun ContributeDialog(
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
-                        text = "当前已存",
+                        text = stringResource(R.string.goals_current_saved),
                         style = LedgerTheme.typography.caption,
                         color = colors.textSecondary
                     )
@@ -658,18 +667,21 @@ private fun ContributeDialog(
                         amountText = raw.filter { it.isDigit() || it == '.' }.take(10)
                         errorText = null
                     },
-                    label = "${actionLabel}金额（元）",
-                    placeholder = "如 50",
+                    label = "${stringResource(R.string.goals_action_amount_fmt, actionLabel)} (${activeCurrency.code})",
+                    placeholder = stringResource(R.string.goals_amount_hint),
                     errorText = errorText,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = if (activeCurrency.isZeroDecimal) KeyboardType.Number else KeyboardType.Decimal
+                    )
                 )
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    listOf("50" to "+¥50", "100" to "+¥100", "500" to "+¥500").forEach { (raw, label) ->
+                    val sym = activeCurrency.symbol.trim()
+                    listOf("50", "100", "500").forEach { raw ->
                         FilterPill(
-                            label = label,
+                            label = "+$sym$raw",
                             selected = amountText == raw,
                             height = 32.dp,
                             onClick = {
@@ -685,9 +697,9 @@ private fun ContributeDialog(
             TextButton(
                 enabled = !isSaving,
                 onClick = {
-                    val cents = MoneyFormat.parseYuanToCents(amountText)
+                    val cents = MoneyFormat.parseAmountToIntCents(amountText, activeCurrency)
                     if (cents == null || cents <= 0) {
-                        errorText = "请输入大于 0 的金额，最多两位小数"
+                        errorText = context.getString(R.string.bill_err_invalid_amount)
                     } else {
                         errorText = null
                         onConfirm(if (target.isDeposit) cents.toLong() else -cents.toLong())
@@ -704,7 +716,7 @@ private fun ContributeDialog(
         dismissButton = {
             TextButton(onClick = onDismiss, enabled = !isSaving) {
                 Text(
-                    text = "取消",
+                    text = stringResource(R.string.common_cancel),
                     style = LedgerTheme.typography.body,
                     color = colors.textSecondary
                 )
@@ -727,6 +739,8 @@ private fun GoalFormDialog(
     ) -> Unit
 ) {
     val colors = LedgerTheme.colors
+    val context = LocalContext.current
+    val activeCurrency = LedgerTheme.currency
     val isEdit = initial != null
 
     var name by remember(initial?.id) { mutableStateOf(initial?.name.orEmpty()) }
@@ -735,10 +749,12 @@ private fun GoalFormDialog(
             initial?.targetCents
                 ?.takeIf { it > 0L }
                 ?.let {
-                    MoneyFormat.formatCents(
+                    AmountFormatter.formatAbsolute(
                         PlanningFormatters.toIntCents(it),
-                        withSymbol = false
-                    ).removeSuffix(".00")
+                        withSymbol = false,
+                        omitZeroDecimals = true,
+                        currency = activeCurrency
+                    ).replace(",", "")
                 }
                 .orEmpty()
         )
@@ -758,7 +774,7 @@ private fun GoalFormDialog(
         shape = LedgerShapes.dialog,
         title = {
             Text(
-                text = if (isEdit) "编辑心愿" else "新建心愿",
+                text = stringResource(if (isEdit) R.string.goals_edit_title else R.string.goals_new_btn),
                 style = LedgerTheme.typography.barTitle,
                 color = colors.textPrimary
             )
@@ -779,8 +795,8 @@ private fun GoalFormDialog(
                             nameError = null
                         }
                     },
-                    label = "心愿名称",
-                    placeholder = "如：寒假旅行基金",
+                    label = stringResource(R.string.goals_name_label),
+                    placeholder = stringResource(R.string.goals_name_hint),
                     errorText = nameError
                 )
                 LedgerTextField(
@@ -789,10 +805,12 @@ private fun GoalFormDialog(
                         targetText = raw.filter { it.isDigit() || it == '.' }.take(10)
                         targetError = null
                     },
-                    label = "目标金额（元）",
-                    placeholder = "如 2000",
+                    label = "${stringResource(R.string.goals_target_label)} (${activeCurrency.code})",
+                    placeholder = stringResource(R.string.goals_target_hint),
                     errorText = targetError,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = if (activeCurrency.isZeroDecimal) KeyboardType.Number else KeyboardType.Decimal
+                    )
                 )
                 if (!isEdit) {
                     LedgerTextField(
@@ -801,10 +819,12 @@ private fun GoalFormDialog(
                             savedText = raw.filter { it.isDigit() || it == '.' }.take(10)
                             savedError = null
                         },
-                        label = "初始已存金额（可选）",
-                        placeholder = "如 200",
+                        label = stringResource(R.string.goals_init_saved_label),
+                        placeholder = stringResource(R.string.goals_init_saved_hint),
                         errorText = savedError,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = if (activeCurrency.isZeroDecimal) KeyboardType.Number else KeyboardType.Decimal
+                        )
                     )
                 }
                 LedgerTextField(
@@ -813,22 +833,20 @@ private fun GoalFormDialog(
                         deadlineText = raw.filter { it.isDigit() || it == '-' }.take(10)
                         deadlineError = null
                     },
-                    label = "截止日期（可选）",
+                    label = stringResource(R.string.goals_deadline_label),
                     placeholder = "YYYY-MM-DD",
                     errorText = deadlineError,
-                    helperText = if (isEdit) {
-                        "例如 2026-07-01（留空则保持原截止日期不变）"
-                    } else {
-                        "例如 2026-07-01"
-                    }
+                    helperText = stringResource(
+                        if (isEdit) R.string.goals_deadline_helper_edit else R.string.goals_deadline_helper_new
+                    )
                 )
                 LedgerTextField(
                     value = noteText,
                     onValueChange = { raw ->
                         if (raw.length <= 256) noteText = raw
                     },
-                    label = "备注（可选）",
-                    placeholder = "为什么想攒这笔钱",
+                    label = stringResource(R.string.goals_note_label),
+                    placeholder = stringResource(R.string.goals_note_hint),
                     singleLine = false,
                     minLines = 2,
                     maxLines = 4
@@ -840,31 +858,31 @@ private fun GoalFormDialog(
                 enabled = !isSaving,
                 onClick = {
                     val trimmedName = name.trim()
-                    val targetCents = MoneyFormat.parseYuanToCents(targetText)
+                    val targetCents = MoneyFormat.parseAmountToIntCents(targetText, activeCurrency)
                     val parsedSaved = if (savedText.isBlank()) {
                         0L
                     } else {
-                        MoneyFormat.parseYuanToCents(savedText)?.toLong()
+                        MoneyFormat.parseAmountToIntCents(savedText, activeCurrency)?.toLong()
                     }
                     val deadlineRaw = deadlineText.trim()
                     val deadlineValid = deadlineRaw.isEmpty() ||
                         runCatching { LocalDate.parse(deadlineRaw) }.isSuccess
 
-                    nameError = if (trimmedName.isEmpty()) "心愿名称不能为空" else null
-                    targetError = if (targetCents == null) {
-                        "请输入大于 0 的目标金额，最多两位小数"
+                    nameError = if (trimmedName.isEmpty()) context.getString(R.string.goals_err_name_empty) else null
+                    targetError = if (targetCents == null || targetCents <= 0) {
+                        context.getString(R.string.goals_err_target_invalid)
                     } else {
                         null
                     }
                     savedError = if (!isEdit && savedText.isNotBlank() && parsedSaved == null) {
-                        "初始已存金额格式不正确（可留空）"
+                        context.getString(R.string.goals_err_init_invalid)
                     } else {
                         null
                     }
-                    deadlineError = if (deadlineValid) null else "日期格式应为 YYYY-MM-DD"
+                    deadlineError = if (deadlineValid) null else context.getString(R.string.bill_err_date_format)
 
                     if (nameError != null || targetError != null || savedError != null ||
-                        !deadlineValid || targetCents == null
+                        !deadlineValid || targetCents == null || targetCents <= 0
                     ) {
                         return@TextButton
                     }
@@ -878,7 +896,7 @@ private fun GoalFormDialog(
                 }
             ) {
                 Text(
-                    text = if (isEdit) "保存" else "创建",
+                    text = stringResource(if (isEdit) R.string.common_save else R.string.common_create),
                     style = LedgerTheme.typography.label,
                     color = if (isSaving) colors.textDisabled else colors.brand
                 )
@@ -887,7 +905,7 @@ private fun GoalFormDialog(
         dismissButton = {
             TextButton(onClick = onDismiss, enabled = !isSaving) {
                 Text(
-                    text = "取消",
+                    text = stringResource(R.string.common_cancel),
                     style = LedgerTheme.typography.body,
                     color = colors.textSecondary
                 )

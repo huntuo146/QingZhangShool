@@ -1,7 +1,9 @@
 package com.campusledger.app.data.remote
 
 import com.campusledger.app.BuildConfig
+import com.campusledger.app.R
 import com.campusledger.app.core.AppPreferences
+import com.campusledger.app.core.AppStrings
 import com.campusledger.app.core.CurrencyCatalog
 import com.campusledger.app.core.LocaleCatalog
 import com.campusledger.app.core.UrlNormalizer
@@ -221,7 +223,12 @@ class TransientNetworkRetryInterceptor(
                 }
             }
         }
-        throw lastError ?: IOException("网络连接异常")
+        throw lastError ?: IOException(
+            com.campusledger.app.core.AppStrings.get(
+                com.campusledger.app.R.string.err_network_generic,
+                "网络连接异常"
+            )
+        )
     }
 
     private fun isSafeToRetry(request: Request): Boolean {

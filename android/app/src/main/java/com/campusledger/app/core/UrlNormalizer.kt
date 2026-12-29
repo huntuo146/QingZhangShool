@@ -1,5 +1,6 @@
 package com.campusledger.app.core
 
+import com.campusledger.app.R
 import java.net.URI
 import java.net.URISyntaxException
 
@@ -31,34 +32,34 @@ object UrlNormalizer {
         val trimmed = raw.trim()
 
         if (trimmed.isEmpty()) {
-            return failure("服务器地址不能为空")
+            return failure(AppStrings.get(R.string.url_err_empty, "服务器地址不能为空"))
         }
         if (!PRINTABLE_ASCII_ONLY.matches(trimmed)) {
-            return failure("服务器地址包含非法字符（空格、中文或控制字符）")
+            return failure(AppStrings.get(R.string.url_err_chars, "服务器地址包含非法字符（空格、中文或控制字符）"))
         }
         if (!HAS_SCHEME_PREFIX.matches(trimmed)) {
-            return failure("服务器地址格式非法，需以 http:// 或 https:// 开头")
+            return failure(AppStrings.get(R.string.url_err_prefix, "服务器地址格式非法，需以 http:// 或 https:// 开头"))
         }
 
         return try {
             val uri = URI(trimmed).normalize()
 
             val scheme = uri.scheme?.lowercase()
-                ?: return failure("服务器地址缺少协议")
+                ?: return failure(AppStrings.get(R.string.url_err_no_scheme, "服务器地址缺少协议"))
             if (scheme !in ALLOWED_SCHEMES) {
-                return failure("仅支持 http 或 https 协议")
+                return failure(AppStrings.get(R.string.url_err_scheme, "仅支持 http 或 https 协议"))
             }
 
             if (uri.rawUserInfo != null) {
-                return failure("服务器地址不允许包含用户名或密码")
+                return failure(AppStrings.get(R.string.url_err_userinfo, "服务器地址不允许包含用户名或密码"))
             }
 
             val host = uri.host?.takeIf { it.isNotBlank() }
-                ?: return failure("服务器地址缺少合法主机名")
+                ?: return failure(AppStrings.get(R.string.url_err_host, "服务器地址缺少合法主机名"))
 
             val port = uri.port
             if (port != -1 && port !in 1..65535) {
-                return failure("服务器端口非法，必须在 1..65535 之间")
+                return failure(AppStrings.get(R.string.url_err_port, "服务器端口非法，必须在 1..65535 之间"))
             }
 
             val path = normalizePath(uri.rawPath)
@@ -74,9 +75,10 @@ object UrlNormalizer {
 
             Result.success(builder.toString())
         } catch (e: URISyntaxException) {
-            failure("服务器地址语法非法：${e.reason ?: "无法解析"}")
+            val reason = e.reason ?: AppStrings.get(R.string.url_err_parse, "无法解析")
+            failure(AppStrings.get(R.string.url_err_syntax_fmt, "服务器地址语法非法：%1\$s", reason))
         } catch (e: Exception) {
-            failure("服务器地址无法解析")
+            failure(AppStrings.get(R.string.url_err_parse, "服务器地址无法解析"))
         }
     }
 

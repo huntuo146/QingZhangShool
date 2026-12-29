@@ -1,6 +1,11 @@
 package com.campusledger.app.ui.planning
 
+import com.campusledger.app.R
+import com.campusledger.app.core.AppStrings
+import com.campusledger.app.core.LocaleCatalog
 import java.time.LocalDate
+import java.time.Month
+import java.time.format.TextStyle
 import kotlin.math.roundToInt
 
 /** 分类子预算进度级别，对应后端 `status` 字段（normal / warning / exceeded） */
@@ -50,10 +55,14 @@ object PlanningFormatters {
      * - 其余：`预计 N 天达成`
      */
     fun goalEtaText(isCompleted: Boolean, estimatedDaysToReach: Int?): String = when {
-        isCompleted -> "已达成 🎉"
-        estimatedDaysToReach == null -> "暂无净结余参考"
-        estimatedDaysToReach <= 0 -> "即将达成 🎉"
-        else -> "预计 $estimatedDaysToReach 天达成"
+        isCompleted -> AppStrings.get(R.string.planning_goal_completed, "已达成 🎉")
+        estimatedDaysToReach == null -> AppStrings.get(R.string.planning_goal_no_net, "暂无净结余参考")
+        estimatedDaysToReach <= 0 -> AppStrings.get(R.string.planning_goal_soon, "即将达成 🎉")
+        else -> AppStrings.get(
+            R.string.planning_goal_eta_days_fmt,
+            "预计 %1\$d 天达成",
+            estimatedDaysToReach
+        )
     }
 
     // ---------------- 年度 / 学期周期 ----------------
@@ -78,9 +87,9 @@ object PlanningFormatters {
 
     fun semesterLabel(semester: String): String =
         if (normalizeSemester(semester) == SEMESTER_SPRING) {
-            "春季学期（2-7月）"
+            AppStrings.get(R.string.planning_semester_spring, "春季学期（2-7月）")
         } else {
-            "秋季学期（8-1月）"
+            AppStrings.get(R.string.planning_semester_fall, "秋季学期（8-1月）")
         }
 
     /** 学期覆盖的月份序号：春季 2..7，秋季 8..12 与次年 1 月 */
@@ -93,18 +102,26 @@ object PlanningFormatters {
 
     fun semesterPeriodLabel(year: Int, semester: String): String =
         if (normalizeSemester(semester) == SEMESTER_SPRING) {
-            "${year}年春季学期"
+            AppStrings.get(R.string.planning_spring_period_fmt, "%1\$d年春季学期", year)
         } else {
-            "${year}年秋季学期"
+            AppStrings.get(R.string.planning_fall_period_fmt, "%1\$d年秋季学期", year)
         }
 
-    fun yearPeriodLabel(year: Int): String = "${year}年度"
+    fun yearPeriodLabel(year: Int): String =
+        AppStrings.get(R.string.planning_year_period_fmt, "%1\$d年度", year)
 
-    /** `2026-03` -> `3月`；格式异常时原样返回 */
+    /** `2026-03` -> CJK `3月` / 非 CJK `Mar`；格式异常时原样返回 */
     fun shortMonthLabel(yearMonth: String): String {
         val raw = yearMonth.trim()
         val month = raw.split("-").getOrNull(1)?.toIntOrNull() ?: return raw
-        return if (month in 1..12) "${month}月" else raw
+        if (month !in 1..12) return raw
+        if (!AppStrings.isInitialized()) return "${month}月"
+        val tag = AppStrings.currentLanguageTag()
+        return if (tag.startsWith("zh") || tag.startsWith("ja")) {
+            "${month}月"
+        } else {
+            Month.of(month).getDisplayName(TextStyle.SHORT, LocaleCatalog.toJavaLocale(tag))
+        }
     }
 
     // ---------------- 分类子预算 ----------------
@@ -130,9 +147,9 @@ object PlanningFormatters {
     fun categoryBudgetStatusLabel(usedRatio: Double, status: String): String {
         val percent = categoryBudgetPercent(usedRatio)
         val suffix = when (categoryBudgetLevel(status)) {
-            CategoryBudgetLevel.EXCEEDED -> "已超支"
-            CategoryBudgetLevel.WARNING -> "接近上限"
-            CategoryBudgetLevel.NORMAL -> "正常"
+            CategoryBudgetLevel.EXCEEDED -> AppStrings.get(R.string.planning_cat_status_exceeded, "已超支")
+            CategoryBudgetLevel.WARNING -> AppStrings.get(R.string.planning_cat_status_warning, "接近上限")
+            CategoryBudgetLevel.NORMAL -> AppStrings.get(R.string.planning_cat_status_normal, "正常")
         }
         return "$percent% · $suffix"
     }

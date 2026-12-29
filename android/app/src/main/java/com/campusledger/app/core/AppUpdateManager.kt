@@ -11,6 +11,7 @@ import android.provider.Settings
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.campusledger.app.BuildConfig
+import com.campusledger.app.R
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
@@ -168,7 +169,7 @@ object AppUpdateManager {
 
     /** 将字节大小格式化为易读 MB/KB 文案 */
     fun formatFileSize(bytes: Long): String {
-        if (bytes <= 0L) return "未知大小"
+        if (bytes <= 0L) return AppStrings.get(com.campusledger.app.R.string.update_unknown_size, "未知大小")
         val mb = bytes / (1024.0 * 1024.0)
         return if (mb >= 1.0) {
             String.format(Locale.US, "%.2f MB", mb)
@@ -312,7 +313,13 @@ object AppUpdateManager {
                     .build()
                 val parsed = mirrorApiClient.newCall(req).execute().use { resp ->
                     if (!resp.isSuccessful) {
-                        throw IOException("镜像节点返回 HTTP ${resp.code}")
+                        throw IOException(
+                            AppStrings.get(
+                                com.campusledger.app.R.string.update_err_mirror_http_fmt,
+                                "镜像节点返回 HTTP %1\$d",
+                                resp.code
+                            )
+                        )
                     }
                     val body = resp.body?.string().orEmpty()
                     if (body.isBlank()) return@use null
@@ -331,7 +338,13 @@ object AppUpdateManager {
             }
         }
         if (lastError != null) {
-            throw IOException("国内镜像拉取更新失败，请稍后重试或前往仓库手动下载", lastError)
+            throw IOException(
+                AppStrings.get(
+                    com.campusledger.app.R.string.update_err_mirror_failed,
+                    "国内镜像拉取更新失败，请稍后重试或前往仓库手动下载"
+                ),
+                lastError
+            )
         }
         return null
     }
@@ -360,10 +373,21 @@ object AppUpdateManager {
         directApiClient.newCall(req).execute().use { resp ->
             if (resp.code == 404) return null
             if (resp.code == 403 || resp.code == 429) {
-                throw IOException("GitHub 接口访问受限，请稍后重试或切换国内镜像")
+                throw IOException(
+                    AppStrings.get(
+                        com.campusledger.app.R.string.update_err_github_rate,
+                        "GitHub 接口访问受限，请稍后重试或切换国内镜像"
+                    )
+                )
             }
             if (!resp.isSuccessful) {
-                throw IOException("检查更新失败（HTTP ${resp.code}），请稍后重试")
+                throw IOException(
+                    AppStrings.get(
+                        com.campusledger.app.R.string.update_err_check_http_fmt,
+                        "检查更新失败（HTTP %1\$d），请稍后重试",
+                        resp.code
+                    )
+                )
             }
             val body = resp.body?.string().orEmpty()
             if (body.isBlank()) return null
@@ -383,10 +407,21 @@ object AppUpdateManager {
         directApiClient.newCall(req).execute().use { resp ->
             if (resp.code == 404) return null
             if (resp.code == 403 || resp.code == 429) {
-                throw IOException("GitHub 接口访问受限，请稍后重试或切换国内镜像")
+                throw IOException(
+                    AppStrings.get(
+                        com.campusledger.app.R.string.update_err_github_rate,
+                        "GitHub 接口访问受限，请稍后重试或切换国内镜像"
+                    )
+                )
             }
             if (!resp.isSuccessful) {
-                throw IOException("检查更新失败（HTTP ${resp.code}），请稍后重试")
+                throw IOException(
+                    AppStrings.get(
+                        com.campusledger.app.R.string.update_err_check_http_fmt,
+                        "检查更新失败（HTTP %1\$d），请稍后重试",
+                        resp.code
+                    )
+                )
             }
             val body = resp.body?.string().orEmpty()
             if (body.isBlank()) return null
@@ -427,11 +462,21 @@ object AppUpdateManager {
     /** 将独占 `.part` 文件校验并提交为目标 `.apk`（纯 JVM 可单测） */
     internal fun commitDownloadedPartFile(partFile: File, finalFile: File): File {
         if (!partFile.exists() || !partFile.isFile || partFile.length() <= 0L) {
-            throw IOException("安装包临时文件缺失，请重试下载")
+            throw IOException(
+                AppStrings.get(
+                    com.campusledger.app.R.string.update_err_part_missing,
+                    "安装包临时文件缺失，请重试下载"
+                )
+            )
         }
         if (!isValidApkArchiveHeader(partFile)) {
             partFile.delete()
-            throw IOException("下载的安装包内容异常（非有效 APK），正在尝试其他节点或请重试")
+            throw IOException(
+                AppStrings.get(
+                    com.campusledger.app.R.string.update_err_invalid_apk,
+                    "下载的安装包内容异常（非有效 APK），正在尝试其他节点或请重试"
+                )
+            )
         }
         finalFile.parentFile?.mkdirs()
         if (finalFile.exists()) {
@@ -439,7 +484,12 @@ object AppUpdateManager {
         }
         if (!partFile.renameTo(finalFile)) {
             if (!partFile.exists()) {
-                throw IOException("安装包临时文件已被清理，请重试下载")
+                throw IOException(
+                    AppStrings.get(
+                        com.campusledger.app.R.string.update_err_part_cleaned,
+                        "安装包临时文件已被清理，请重试下载"
+                    )
+                )
             }
             partFile.copyTo(finalFile, overwrite = true)
             partFile.delete()
@@ -516,7 +566,9 @@ object AppUpdateManager {
             }
 
             val resultFile = committedFile
-                ?: throw lastError ?: IOException("下载安装包失败，请稍后重试")
+                ?: throw lastError ?: IOException(
+                    AppStrings.get(com.campusledger.app.R.string.update_err_download_failed, "下载安装包失败，请稍后重试")
+                )
             pruneStaleUpdateFiles(updatesDir, keepFile = resultFile)
             resultFile
         }
@@ -545,9 +597,17 @@ object AppUpdateManager {
         try {
             call.execute().use { resp ->
                 if (!resp.isSuccessful) {
-                    throw IOException("下载安装包失败（HTTP ${resp.code}）")
+                    throw IOException(
+                        AppStrings.get(
+                            com.campusledger.app.R.string.update_err_download_http_fmt,
+                            "下载安装包失败（HTTP %1\$d）",
+                            resp.code
+                        )
+                    )
                 }
-                val body = resp.body ?: throw IOException("安装包响应为空，请重试")
+                val body = resp.body ?: throw IOException(
+                    AppStrings.get(com.campusledger.app.R.string.update_err_empty_body, "安装包响应为空，请重试")
+                )
                 val totalBytes = body.contentLength().takeIf { it > 0L } ?: fallbackTotalBytes
                 var downloaded = 0L
                 var lastEmitTime = 0L
@@ -574,7 +634,9 @@ object AppUpdateManager {
                 }
 
                 if (downloaded <= 0L || (totalBytes > 0L && downloaded < totalBytes)) {
-                    throw IOException("安装包下载不完整，请重试")
+                    throw IOException(
+                        AppStrings.get(com.campusledger.app.R.string.update_err_incomplete, "安装包下载不完整，请重试")
+                    )
                 }
             }
         } finally {

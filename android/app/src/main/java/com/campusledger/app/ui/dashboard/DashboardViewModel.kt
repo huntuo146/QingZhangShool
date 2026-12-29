@@ -4,7 +4,9 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.campusledger.app.R
 import com.campusledger.app.core.AppPreferences
+import com.campusledger.app.core.AppStrings
 import com.campusledger.app.core.LedgerNotifier
 import com.campusledger.app.core.UrlNormalizer
 import com.campusledger.app.data.remote.dto.AIReportOut
@@ -22,6 +24,7 @@ import com.campusledger.app.data.repository.BillRepository
 import com.campusledger.app.data.repository.PlanningRepository
 import com.campusledger.app.ui.ai.AiPresets
 import com.campusledger.app.ui.components.clampSelectableMonth
+import com.campusledger.app.ui.components.formatLocalizedYearMonth
 import com.campusledger.app.ui.planning.PlanningFormatters
 import com.campusledger.app.widget.CampusLedgerWidgetProvider
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -75,9 +78,9 @@ data class DashboardUiState(
     val periodReportError: String? = null,
     val periodAiHasApiKey: Boolean = false
 ) {
-    /** 例如 `2026年12月` */
+    /** 本地化月份标题，例如 `2026年12月` / `Dec 2026` */
     val monthLabel: String
-        get() = "${selectedMonth.year}年${selectedMonth.monthValue}月"
+        get() = formatLocalizedYearMonth(selectedMonth, AppStrings.currentLanguageTag())
 
     /** 后端月份参数，例如 `2026-12` */
     val monthParam: String
@@ -123,6 +126,7 @@ class DashboardViewModel(
                         periodAiHasApiKey = prefs.aiApiKey.trim().isNotEmpty()
                     )
                 }
+                _uiState.value.analytics?.let { syncWidgetSnapshot(it) }
             }
         }
         viewModelScope.launch {
@@ -183,7 +187,8 @@ class DashboardViewModel(
                 _uiState.update {
                     it.copy(
                         isLoading = false,
-                        errorMessage = error.message ?: "加载月度洞察失败"
+                        errorMessage = error.message
+                            ?: AppStrings.get(R.string.vm_dash_err_load_monthly, "加载月度洞察失败")
                     )
                 }
             }
@@ -248,7 +253,10 @@ class DashboardViewModel(
             _uiState.update {
                 it.copy(
                     isLoadingPeriod = false,
-                    periodErrorMessage = "期间洞察服务不可用，请稍后重试"
+                    periodErrorMessage = AppStrings.get(
+                        R.string.vm_dash_err_period_unavail,
+                        "期间洞察服务不可用，请稍后重试"
+                    )
                 )
             }
             return
@@ -299,7 +307,8 @@ class DashboardViewModel(
                     _uiState.update {
                         it.copy(
                             isLoadingPeriod = false,
-                            periodErrorMessage = error.message ?: "加载期间账单总结失败"
+                            periodErrorMessage = error.message
+                                ?: AppStrings.get(R.string.vm_dash_err_load_period, "加载期间账单总结失败")
                         )
                     }
                 }
@@ -312,11 +321,20 @@ class DashboardViewModel(
         if (_uiState.value.isSavingCategoryBudget) return
         val trimmed = category.trim()
         if (trimmed.isEmpty()) {
-            _uiState.update { it.copy(snackbarMessage = "请先选择分类") }
+            _uiState.update {
+                it.copy(snackbarMessage = AppStrings.get(R.string.vm_dash_val_cat_empty, "请先选择分类"))
+            }
             return
         }
         if (limitCents <= 0L) {
-            _uiState.update { it.copy(snackbarMessage = "分类预算上限必须大于 0") }
+            _uiState.update {
+                it.copy(
+                    snackbarMessage = AppStrings.get(
+                        R.string.vm_dash_val_cat_budget_pos,
+                        "分类预算上限必须大于 0"
+                    )
+                )
+            }
             return
         }
 
@@ -328,7 +346,11 @@ class DashboardViewModel(
                     _uiState.update {
                         it.copy(
                             isSavingCategoryBudget = false,
-                            snackbarMessage = "已保存「$trimmed」分类预算"
+                            snackbarMessage = AppStrings.get(
+                                R.string.vm_dash_msg_cat_budget_saved_fmt,
+                                "已保存「%1\$s」分类预算",
+                                AppStrings.displayCategory(trimmed)
+                            )
                         )
                     }
                     refreshCategoryBudgetsInternal(month)
@@ -338,7 +360,8 @@ class DashboardViewModel(
                     _uiState.update {
                         it.copy(
                             isSavingCategoryBudget = false,
-                            snackbarMessage = error.message ?: "保存分类预算失败"
+                            snackbarMessage = error.message
+                                ?: AppStrings.get(R.string.vm_dash_err_cat_budget_save, "保存分类预算失败")
                         )
                     }
                 }
@@ -350,12 +373,22 @@ class DashboardViewModel(
         viewModelScope.launch {
             billRepository.deleteCategoryBudget(budgetId)
                 .onSuccess {
-                    _uiState.update { it.copy(snackbarMessage = "分类预算已删除") }
+                    _uiState.update {
+                        it.copy(
+                            snackbarMessage = AppStrings.get(
+                                R.string.vm_dash_msg_cat_budget_deleted,
+                                "分类预算已删除"
+                            )
+                        )
+                    }
                     refreshCategoryBudgetsInternal(month)
                 }
                 .onFailure { error ->
                     _uiState.update {
-                        it.copy(snackbarMessage = error.message ?: "删除分类预算失败")
+                        it.copy(
+                            snackbarMessage = error.message
+                                ?: AppStrings.get(R.string.vm_dash_err_cat_budget_delete, "删除分类预算失败")
+                        )
                     }
                 }
         }
@@ -390,7 +423,14 @@ class DashboardViewModel(
 
         val repo = aiRepository
         if (repo == null) {
-            _uiState.update { it.copy(periodReportError = "AI 服务不可用，请稍后重试") }
+            _uiState.update {
+                it.copy(
+                    periodReportError = AppStrings.get(
+                        R.string.vm_dash_err_ai_unavail,
+                        "AI 服务不可用，请稍后重试"
+                    )
+                )
+            }
             return
         }
 
@@ -407,7 +447,10 @@ class DashboardViewModel(
                         _uiState.update {
                             it.copy(
                                 isGeneratingPeriodReport = false,
-                                periodReportError = "上游模型本次未返回有效正文，请点击重试或切换标准对话模型"
+                                periodReportError = AppStrings.get(
+                                    R.string.vm_ai_err_empty_body,
+                                    "上游模型本次未返回有效正文，请点击重试或切换标准对话模型"
+                                )
                             )
                         }
                     } else {
@@ -416,7 +459,10 @@ class DashboardViewModel(
                                 isGeneratingPeriodReport = false,
                                 periodReport = report,
                                 periodReportError = null,
-                                snackbarMessage = "AI 期间复盘已生成，已同步保存到 AI 顾问历史报告"
+                                snackbarMessage = AppStrings.get(
+                                    R.string.vm_dash_msg_period_report_ok,
+                                    "AI 期间复盘已生成，已同步保存到 AI 顾问历史报告"
+                                )
                             )
                         }
                     }
@@ -426,7 +472,8 @@ class DashboardViewModel(
                         _uiState.update {
                             it.copy(
                                 isGeneratingPeriodReport = false,
-                                periodReportError = error.message ?: "AI 期间复盘生成失败"
+                                periodReportError = error.message
+                                    ?: AppStrings.get(R.string.vm_dash_err_period_report, "AI 期间复盘生成失败")
                             )
                         }
                     }
@@ -519,10 +566,14 @@ class DashboardViewModel(
                     _uiState.update {
                         it.copy(
                             isLoadingDemo = false,
-                            snackbarMessage = "已载入演示数据：${result.transactionsCreated} 笔账单、" +
-                                "${result.budgetsCreated} 条预算、" +
-                                "${result.splitGroupsCreated} 个分账组、" +
-                                "${result.splitBillsCreated} 笔分账明细"
+                            snackbarMessage = AppStrings.get(
+                                R.string.vm_demo_loaded_fmt,
+                                "已载入演示数据：%1\$d 笔账单、%2\$d 条预算、%3\$d 个分账组、%4\$d 笔分账明细",
+                                result.transactionsCreated,
+                                result.budgetsCreated,
+                                result.splitGroupsCreated,
+                                result.splitBillsCreated
+                            )
                         )
                     }
                 }
@@ -530,7 +581,8 @@ class DashboardViewModel(
                     _uiState.update {
                         it.copy(
                             isLoadingDemo = false,
-                            snackbarMessage = error.message ?: "载入演示数据失败"
+                            snackbarMessage = error.message
+                                ?: AppStrings.get(R.string.vm_demo_load_err, "载入演示数据失败")
                         )
                     }
                 }
@@ -542,7 +594,9 @@ class DashboardViewModel(
     fun saveBudget(limitCents: Int, warningPercent: Int? = null) {
         if (_uiState.value.isSavingBudget) return
         if (limitCents <= 0) {
-            _uiState.update { it.copy(snackbarMessage = "预算金额必须大于 0") }
+            _uiState.update {
+                it.copy(snackbarMessage = AppStrings.get(R.string.vm_budget_val_pos, "预算金额必须大于 0"))
+            }
             return
         }
         if (warningPercent != null) {
@@ -556,14 +610,18 @@ class DashboardViewModel(
             billRepository.upsertBudget(month, limitCents)
                 .onSuccess {
                     _uiState.update {
-                        it.copy(isSavingBudget = false, snackbarMessage = "本月预算已更新")
+                        it.copy(
+                            isSavingBudget = false,
+                            snackbarMessage = AppStrings.get(R.string.vm_budget_msg_updated, "本月预算已更新")
+                        )
                     }
                 }
                 .onFailure { error ->
                     _uiState.update {
                         it.copy(
                             isSavingBudget = false,
-                            snackbarMessage = error.message ?: "保存预算失败"
+                            snackbarMessage = error.message
+                                ?: AppStrings.get(R.string.vm_budget_err_save, "保存预算失败")
                         )
                     }
                 }
@@ -580,7 +638,10 @@ class DashboardViewModel(
             billRepository.createBill(request)
                 .onSuccess {
                     _uiState.update {
-                        it.copy(isSavingBill = false, snackbarMessage = "已记一笔")
+                        it.copy(
+                            isSavingBill = false,
+                            snackbarMessage = AppStrings.get(R.string.vm_bill_msg_created, "已记一笔")
+                        )
                     }
                     onSuccess()
                 }
@@ -588,7 +649,8 @@ class DashboardViewModel(
                     _uiState.update {
                         it.copy(
                             isSavingBill = false,
-                            snackbarMessage = error.message ?: "记账失败"
+                            snackbarMessage = error.message
+                                ?: AppStrings.get(R.string.vm_bill_err_create, "记账失败")
                         )
                     }
                 }
@@ -600,12 +662,24 @@ class DashboardViewModel(
     fun quickParse(text: String, onResult: (Result<QuickParseResponse>) -> Unit) {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) {
-            onResult(Result.failure(IllegalArgumentException("请先输入一句话消费描述")))
+            onResult(
+                Result.failure(
+                    IllegalArgumentException(
+                        AppStrings.get(R.string.vm_quick_val_empty, "请先输入一句话消费描述")
+                    )
+                )
+            )
             return
         }
         val repo = aiRepository
         if (repo == null) {
-            onResult(Result.failure(IllegalStateException("一句话速记服务暂不可用")))
+            onResult(
+                Result.failure(
+                    IllegalStateException(
+                        AppStrings.get(R.string.vm_quick_err_unavail, "一句话速记服务暂不可用")
+                    )
+                )
+            )
             return
         }
         val request = QuickParseRequest(
@@ -625,11 +699,23 @@ class DashboardViewModel(
         onDone: (Result<Int>) -> Unit
     ) {
         if (requests.isEmpty()) {
-            onDone(Result.failure(IllegalArgumentException("没有可入账的账单")))
+            onDone(
+                Result.failure(
+                    IllegalArgumentException(
+                        AppStrings.get(R.string.vm_batch_val_empty, "没有可入账的账单")
+                    )
+                )
+            )
             return
         }
         if (_uiState.value.isSavingBill) {
-            onDone(Result.failure(IllegalStateException("正在保存中，请稍候")))
+            onDone(
+                Result.failure(
+                    IllegalStateException(
+                        AppStrings.get(R.string.vm_batch_err_saving, "正在保存中，请稍候")
+                    )
+                )
+            )
             return
         }
         _uiState.update { it.copy(isSavingBill = true) }
@@ -649,16 +735,30 @@ class DashboardViewModel(
                 _uiState.update {
                     it.copy(
                         isSavingBill = false,
-                        snackbarMessage = "已成功入账 $created 笔账单"
+                        snackbarMessage = AppStrings.get(
+                            R.string.vm_batch_msg_created_fmt,
+                            "已成功入账 %1\$d 笔账单",
+                            created
+                        )
                     )
                 }
                 onDone(Result.success(created))
             } else {
-                val reason = failure.message ?: "请稍后重试"
+                val reason = failure.message
+                    ?: AppStrings.get(R.string.vm_common_retry_later, "请稍后重试")
                 val message = if (created > 0) {
-                    "已入账 $created 笔，其余失败：$reason"
+                    AppStrings.get(
+                        R.string.vm_batch_err_partial_fmt,
+                        "已入账 %1\$d 笔，其余失败：%2\$s",
+                        created,
+                        reason
+                    )
                 } else {
-                    "批量入账失败：$reason"
+                    AppStrings.get(
+                        R.string.vm_batch_err_all_fmt,
+                        "批量入账失败：%1\$s",
+                        reason
+                    )
                 }
                 _uiState.update {
                     it.copy(isSavingBill = false, snackbarMessage = message)
@@ -701,7 +801,9 @@ class DashboardViewModel(
     fun createCustomCategory(direction: String, name: String, onCreated: (String) -> Unit) {
         val trimmed = name.trim()
         if (trimmed.isEmpty()) {
-            _uiState.update { it.copy(snackbarMessage = "分类名称不能为空") }
+            _uiState.update {
+                it.copy(snackbarMessage = AppStrings.get(R.string.vm_cat_val_empty, "分类名称不能为空"))
+            }
             return
         }
 
@@ -712,13 +814,22 @@ class DashboardViewModel(
                         _uiState.update { it.copy(categories = categories) }
                     }
                     _uiState.update {
-                        it.copy(snackbarMessage = "已创建分类「${created.name}」")
+                        it.copy(
+                            snackbarMessage = AppStrings.get(
+                                R.string.vm_cat_msg_created_fmt,
+                                "已创建分类「%1\$s」",
+                                created.name
+                            )
+                        )
                     }
                     onCreated(created.name)
                 }
                 .onFailure { error ->
                     _uiState.update {
-                        it.copy(snackbarMessage = error.message ?: "创建分类失败")
+                        it.copy(
+                            snackbarMessage = error.message
+                                ?: AppStrings.get(R.string.vm_cat_err_create, "创建分类失败")
+                        )
                     }
                 }
         }
@@ -731,11 +842,16 @@ class DashboardViewModel(
                     billRepository.listCategories().onSuccess { categories ->
                         _uiState.update { it.copy(categories = categories) }
                     }
-                    _uiState.update { it.copy(snackbarMessage = "分类已删除") }
+                    _uiState.update {
+                        it.copy(snackbarMessage = AppStrings.get(R.string.vm_cat_msg_deleted, "分类已删除"))
+                    }
                 }
                 .onFailure { error ->
                     _uiState.update {
-                        it.copy(snackbarMessage = error.message ?: "删除分类失败")
+                        it.copy(
+                            snackbarMessage = error.message
+                                ?: AppStrings.get(R.string.vm_cat_err_delete, "删除分类失败")
+                        )
                     }
                 }
         }

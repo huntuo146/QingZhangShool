@@ -209,7 +209,7 @@ fun BillsScreen(
             val validation = BillFileValidator.validate(displayName, sizeBytes)
             val validName = validation.getOrNull()
             if (validName == null) {
-                onShowSnackbar(validation.exceptionOrNull()?.message ?: "文件校验失败")
+                onShowSnackbar(validation.exceptionOrNull()?.message ?: context.getString(R.string.common_file_validation_failed))
                 return@launch
             }
             val staged = withContext(Dispatchers.IO) {
@@ -221,7 +221,7 @@ fun BillsScreen(
             }
             val tempFile = staged.getOrNull()
             if (tempFile == null) {
-                onShowSnackbar(staged.exceptionOrNull()?.message ?: "读取文件失败，请重新选择")
+                onShowSnackbar(staged.exceptionOrNull()?.message ?: context.getString(R.string.common_file_read_failed))
                 return@launch
             }
             viewModel.importBillTempFile(validName, tempFile)
@@ -266,7 +266,7 @@ fun BillsScreen(
             FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", photoFile)
         }.getOrNull()
         if (photoUri == null) {
-            onShowSnackbar("无法创建相机临时文件，请改用相册选图")
+            onShowSnackbar(context.getString(R.string.splits_camera_temp_err))
         } else {
             pendingCameraFile = photoFile
             pendingCameraUri = photoUri
@@ -280,7 +280,7 @@ fun BillsScreen(
         if (granted) {
             launchCameraOcr()
         } else {
-            onShowSnackbar("相机权限已被拒绝，拍照识别可能异常，可在「设置 → 一键获取权限」开启")
+            onShowSnackbar(context.getString(R.string.splits_camera_perm_denied))
         }
     }
 
@@ -371,7 +371,7 @@ fun BillsScreen(
         otherCurrencySummary,
         defaultCurrency.code,
         isPrivate,
-        LedgerTheme.languageTag
+        languageTag
     ) {
         val expStr = if (isPrivate) "${defaultCurrency.symbol}${AmountFormatter.MASK}"
             else AmountFormatter.formatAbsolute(filteredExpenseCents, currency = defaultCurrency)
@@ -394,7 +394,7 @@ fun BillsScreen(
                     {
                         Icon(
                             imageVector = Icons.Rounded.Close,
-                            contentDescription = "清除搜索",
+                            contentDescription = stringResource(R.string.bills_clear_search_desc),
                             tint = colors.textTertiary,
                             modifier = Modifier
                                 .size(18.dp)
@@ -458,7 +458,7 @@ fun BillsScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         if (uiState.availableTags.isNotEmpty()) {
                             Text(
-                                text = "按标签筛选",
+                                text = stringResource(R.string.bills_filter_tags_label),
                                 style = LedgerTheme.typography.groupHeader,
                                 color = colors.textSecondary
                             )
@@ -467,7 +467,7 @@ fun BillsScreen(
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 FilterPill(
-                                    label = "全部标签",
+                                    label = stringResource(R.string.bills_filter_all_tags),
                                     selected = uiState.selectedTag == null,
                                     height = 28.dp,
                                     onClick = { viewModel.selectTag(null) }
@@ -489,7 +489,7 @@ fun BillsScreen(
                         }
 
                         Text(
-                            text = "金额区间",
+                            text = stringResource(R.string.bills_filter_amount_label),
                             style = LedgerTheme.typography.groupHeader,
                             color = colors.textSecondary
                         )
@@ -520,7 +520,7 @@ fun BillsScreen(
                             LedgerTextField(
                                 value = uiState.minAmountInput,
                                 onValueChange = viewModel::updateMinAmountInput,
-                                placeholder = "最小金额(元)",
+                                placeholder = stringResource(R.string.bills_filter_min_amount),
                                 keyboardOptions = KeyboardOptions(
                                     keyboardType = KeyboardType.Decimal
                                 ),
@@ -529,7 +529,7 @@ fun BillsScreen(
                             LedgerTextField(
                                 value = uiState.maxAmountInput,
                                 onValueChange = viewModel::updateMaxAmountInput,
-                                placeholder = "最大金额(元)",
+                                placeholder = stringResource(R.string.bills_filter_max_amount),
                                 keyboardOptions = KeyboardOptions(
                                     keyboardType = KeyboardType.Decimal
                                 ),
@@ -768,7 +768,7 @@ fun BillsScreen(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            text = "已选 ${uiState.selectedBillIds.size} 笔",
+                                            text = stringResource(R.string.bills_batch_selected_fmt, uiState.selectedBillIds.size),
                                             style = LedgerTheme.typography.bodySmall.copy(
                                                 fontWeight = FontWeight.SemiBold
                                             ),
@@ -786,7 +786,9 @@ fun BillsScreen(
                                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
                                         ) {
                                             Text(
-                                                text = if (allSelected) "取消全选" else "全选",
+                                                text = stringResource(
+                                                    if (allSelected) R.string.common_deselect_all else R.string.common_select_all
+                                                ),
                                                 style = LedgerTheme.typography.caption,
                                                 color = colors.brand
                                             )
@@ -800,7 +802,7 @@ fun BillsScreen(
                                     LedgerBanner(
                                         title = message,
                                         tone = BannerTone.Danger,
-                                        actionLabel = "重试",
+                                        actionLabel = stringResource(R.string.retry),
                                         onAction = viewModel::refresh,
                                         modifier = Modifier.padding(vertical = 8.dp)
                                     )
@@ -816,17 +818,17 @@ fun BillsScreen(
                                     if (uiState.isFiltered) {
                                         LedgerEmptyState(
                                             icon = Icons.Rounded.ReceiptLong,
-                                            title = "没有符合条件的账单",
-                                            subtitle = "试试在左侧切换收支方向或清除当前分类筛选。",
-                                            secondaryActionText = "清除筛选",
+                                            title = stringResource(R.string.bills_empty_filtered_title),
+                                            subtitle = stringResource(R.string.bills_empty_filtered_sub),
+                                            secondaryActionText = stringResource(R.string.bills_clear_filters),
                                             onSecondaryAction = viewModel::clearAllFilters
                                         )
                                     } else {
                                         LedgerEmptyState(
                                             icon = Icons.Rounded.ReceiptLong,
-                                            title = "这个月还没有账单",
-                                            subtitle = "点右下角记一笔，或导入最大 ${BillFileValidator.MAX_BILL_FILE_MB}MB 的微信、支付宝账单文件。",
-                                            secondaryActionText = "导入账单文件",
+                                            title = stringResource(R.string.bills_empty),
+                                            subtitle = stringResource(R.string.bills_empty_month_sub_fmt, BillFileValidator.MAX_BILL_FILE_MB),
+                                            secondaryActionText = stringResource(R.string.bills_import_file_btn),
                                             onSecondaryAction = launchImport
                                         )
                                     }
@@ -925,7 +927,7 @@ fun BillsScreen(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            text = "已选 ${uiState.selectedBillIds.size} 笔",
+                                            text = stringResource(R.string.bills_batch_selected_fmt, uiState.selectedBillIds.size),
                                             style = LedgerTheme.typography.bodySmall.copy(
                                                 fontWeight = FontWeight.SemiBold
                                             ),
@@ -943,7 +945,9 @@ fun BillsScreen(
                                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
                                         ) {
                                             Text(
-                                                text = if (allSelected) "取消全选" else "全选",
+                                                text = stringResource(
+                                                    if (allSelected) R.string.common_deselect_all else R.string.common_select_all
+                                                ),
                                                 style = LedgerTheme.typography.caption,
                                                 color = colors.brand
                                             )
@@ -1025,7 +1029,7 @@ fun BillsScreen(
                                 LedgerBanner(
                                     title = message,
                                     tone = BannerTone.Danger,
-                                    actionLabel = "重试",
+                                    actionLabel = stringResource(R.string.retry),
                                     onAction = viewModel::refresh,
                                     modifier = Modifier.padding(horizontal = layout.horizontalPadding, vertical = 8.dp)
                                 )
@@ -1041,17 +1045,17 @@ fun BillsScreen(
                                 if (uiState.isFiltered) {
                                     LedgerEmptyState(
                                         icon = Icons.Rounded.ReceiptLong,
-                                        title = "没有符合条件的账单",
-                                        subtitle = "试试切换收支方向或清除当前分类筛选。",
-                                        secondaryActionText = "清除筛选",
+                                        title = stringResource(R.string.bills_empty_filtered_title),
+                                        subtitle = stringResource(R.string.bills_empty_filtered_sub),
+                                        secondaryActionText = stringResource(R.string.bills_clear_filters),
                                         onSecondaryAction = viewModel::clearAllFilters
                                     )
                                 } else {
                                     LedgerEmptyState(
                                         icon = Icons.Rounded.ReceiptLong,
-                                        title = "这个月还没有账单",
-                                        subtitle = "点右下角记一笔，或导入最大 ${BillFileValidator.MAX_BILL_FILE_MB}MB 的微信、支付宝账单文件。",
-                                        secondaryActionText = "导入账单文件",
+                                        title = stringResource(R.string.bills_empty),
+                                        subtitle = stringResource(R.string.bills_empty_month_sub_fmt, BillFileValidator.MAX_BILL_FILE_MB),
+                                        secondaryActionText = stringResource(R.string.bills_import_file_btn),
                                         onSecondaryAction = launchImport
                                     )
                                 }
@@ -1157,14 +1161,17 @@ fun BillsScreen(
     }
 
     deletingBill?.let { bill ->
+        val billLabel = bill.merchant.ifBlank {
+            bill.itemDesc.ifBlank { CategoryLocalization.displayCategory(context, bill.category) }
+        }
         AlertDialog(
             onDismissRequest = { deletingBill = null },
             containerColor = colors.sheet,
             shape = LedgerShapes.dialog,
-            title = { Text("删除账单", style = LedgerTheme.typography.barTitle, color = colors.textPrimary) },
+            title = { Text(stringResource(R.string.bill_delete_title), style = LedgerTheme.typography.barTitle, color = colors.textPrimary) },
             text = {
                 Text(
-                    text = "确定删除「${bill.merchant.ifBlank { bill.itemDesc.ifBlank { bill.category } }}」这笔账单吗？",
+                    text = stringResource(R.string.bill_delete_body_fmt, billLabel),
                     style = LedgerTheme.typography.bodySmall,
                     color = colors.textSecondary
                 )
@@ -1177,12 +1184,12 @@ fun BillsScreen(
                         viewModel.deleteBill(id) {}
                     }
                 ) {
-                    Text("删除", style = LedgerTheme.typography.label, color = colors.danger)
+                    Text(stringResource(R.string.common_delete), style = LedgerTheme.typography.label, color = colors.danger)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { deletingBill = null }) {
-                    Text("取消", style = LedgerTheme.typography.body, color = colors.textSecondary)
+                    Text(stringResource(R.string.common_cancel), style = LedgerTheme.typography.body, color = colors.textSecondary)
                 }
             }
         )
@@ -1202,7 +1209,7 @@ fun BillsScreen(
             shape = LedgerShapes.dialog,
             title = {
                 Text(
-                    text = "批量改分类（${uiState.selectedBillIds.size} 笔）",
+                    text = stringResource(R.string.bills_batch_cat_title_fmt, uiState.selectedBillIds.size),
                     style = LedgerTheme.typography.barTitle,
                     color = colors.textPrimary
                 )
@@ -1216,7 +1223,7 @@ fun BillsScreen(
                 ) {
                     if (categoryOptions.isEmpty()) {
                         Text(
-                            text = "暂无可选分类，请稍后重试",
+                            text = stringResource(R.string.bills_batch_no_categories),
                             style = LedgerTheme.typography.bodySmall,
                             color = colors.textSecondary
                         )
@@ -1227,7 +1234,7 @@ fun BillsScreen(
                         ) {
                             categoryOptions.forEach { name ->
                                 FilterPill(
-                                    label = name,
+                                    label = CategoryLocalization.displayCategory(context, name),
                                     selected = false,
                                     height = 32.dp,
                                     onClick = {
@@ -1242,7 +1249,7 @@ fun BillsScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showBatchCategoryDialog = false }) {
-                    Text("取消", style = LedgerTheme.typography.body, color = colors.textSecondary)
+                    Text(stringResource(R.string.common_cancel), style = LedgerTheme.typography.body, color = colors.textSecondary)
                 }
             }
         )
@@ -1257,7 +1264,7 @@ fun BillsScreen(
             shape = LedgerShapes.dialog,
             title = {
                 Text(
-                    text = "批量加标签（${uiState.selectedBillIds.size} 笔）",
+                    text = stringResource(R.string.bills_batch_tag_title_fmt, uiState.selectedBillIds.size),
                     style = LedgerTheme.typography.barTitle,
                     color = colors.textPrimary
                 )
@@ -1265,15 +1272,15 @@ fun BillsScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "多个标签用逗号分隔，将追加到每笔已选账单（每笔最多 10 个标签）。",
+                        text = stringResource(R.string.bills_batch_tag_hint),
                         style = LedgerTheme.typography.bodySmall,
                         color = colors.textSecondary
                     )
                     LedgerTextField(
                         value = batchTagInput,
                         onValueChange = { batchTagInput = it },
-                        label = "标签",
-                        placeholder = "例如：夜宵, AA"
+                        label = stringResource(R.string.bill_field_tags),
+                        placeholder = stringResource(R.string.bills_batch_tag_placeholder)
                     )
                     if (uiState.availableTags.isNotEmpty()) {
                         FlowRow(
@@ -1294,7 +1301,7 @@ fun BillsScreen(
                                             batchTagInput = if (batchTagInput.isBlank()) {
                                                 tag
                                             } else {
-                                                "${batchTagInput.trimEnd()}，$tag"
+                                                "${batchTagInput.trimEnd()}, $tag"
                                             }
                                         }
                                     }
@@ -1313,12 +1320,12 @@ fun BillsScreen(
                         viewModel.batchAddTags(raw)
                     }
                 ) {
-                    Text("添加标签", style = LedgerTheme.typography.label, color = colors.brand)
+                    Text(stringResource(R.string.bills_batch_add_tags_btn), style = LedgerTheme.typography.label, color = colors.brand)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showBatchTagDialog = false }) {
-                    Text("取消", style = LedgerTheme.typography.body, color = colors.textSecondary)
+                    Text(stringResource(R.string.common_cancel), style = LedgerTheme.typography.body, color = colors.textSecondary)
                 }
             }
         )
@@ -1331,11 +1338,11 @@ fun BillsScreen(
             containerColor = colors.sheet,
             shape = LedgerShapes.dialog,
             title = {
-                Text("批量删除账单", style = LedgerTheme.typography.barTitle, color = colors.textPrimary)
+                Text(stringResource(R.string.bills_batch_delete_title), style = LedgerTheme.typography.barTitle, color = colors.textPrimary)
             },
             text = {
                 Text(
-                    text = "确定删除已选中的 ${uiState.selectedBillIds.size} 笔账单吗？删除后无法恢复。",
+                    text = stringResource(R.string.bills_batch_delete_body_fmt, uiState.selectedBillIds.size),
                     style = LedgerTheme.typography.bodySmall,
                     color = colors.textSecondary
                 )
@@ -1348,12 +1355,12 @@ fun BillsScreen(
                         viewModel.batchDeleteSelected()
                     }
                 ) {
-                    Text("删除", style = LedgerTheme.typography.label, color = colors.danger)
+                    Text(stringResource(R.string.common_delete), style = LedgerTheme.typography.label, color = colors.danger)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showBatchDeleteDialog = false }) {
-                    Text("取消", style = LedgerTheme.typography.body, color = colors.textSecondary)
+                    Text(stringResource(R.string.common_cancel), style = LedgerTheme.typography.body, color = colors.textSecondary)
                 }
             }
         )
@@ -1375,17 +1382,17 @@ fun BillsScreen(
                     .padding(bottom = LedgerSpacing.s24),
                 verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s12)
             ) {
-                LedgerSheetPickerHeader(title = "扫小票 / 截图记账", onClose = { showOcrSourceSheet = false })
+                LedgerSheetPickerHeader(title = stringResource(R.string.bills_ocr_sheet_title), onClose = { showOcrSourceSheet = false })
                 Text(
-                    text = "无需创建分账组，自动识别金额与商品明细并预填到个人账单。",
+                    text = stringResource(R.string.bills_ocr_sheet_sub),
                     style = LedgerTheme.typography.bodySmall,
                     color = colors.textSecondary
                 )
                 // 识图引擎切换（AI 视觉 / 本地 OCR）
                 SegmentedControl(
                     options = listOf(
-                        AiPresets.OCR_ENGINE_AI to "AI 视觉识别",
-                        AiPresets.OCR_ENGINE_LOCAL to "本地 OCR"
+                        AiPresets.OCR_ENGINE_AI to stringResource(R.string.settings_ocr_engine_ai),
+                        AiPresets.OCR_ENGINE_LOCAL to stringResource(R.string.settings_ocr_engine_local)
                     ),
                     selected = uiState.ocrEngine,
                     onSelect = viewModel::selectOcrEngine,
@@ -1393,11 +1400,10 @@ fun BillsScreen(
                     modifier = Modifier.fillMaxWidth()
                 )
                 Text(
-                    text = if (uiState.ocrEngine == AiPresets.OCR_ENGINE_AI) {
-                        "优先由 AI 视觉模型直读，未配置或异常时自动切换本地 OCR"
-                    } else {
-                        "仅使用本地 OCR 引擎离线识别，不上传给第三方 AI 模型"
-                    },
+                    text = stringResource(
+                        if (uiState.ocrEngine == AiPresets.OCR_ENGINE_AI) R.string.bills_ocr_ai_desc
+                        else R.string.bills_ocr_local_desc
+                    ),
                     style = LedgerTheme.typography.caption,
                     color = colors.textTertiary
                 )
@@ -1407,8 +1413,8 @@ fun BillsScreen(
                 ) {
                     OcrSourceOptionCard(
                         icon = Icons.Rounded.PhotoCamera,
-                        title = "拍照识小票",
-                        subtitle = "纸质小票 / 餐饮单",
+                        title = stringResource(R.string.bills_ocr_camera_title),
+                        subtitle = stringResource(R.string.bills_ocr_camera_sub),
                         onClick = {
                             showOcrSourceSheet = false
                             if (AppPermissions.hasCameraPermission(context)) {
@@ -1421,8 +1427,8 @@ fun BillsScreen(
                     )
                     OcrSourceOptionCard(
                         icon = Icons.Rounded.PhotoLibrary,
-                        title = "相册选截图",
-                        subtitle = "美团 / 饿了么截图",
+                        title = stringResource(R.string.bills_ocr_gallery_title),
+                        subtitle = stringResource(R.string.bills_ocr_gallery_sub),
                         onClick = {
                             showOcrSourceSheet = false
                             pickImageLauncher.launch(
@@ -1479,12 +1485,12 @@ private fun RecurringDueNoticeBar(
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Text(
-                    text = "有 $dueCount 笔到期固定账单",
+                    text = stringResource(R.string.bills_recurring_due_title_fmt, dueCount),
                     style = LedgerTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                     color = colors.textPrimary
                 )
                 Text(
-                    text = "到期规则可一键补记到账单",
+                    text = stringResource(R.string.bills_recurring_due_sub),
                     style = LedgerTheme.typography.caption,
                     color = colors.textTertiary
                 )
@@ -1495,7 +1501,7 @@ private fun RecurringDueNoticeBar(
                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
             ) {
                 Text(
-                    text = "一键补记",
+                    text = stringResource(R.string.bills_recurring_apply_now),
                     style = LedgerTheme.typography.chip,
                     color = if (isSaving) colors.textDisabled else colors.brand
                 )
@@ -1505,7 +1511,7 @@ private fun RecurringDueNoticeBar(
                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
             ) {
                 Text(
-                    text = "管理",
+                    text = stringResource(R.string.dashboard_manage),
                     style = LedgerTheme.typography.chip,
                     color = colors.textSecondary
                 )
@@ -1641,7 +1647,7 @@ private fun SwipeableBillRow(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Delete,
-                    contentDescription = "删除",
+                    contentDescription = stringResource(R.string.common_delete),
                     tint = colors.onBrand,
                     modifier = Modifier.size(22.dp)
                 )
@@ -1808,26 +1814,26 @@ private fun ImportResultSheet(
                 .padding(bottom = LedgerSpacing.s24),
             verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s16)
         ) {
-            LedgerSheetPickerHeader(title = "账单导入完成", onClose = onDismiss)
+            LedgerSheetPickerHeader(title = stringResource(R.string.bills_import_done_title), onClose = onDismiss)
             if (result.detectedSource.isNotBlank()) {
                 Text(
-                    text = "识别来源：${result.detectedSource}",
+                    text = stringResource(R.string.bills_import_source_fmt, result.detectedSource),
                     style = LedgerTheme.typography.bodySmall,
                     color = colors.textSecondary
                 )
             }
             LedgerCardInset(contentPadding = PaddingValues(16.dp)) {
                 Row(modifier = Modifier.fillMaxWidth()) {
-                    ImportStatCol(value = result.importedCount.toString(), label = "新增账单", modifier = Modifier.weight(1f))
-                    ImportStatCol(value = result.duplicateCount.toString(), label = "重复跳过", modifier = Modifier.weight(1f))
-                    ImportStatCol(value = result.skippedCount.toString(), label = "其他跳过", modifier = Modifier.weight(1f))
+                    ImportStatCol(value = result.importedCount.toString(), label = stringResource(R.string.bills_import_stat_added), modifier = Modifier.weight(1f))
+                    ImportStatCol(value = result.duplicateCount.toString(), label = stringResource(R.string.bills_import_stat_dup), modifier = Modifier.weight(1f))
+                    ImportStatCol(value = result.skippedCount.toString(), label = stringResource(R.string.bills_import_stat_skip), modifier = Modifier.weight(1f))
                 }
             }
             if (result.skippedReasons.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     result.skippedReasons.forEach { (reason, count) ->
                         Text(
-                            text = "$reason  $count 笔",
+                            text = stringResource(R.string.bills_import_reason_fmt, reason, count),
                             style = LedgerTheme.typography.caption,
                             color = colors.textTertiary
                         )
@@ -1835,7 +1841,7 @@ private fun ImportResultSheet(
                 }
             }
             LedgerPrimaryButton(
-                text = "完成",
+                text = stringResource(R.string.common_done),
                 onClick = onDismiss,
                 height = 50.dp,
                 modifier = Modifier.fillMaxWidth()
@@ -2024,21 +2030,21 @@ private fun BatchActionBar(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 LedgerSecondaryButton(
-                    text = "改分类",
+                    text = stringResource(R.string.bills_batch_bar_category),
                     onClick = onEditCategory,
                     enabled = selectedCount > 0 && !isWorking,
                     height = 42.dp,
                     modifier = Modifier.weight(1f)
                 )
                 LedgerSecondaryButton(
-                    text = "加标签",
+                    text = stringResource(R.string.bills_batch_bar_tags),
                     onClick = onAddTags,
                     enabled = selectedCount > 0 && !isWorking,
                     height = 42.dp,
                     modifier = Modifier.weight(1f)
                 )
                 LedgerDestructiveButton(
-                    text = "删除($selectedCount)",
+                    text = stringResource(R.string.bills_batch_bar_delete_fmt, selectedCount),
                     onClick = onDelete,
                     enabled = selectedCount > 0 && !isWorking,
                     height = 42.dp,

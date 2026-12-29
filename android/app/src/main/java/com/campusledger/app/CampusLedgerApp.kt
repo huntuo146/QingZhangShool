@@ -3,6 +3,7 @@ package com.campusledger.app
 import android.app.Application
 import android.content.Context
 import com.campusledger.app.core.AppPreferences
+import com.campusledger.app.core.AppStrings
 import com.campusledger.app.core.SecurePrefs
 import com.campusledger.app.data.remote.NetworkClient
 import com.campusledger.app.data.repository.AiRepository
@@ -53,5 +54,6 @@ class CampusLedgerApp : Application() {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
+        AppStrings.init(this, container.prefs)
     }
 }

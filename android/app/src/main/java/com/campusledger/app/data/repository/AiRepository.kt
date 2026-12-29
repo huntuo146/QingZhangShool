@@ -1,5 +1,7 @@
 package com.campusledger.app.data.repository
 
+import com.campusledger.app.R
+import com.campusledger.app.core.AppStrings
 import com.campusledger.app.core.BillFileValidator
 import com.campusledger.app.data.remote.ApiErrorParser
 import com.campusledger.app.data.remote.ApiService
@@ -75,7 +77,12 @@ class AiRepository(
         val validation = BillFileValidator.validate(fileName, bytes.size.toLong())
         val validName = validation.getOrNull()
             ?: return Result.failure(
-                validation.exceptionOrNull() ?: IllegalArgumentException("文件校验失败")
+                validation.exceptionOrNull() ?: IllegalArgumentException(
+                    com.campusledger.app.core.AppStrings.get(
+                        com.campusledger.app.R.string.common_file_validation_failed,
+                        "文件校验失败"
+                    )
+                )
             )
 
         return safeCall { api.desensitizeBillFile(buildFilePart(validName, bytes)) }
@@ -88,7 +95,12 @@ class AiRepository(
         val validation = BillFileValidator.validate(fileName, file.length())
         val validName = validation.getOrNull()
             ?: return Result.failure(
-                validation.exceptionOrNull() ?: IllegalArgumentException("文件校验失败")
+                validation.exceptionOrNull() ?: IllegalArgumentException(
+                    com.campusledger.app.core.AppStrings.get(
+                        com.campusledger.app.R.string.common_file_validation_failed,
+                        "文件校验失败"
+                    )
+                )
             )
 
         return safeCall { api.desensitizeBillFile(buildFilePart(validName, file)) }
@@ -111,7 +123,12 @@ class AiRepository(
         val validation = BillFileValidator.validate(fileName, bytes.size.toLong())
         val validName = validation.getOrNull()
             ?: return Result.failure(
-                validation.exceptionOrNull() ?: IllegalArgumentException("文件校验失败")
+                validation.exceptionOrNull() ?: IllegalArgumentException(
+                    com.campusledger.app.core.AppStrings.get(
+                        com.campusledger.app.R.string.common_file_validation_failed,
+                        "文件校验失败"
+                    )
+                )
             )
 
         return analyzeBillPart(
@@ -146,7 +163,12 @@ class AiRepository(
         val validation = BillFileValidator.validate(fileName, file.length())
         val validName = validation.getOrNull()
             ?: return Result.failure(
-                validation.exceptionOrNull() ?: IllegalArgumentException("文件校验失败")
+                validation.exceptionOrNull() ?: IllegalArgumentException(
+                    com.campusledger.app.core.AppStrings.get(
+                        com.campusledger.app.R.string.common_file_validation_failed,
+                        "文件校验失败"
+                    )
+                )
             )
 
         return analyzeBillPart(

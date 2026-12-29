@@ -21,7 +21,11 @@ object CategoryLocalization {
         "交通出行", "交通" -> R.string.cat_transport
         "休闲娱乐", "娱乐" -> R.string.cat_entertainment
         "购物" -> R.string.cat_shopping
-        "其他支出" -> R.string.cat_other_expense
+        "生活缴费" -> R.string.cat_utilities
+        "房租" -> R.string.cat_rent
+        "通讯" -> R.string.cat_telecom
+        "其他", "其他支出" -> R.string.cat_other_expense
+        "未分类" -> R.string.cat_uncategorized
         "生活费" -> R.string.cat_allowance
         "奖学金", "补助", "补贴" -> R.string.cat_scholarship
         "兼职收入", "兼职" -> R.string.cat_part_time

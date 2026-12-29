@@ -461,18 +461,18 @@ private fun AuthTabletBrandPane(modifier: Modifier = Modifier) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             AuthFeatureHintRow(
                 icon = Icons.Rounded.ReceiptLong,
-                title = "大文件一键导入与智能分类",
-                subtitle = "支持微信 / 支付宝最大 50MB 账单导入，解析完服务器即刻销毁"
+                title = stringResource(R.string.auth_feat_import_title),
+                subtitle = stringResource(R.string.auth_feat_import_sub)
             )
             AuthFeatureHintRow(
                 icon = Icons.Rounded.Groups,
-                title = "宿舍 AA 分账与最少转账清账",
-                subtitle = "拍小票或选外卖截图自动拆单，一键生成群聊结算清单"
+                title = stringResource(R.string.auth_feat_split_title),
+                subtitle = stringResource(R.string.auth_feat_split_sub)
             )
             AuthFeatureHintRow(
                 icon = Icons.Rounded.AutoAwesome,
-                title = "强脱敏自定义 AI 消费顾问",
-                subtitle = "API Key 仅加密存于本机，发给 AI 前先脱敏预览"
+                title = stringResource(R.string.auth_feat_ai_title),
+                subtitle = stringResource(R.string.auth_feat_ai_sub)
             )
         }
     }
@@ -562,7 +562,7 @@ private fun CampusLedgerLogoMark() {
     val colors = LedgerTheme.colors
     Image(
         painter = painterResource(id = R.drawable.ic_brand_logo),
-        contentDescription = "轻账校园应用图标",
+        contentDescription = stringResource(R.string.app_name),
         contentScale = ContentScale.Crop,
         modifier = Modifier
             .size(56.dp)

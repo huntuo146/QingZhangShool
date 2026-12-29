@@ -50,11 +50,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.campusledger.app.R
 import com.campusledger.app.core.AmountFormatter
+import com.campusledger.app.core.CategoryLocalization
 import com.campusledger.app.ui.components.BannerTone
 import com.campusledger.app.ui.components.FilterPill
 import com.campusledger.app.ui.components.FormattedAmountText
@@ -110,6 +114,8 @@ fun OcrReviewScreen(
 ) {
     val colors = LedgerTheme.colors
     val layout = LedgerTheme.layout
+    val activeCurrency = LedgerTheme.currency
+    val context = LocalContext.current
     val scrollState = rememberScrollState()
     var pendingRescanMode by remember { mutableStateOf<String?>(null) }
     var rawLinesExpanded by remember { mutableStateOf(false) }
@@ -134,7 +140,7 @@ fun OcrReviewScreen(
         contentWindowInsets = WindowInsets(0),
         topBar = {
             LedgerSubTopBar(
-                title = "核对小票",
+                title = stringResource(R.string.ocr_review_title),
                 onNavigateBack = onClose,
                 showBottomHairline = scrollState.value > 0,
                 actions = {
@@ -143,7 +149,7 @@ fun OcrReviewScreen(
                             onClick = { pendingRescanMode = draft.mode },
                             enabled = !isRunningOcr
                         ) {
-                            Text("重新识别", style = LedgerTheme.typography.chip, color = colors.brand)
+                            Text(stringResource(R.string.ocr_review_rescan), style = LedgerTheme.typography.chip, color = colors.brand)
                         }
                     }
                 }
@@ -184,14 +190,17 @@ fun OcrReviewScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "每人分摊",
+                                text = stringResource(R.string.ocr_review_per_person),
                                 style = LedgerTheme.typography.cardTitle,
                                 color = colors.textPrimary,
                                 modifier = Modifier.weight(1f)
                             )
                             val totalCents = valid?.totalCents ?: 0
                             Text(
-                                text = "合计 ${AmountFormatter.formatAbsolute(totalCents)}",
+                                text = stringResource(
+                                    R.string.ocr_review_total_fmt,
+                                    AmountFormatter.formatAbsolute(totalCents, currency = activeCurrency)
+                                ),
                                 style = LedgerTheme.typography.caption.copy(fontWeight = FontWeight.SemiBold),
                                 color = colors.textSecondary
                             )
@@ -224,8 +233,8 @@ fun OcrReviewScreen(
                             }
                         } else {
                             val hint = draft.extraFeeError
-                                ?: if (unassignedCount > 0) "$unassignedCount 项商品未选择参与人" else invalid?.message
-                                ?: "请完善商品金额与参与人"
+                                ?: if (unassignedCount > 0) stringResource(R.string.ocr_review_unassigned_fmt, unassignedCount) else invalid?.message
+                                ?: stringResource(R.string.ocr_review_incomplete_hint)
                             Text(
                                 text = hint,
                                 style = LedgerTheme.typography.caption,
@@ -235,9 +244,12 @@ fun OcrReviewScreen(
 
                         val diffAbs = draft.diffCents?.let { abs(it) } ?: 0
                         val submitLabel = if (diffAbs > 0) {
-                            "仍然确认（差 ${AmountFormatter.formatAbsolute(diffAbs)}）"
+                            stringResource(
+                                R.string.ocr_review_confirm_diff_fmt,
+                                AmountFormatter.formatAbsolute(diffAbs, currency = activeCurrency)
+                            )
                         } else {
-                            "确认分账"
+                            stringResource(R.string.ocr_review_confirm_btn)
                         }
 
                         LedgerPrimaryButton(
@@ -274,9 +286,9 @@ fun OcrReviewScreen(
                 if (draft.sourceImageUri != null) {
                     SegmentedControl(
                         options = listOf(
-                            OCR_MODE_AUTO to "智能识别",
-                            OCR_MODE_RECEIPT to "纸质小票",
-                            OCR_MODE_TAKEOUT to "外卖截图"
+                            OCR_MODE_AUTO to stringResource(R.string.settings_ocr_mode_auto),
+                            OCR_MODE_RECEIPT to stringResource(R.string.settings_ocr_mode_receipt),
+                            OCR_MODE_TAKEOUT to stringResource(R.string.settings_ocr_mode_takeout)
                         ),
                         selected = draft.mode,
                         onSelect = { targetMode ->
@@ -297,7 +309,7 @@ fun OcrReviewScreen(
                     )
                 } else if (draft.engineUsed == "ai_vision") {
                     LedgerBanner(
-                        title = "已由 AI 视觉模型完成识别，请核对商品与金额",
+                        title = stringResource(R.string.ocr_review_ai_done),
                         tone = BannerTone.Info
                     )
                 }
@@ -305,15 +317,21 @@ fun OcrReviewScreen(
                 // 差额提示 Banner
                 val diff = draft.diffCents
                 if (diff != null && abs(diff) > 0) {
-                    val relation = if (diff > 0) "多" else "少"
+                    val diffFormatted = AmountFormatter.formatAbsolute(abs(diff), currency = activeCurrency)
                     LedgerBanner(
-                        title = "识别合计比小票总额$relation ${AmountFormatter.formatAbsolute(abs(diff))}",
-                        subtitle = "请核对是否漏了商品、配送费或满减优惠",
+                        title = stringResource(
+                            if (diff > 0) R.string.ocr_review_diff_over_fmt else R.string.ocr_review_diff_under_fmt,
+                            diffFormatted
+                        ),
+                        subtitle = stringResource(R.string.ocr_review_diff_sub),
                         tone = BannerTone.Warning
                     )
                 } else if (diff == 0 && draft.detectedTotalCents != null) {
                     LedgerBanner(
-                        title = "金额已对齐（小票总额 ${AmountFormatter.formatAbsolute(draft.detectedTotalCents)}）",
+                        title = stringResource(
+                            R.string.ocr_review_matched_fmt,
+                            AmountFormatter.formatAbsolute(draft.detectedTotalCents, currency = activeCurrency)
+                        ),
                         tone = BannerTone.Success
                     )
                 }
@@ -324,12 +342,12 @@ fun OcrReviewScreen(
                         LedgerTextField(
                             value = draft.title,
                             onValueChange = onTitleChange,
-                            label = "分账标题",
-                            placeholder = "例如：周五晚饭外卖"
+                            label = stringResource(R.string.ocr_review_bill_title_label),
+                            placeholder = stringResource(R.string.ocr_review_bill_title_hint)
                         )
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
-                                text = "付款人",
+                                text = stringResource(R.string.ocr_review_payer_label),
                                 style = LedgerTheme.typography.groupHeader,
                                 color = colors.textSecondary
                             )
@@ -362,12 +380,12 @@ fun OcrReviewScreen(
                                 verticalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
                                 Text(
-                                    text = "同时将本人应付金额计入个人账单",
+                                    text = stringResource(R.string.ocr_review_sync_title),
                                     style = LedgerTheme.typography.body,
                                     color = colors.textPrimary
                                 )
                                 Text(
-                                    text = "按你在群组里的应付金额生成一笔个人支出，方便统一看总账",
+                                    text = stringResource(R.string.ocr_review_sync_sub),
                                     style = LedgerTheme.typography.caption,
                                     color = colors.textSecondary
                                 )
@@ -382,7 +400,7 @@ fun OcrReviewScreen(
                             LedgerHairlineDivider()
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(
-                                    text = "我是哪位成员",
+                                    text = stringResource(R.string.ocr_review_self_member_label),
                                     style = LedgerTheme.typography.groupHeader,
                                     color = colors.textSecondary
                                 )
@@ -401,7 +419,10 @@ fun OcrReviewScreen(
                                 val selfCents = valid?.previewPerPersonCents?.get(draft.selfMemberName)
                                 if (selfCents != null) {
                                     Text(
-                                        text = "将按本人应付 ${AmountFormatter.formatAbsolute(selfCents)} 计入个人账本",
+                                        text = stringResource(
+                                            R.string.ocr_review_self_share_fmt,
+                                            AmountFormatter.formatAbsolute(selfCents, currency = activeCurrency)
+                                        ),
                                         style = LedgerTheme.typography.caption,
                                         color = colors.brand
                                     )
@@ -410,7 +431,7 @@ fun OcrReviewScreen(
 
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(
-                                    text = "个人账单分类",
+                                    text = stringResource(R.string.ocr_review_personal_cat_label),
                                     style = LedgerTheme.typography.groupHeader,
                                     color = colors.textSecondary
                                 )
@@ -428,7 +449,7 @@ fun OcrReviewScreen(
                                 ) {
                                     categoryOptions.forEach { categoryName ->
                                         FilterPill(
-                                            label = categoryName,
+                                            label = CategoryLocalization.displayCategory(context, categoryName),
                                             selected = draft.personalCategory == categoryName,
                                             onClick = { onPersonalCategoryChange(categoryName) }
                                         )
@@ -445,13 +466,13 @@ fun OcrReviewScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "商品",
+                        text = stringResource(R.string.ocr_review_items_section),
                         style = LedgerTheme.typography.sectionTitle,
                         color = colors.textPrimary,
                         modifier = Modifier.weight(1f)
                     )
                     Text(
-                        text = "${draft.items.size} 项",
+                        text = stringResource(R.string.ocr_review_items_count_fmt, draft.items.size),
                         style = LedgerTheme.typography.caption,
                         color = colors.textSecondary
                     )
@@ -488,7 +509,7 @@ fun OcrReviewScreen(
                             modifier = Modifier.size(18.dp)
                         )
                         Text(
-                            text = "添加商品",
+                            text = stringResource(R.string.ocr_review_add_item),
                             style = LedgerTheme.typography.label,
                             color = colors.brand
                         )
@@ -497,7 +518,7 @@ fun OcrReviewScreen(
 
                 // 附加费与优惠
                 Text(
-                    text = "附加费与优惠",
+                    text = stringResource(R.string.ocr_review_fees_section),
                     style = LedgerTheme.typography.sectionTitle,
                     color = colors.textPrimary
                 )
@@ -505,7 +526,7 @@ fun OcrReviewScreen(
                 LedgerCardContent {
                     Column(verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s12)) {
                         InlinePriceRow(
-                            label = "配送 / 打包费",
+                            label = stringResource(R.string.ocr_review_delivery_fee),
                             value = draft.feeYuan,
                             placeholder = "0.00",
                             valueColor = colors.textPrimary,
@@ -513,7 +534,7 @@ fun OcrReviewScreen(
                         )
                         LedgerHairlineDivider()
                         InlinePriceRow(
-                            label = "满减 / 红包优惠",
+                            label = stringResource(R.string.ocr_review_discount),
                             value = draft.discountYuan,
                             placeholder = "0.00",
                             valueColor = colors.income,
@@ -541,7 +562,7 @@ fun OcrReviewScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "查看识别原文（${draft.rawLines.size} 行）",
+                                text = stringResource(R.string.ocr_review_raw_lines_fmt, draft.rawLines.size),
                                 style = LedgerTheme.typography.bodySmall,
                                 color = colors.textSecondary,
                                 modifier = Modifier.weight(1f)
@@ -594,7 +615,7 @@ fun OcrReviewScreen(
                             color = colors.brand
                         )
                         Text(
-                            text = "正在识别小票…",
+                            text = stringResource(R.string.ocr_review_scanning),
                             style = LedgerTheme.typography.bodySmall,
                             color = colors.textSecondary
                         )
@@ -609,10 +630,10 @@ fun OcrReviewScreen(
             onDismissRequest = { pendingRescanMode = null },
             containerColor = colors.sheet,
             shape = LedgerShapes.dialog,
-            title = { Text("重新识别小票", style = LedgerTheme.typography.barTitle, color = colors.textPrimary) },
+            title = { Text(stringResource(R.string.ocr_review_rescan_title), style = LedgerTheme.typography.barTitle, color = colors.textPrimary) },
             text = {
                 Text(
-                    text = "重新识别将覆盖你刚才对商品和金额的修改，确定继续？",
+                    text = stringResource(R.string.ocr_review_rescan_body),
                     style = LedgerTheme.typography.bodySmall,
                     color = colors.textSecondary
                 )
@@ -624,12 +645,12 @@ fun OcrReviewScreen(
                         onRescanWithMode(mode)
                     }
                 ) {
-                    Text("重新识别", style = LedgerTheme.typography.label, color = colors.brand)
+                    Text(stringResource(R.string.ocr_review_rescan), style = LedgerTheme.typography.label, color = colors.brand)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { pendingRescanMode = null }) {
-                    Text("取消", style = LedgerTheme.typography.body, color = colors.textSecondary)
+                    Text(stringResource(R.string.common_cancel), style = LedgerTheme.typography.body, color = colors.textSecondary)
                 }
             }
         )
@@ -684,7 +705,7 @@ private fun ReviewItemRow(
                         Box {
                             if (item.name.isEmpty()) {
                                 Text(
-                                    text = "商品名称",
+                                    text = stringResource(R.string.ocr_review_item_name_hint),
                                     style = LedgerTheme.typography.listTitle,
                                     color = colors.textTertiary
                                 )
@@ -738,7 +759,7 @@ private fun ReviewItemRow(
                     IconButton(onClick = onDelete, modifier = Modifier.size(28.dp)) {
                         Icon(
                             imageVector = Icons.Rounded.Delete,
-                            contentDescription = "删除商品",
+                            contentDescription = stringResource(R.string.ocr_review_delete_item_desc),
                             tint = colors.textTertiary,
                             modifier = Modifier.size(18.dp)
                         )
@@ -770,7 +791,11 @@ private fun ReviewItemRow(
                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
                 ) {
                     Text(
-                        text = if (item.participants.isEmpty()) "全选" else "${item.participants.size}人平分",
+                        text = if (item.participants.isEmpty()) {
+                            stringResource(R.string.common_select_all)
+                        } else {
+                            stringResource(R.string.ocr_review_split_n_fmt, item.participants.size)
+                        },
                         style = LedgerTheme.typography.caption,
                         color = if (hasNoParticipants) colors.warning else colors.textSecondary
                     )

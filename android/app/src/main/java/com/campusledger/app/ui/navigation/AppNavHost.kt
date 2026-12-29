@@ -545,20 +545,24 @@ private fun LedgerSideRail(
                             .clip(RoundedCornerShape(10.dp))
                     )
                     Column {
+                        val brandName = stringResource(R.string.app_name)
+                        val brandSub = stringResource(R.string.app_name_en)
                         Text(
-                            text = stringResource(R.string.app_name),
+                            text = brandName,
                             style = LedgerTheme.typography.cardTitle,
                             color = colors.textPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Text(
-                            text = stringResource(R.string.app_name_en),
-                            style = LedgerTheme.typography.caption,
-                            color = colors.textTertiary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        if (brandSub != brandName) {
+                            Text(
+                                text = brandSub,
+                                style = LedgerTheme.typography.caption,
+                                color = colors.textTertiary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
             } else {

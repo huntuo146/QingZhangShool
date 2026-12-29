@@ -58,6 +58,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.ui.res.stringResource
+import com.campusledger.app.R
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -584,7 +586,9 @@ fun LedgerTextField(
                         Spacer(modifier = Modifier.width(8.dp))
                         Icon(
                             imageVector = if (passwordVisible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                            contentDescription = if (passwordVisible) "隐藏密码" else "显示密码",
+                            contentDescription = stringResource(
+                                if (passwordVisible) R.string.common_hide_password else R.string.common_show_password
+                            ),
                             tint = colors.textTertiary,
                             modifier = Modifier
                                 .size(20.dp)
@@ -828,7 +832,7 @@ fun TrendBadge(
         isUp -> colors.onWarningContainer
         else -> colors.onIncomeContainer
     }
-    val text = if (isFlat) "持平" else String.format(java.util.Locale.US, "%.1f%%", absPercent)
+    val text = if (isFlat) stringResource(R.string.common_trend_flat) else String.format(java.util.Locale.US, "%.1f%%", absPercent)
 
     Surface(
         modifier = modifier.height(20.dp),
@@ -1175,7 +1179,7 @@ fun LedgerSheetFormHeader(
         verticalAlignment = Alignment.CenterVertically
     ) {
         TextButton(onClick = onCancel) {
-            Text("取消", style = LedgerTheme.typography.body, color = colors.textSecondary)
+            Text(stringResource(R.string.common_cancel), style = LedgerTheme.typography.body, color = colors.textSecondary)
         }
         Text(
             text = title,
@@ -1218,7 +1222,7 @@ fun LedgerSheetPickerHeader(
         ) {
             Icon(
                 imageVector = Icons.Rounded.Close,
-                contentDescription = "关闭",
+                contentDescription = stringResource(R.string.common_close),
                 tint = colors.textSecondary,
                 modifier = Modifier.size(20.dp)
             )
@@ -1276,13 +1280,13 @@ fun AddBillFab(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Add,
-                    contentDescription = "记一笔",
+                    contentDescription = stringResource(R.string.bills_add_title),
                     modifier = Modifier.size(20.dp)
                 )
                 if (expanded) {
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "记一笔",
+                        text = stringResource(R.string.bills_add_title),
                         style = LedgerTheme.typography.label,
                         maxLines = 1
                     )
@@ -1299,7 +1303,7 @@ fun AddBillFab(
             ) {
                 if (onQuickOcr != null) {
                     DropdownMenuItem(
-                        text = { Text("扫小票记账", style = LedgerTheme.typography.body, color = colors.textPrimary) },
+                        text = { Text(stringResource(R.string.bills_tool_scan), style = LedgerTheme.typography.body, color = colors.textPrimary) },
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Rounded.DocumentScanner,
@@ -1316,7 +1320,7 @@ fun AddBillFab(
                 }
                 if (onQuickImport != null) {
                     DropdownMenuItem(
-                        text = { Text("导入账单文件", style = LedgerTheme.typography.body, color = colors.textPrimary) },
+                        text = { Text(stringResource(R.string.bills_import_file_btn), style = LedgerTheme.typography.body, color = colors.textPrimary) },
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Rounded.FileUpload,
