@@ -560,7 +560,7 @@ private fun CurrencyOptionRow(
                     ) {
                         Text(
                             text = stringResource(R.string.currency_decimals_zero),
-                            style = LedgerTheme.typography.micro,
+                            style = LedgerTheme.typography.badge,
                             color = colors.textTertiary,
                             maxLines = 1,
                             softWrap = false,

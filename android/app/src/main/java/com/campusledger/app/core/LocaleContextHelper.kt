@@ -35,6 +35,13 @@ object LocaleContextHelper {
         return wrap(base, tag)
     }
 
+    fun wrapWithPrefs(base: Context): Context {
+        val tag = runCatching { SecurePrefs(base).appLanguage }
+            .getOrDefault(LocaleCatalog.DEFAULT_TAG)
+            .ifBlank { LocaleCatalog.DEFAULT_TAG }
+        return wrap(base, tag)
+    }
+
     private class LocalizedResourcesContextWrapper(
         base: Context,
         private val localizedContext: Context
