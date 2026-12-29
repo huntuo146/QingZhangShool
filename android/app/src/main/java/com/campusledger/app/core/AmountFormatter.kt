@@ -163,7 +163,8 @@ object AmountFormatter {
     ): String {
         if (!privacyMode) return text
         return ANY_CURRENCY_PATTERN.replace(text) { match ->
-            val sym = match.groupValues.getOrNull(1)?.takeIf { it.isNotEmpty() } ?: fallbackSymbol
+            val rawSym = match.groupValues.getOrNull(1)?.takeIf { it.isNotEmpty() } ?: fallbackSymbol
+            val sym = if (rawSym == "￥") CURRENCY else rawSym
             "$sym$MASK"
         }
     }
@@ -173,6 +174,6 @@ object AmountFormatter {
         maskAmountsInText(text, privacyMode, CURRENCY)
 
     private val ANY_CURRENCY_PATTERN = Regex(
-        "(MOP\\$|HK\\$|NT\\$|JP¥|MX\\$|NZ\\$|CHF\\s|A\\$|C\\$|S\\$|R\\$|RM|Rp|kr\\s|[¥￥$€£₩฿₫₱₹₽])\\s*[0-9,]+(?:\\.[0-9]{1,2})?"
+        "(MOP\\$|HK\\$|NT\\$|JP¥|MX\\$|NZ\\$|CHF\\s|A\\$|C\\$|S\\$|R\\$|RM|Rp|kr\\s|[¥￥$€£₩฿₫₱₹₽])\\s*[0-9]+(?:,[0-9]+)*(?:\\.[0-9]{1,2})?"
     )
 }
