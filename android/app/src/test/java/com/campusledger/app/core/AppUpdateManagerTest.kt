@@ -3,10 +3,14 @@ package com.campusledger.app.core
 import com.google.gson.JsonParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
+import java.io.IOException
+import java.nio.file.Files
 
 class AppUpdateManagerTest {
 
@@ -97,5 +101,52 @@ class AppUpdateManagerTest {
         assertEquals("2.40 MB", AppUpdateManager.formatFileSize((2.4 * 1024 * 1024).toLong()))
         assertEquals("512 KB", AppUpdateManager.formatFileSize(512L * 1024L))
         assertEquals("未知大小", AppUpdateManager.formatFileSize(0L))
+    }
+
+    @Test
+    fun uniquePartFileIsolationPreventsStaleAttemptFromDeletingActiveDownload() {
+        val tempDir = Files.createTempDirectory("campus-ledger-upd-test").toFile()
+        try {
+            val stalePart = AppUpdateManager.createAttemptPartFile(tempDir, "campus-ledger-v1.4.1-release.apk")
+            val activePart = AppUpdateManager.createAttemptPartFile(tempDir, "campus-ledger-v1.4.1-release.apk")
+            assertNotEquals(stalePart.name, activePart.name)
+
+            stalePart.writeBytes(byteArrayOf(0x50, 0x4B, 0x03, 0x04, 0x00))
+            activePart.writeBytes(byteArrayOf(0x50, 0x4B, 0x03, 0x04, 0x14, 0x00, 0x08))
+
+            // 模拟旧直连超时后清理自己的临时文件，不得影响新镜像下载的 .part
+            stalePart.delete()
+            assertTrue(activePart.exists())
+
+            val finalApk = File(tempDir, "campus-ledger-v1.4.1-release.apk")
+            val committed = AppUpdateManager.commitDownloadedPartFile(activePart, finalApk)
+            assertTrue(committed.exists())
+            assertEquals(7L, committed.length())
+            assertFalse(activePart.exists())
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun commitDownloadedPartFileRejectsNonApkHtmlResponse() {
+        val tempDir = Files.createTempDirectory("campus-ledger-upd-html").toFile()
+        try {
+            val badPart = AppUpdateManager.createAttemptPartFile(tempDir, "campus-ledger-v1.4.1-release.apk")
+            badPart.writeText("<html><body>502 Bad Gateway</body></html>")
+            val finalApk = File(tempDir, "campus-ledger-v1.4.1-release.apk")
+
+            var threw = false
+            try {
+                AppUpdateManager.commitDownloadedPartFile(badPart, finalApk)
+            } catch (_: IOException) {
+                threw = true
+            }
+            assertTrue(threw)
+            assertFalse(badPart.exists())
+            assertFalse(finalApk.exists())
+        } finally {
+            tempDir.deleteRecursively()
+        }
     }
 }

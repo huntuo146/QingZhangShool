@@ -14,17 +14,21 @@ import com.campusledger.app.BuildConfig
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
 import java.security.MessageDigest
 import java.util.Locale
 import java.util.TimeZone
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.coroutineContext
 
@@ -398,6 +402,70 @@ object AppUpdateManager {
         }
     }
 
+    /** 生成本次下载独占的临时 `.part` 文件，避免直连超时切换镜像时旧任务误删新任务临时文件 */
+    internal fun createAttemptPartFile(updatesDir: File, safeName: String): File {
+        val token = UUID.randomUUID().toString().replace("-", "").take(10)
+        return File(updatesDir, "$safeName.$token.part")
+    }
+
+    /** 校验文件头部是否为合法 ZIP/APK 魔数（`PK\x03\x04`），避免镜像返回 HTML 错误页伪装成安装包 */
+    internal fun isValidApkArchiveHeader(file: File): Boolean {
+        if (!file.exists() || !file.isFile || file.length() < 4L) return false
+        return runCatching {
+            val header = ByteArray(4)
+            FileInputStream(file).use { input ->
+                val read = input.read(header)
+                read == 4 &&
+                    header[0] == 0x50.toByte() &&
+                    header[1] == 0x4B.toByte() &&
+                    header[2] == 0x03.toByte() &&
+                    header[3] == 0x04.toByte()
+            }
+        }.getOrDefault(false)
+    }
+
+    /** 将独占 `.part` 文件校验并提交为目标 `.apk`（纯 JVM 可单测） */
+    internal fun commitDownloadedPartFile(partFile: File, finalFile: File): File {
+        if (!partFile.exists() || !partFile.isFile || partFile.length() <= 0L) {
+            throw IOException("安装包临时文件缺失，请重试下载")
+        }
+        if (!isValidApkArchiveHeader(partFile)) {
+            partFile.delete()
+            throw IOException("下载的安装包内容异常（非有效 APK），正在尝试其他节点或请重试")
+        }
+        finalFile.parentFile?.mkdirs()
+        if (finalFile.exists()) {
+            finalFile.delete()
+        }
+        if (!partFile.renameTo(finalFile)) {
+            if (!partFile.exists()) {
+                throw IOException("安装包临时文件已被清理，请重试下载")
+            }
+            partFile.copyTo(finalFile, overwrite = true)
+            partFile.delete()
+        }
+        return finalFile
+    }
+
+    /** 清理无关历史安装包与超期孤儿 `.part` 文件（绝不误删正在进行中的新任务临时文件） */
+    internal fun pruneStaleUpdateFiles(
+        updatesDir: File,
+        keepFile: File,
+        nowMillis: Long = System.currentTimeMillis(),
+        stalePartMaxAgeMillis: Long = 15L * 60L * 1000L
+    ) {
+        val keepName = keepFile.name
+        updatesDir.listFiles()?.forEach { file ->
+            if (!file.isFile || file.name == keepName) return@forEach
+            val isOldApk = file.name.endsWith(".apk", ignoreCase = true)
+            val isStalePart = file.name.endsWith(".part", ignoreCase = true) &&
+                (nowMillis - file.lastModified()) > stalePartMaxAgeMillis
+            if (isOldApk || isStalePart) {
+                runCatching { file.delete() }
+            }
+        }
+    }
+
     /** 下载最新 Release APK 到应用专属下载目录，支持 GitHub 直连或国内镜像池自动容灾 */
     suspend fun downloadApk(
         context: Context,
@@ -409,16 +477,10 @@ object AppUpdateManager {
             val baseDir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
                 ?: context.cacheDir
             val updatesDir = File(baseDir, "updates").apply { mkdirs() }
-            updatesDir.listFiles()?.forEach { old ->
-                if (old.isFile && (old.name.endsWith(".apk") || old.name.endsWith(".part"))) {
-                    old.delete()
-                }
-            }
 
             val safeName = release.apkName
                 .replace(Regex("[^A-Za-z0-9._-]"), "_")
                 .ifBlank { "campus-ledger-${release.versionName}.apk" }
-            val partFile = File(updatesDir, "$safeName.part")
             val finalFile = File(updatesDir, safeName)
 
             val candidateUrls = if (useChinaMirror) {
@@ -429,36 +491,34 @@ object AppUpdateManager {
             val client = if (useChinaMirror) mirrorDownloadClient else directDownloadClient
 
             var lastError: Throwable? = null
-            var succeeded = false
+            var committedFile: File? = null
             for (downloadUrl in candidateUrls) {
                 coroutineContext.ensureActive()
+                val attemptPartFile = createAttemptPartFile(updatesDir, safeName)
                 try {
                     streamDownloadToFile(
                         client = client,
                         url = downloadUrl,
                         fallbackTotalBytes = release.apkSizeBytes,
-                        partFile = partFile,
+                        partFile = attemptPartFile,
                         onProgress = onProgress
                     )
-                    succeeded = true
+                    committedFile = commitDownloadedPartFile(attemptPartFile, finalFile)
                     break
+                } catch (e: CancellationException) {
+                    runCatching { attemptPartFile.delete() }
+                    throw e
                 } catch (e: Throwable) {
-                    partFile.delete()
+                    runCatching { attemptPartFile.delete() }
                     lastError = e
                     coroutineContext.ensureActive()
                 }
             }
 
-            if (!succeeded) {
-                throw lastError ?: IOException("下载安装包失败，请稍后重试")
-            }
-
-            if (finalFile.exists()) finalFile.delete()
-            if (!partFile.renameTo(finalFile)) {
-                partFile.copyTo(finalFile, overwrite = true)
-                partFile.delete()
-            }
-            finalFile
+            val resultFile = committedFile
+                ?: throw lastError ?: IOException("下载安装包失败，请稍后重试")
+            pruneStaleUpdateFiles(updatesDir, keepFile = resultFile)
+            resultFile
         }
     }
 
@@ -476,38 +536,49 @@ object AppUpdateManager {
             .get()
             .build()
 
-        client.newCall(request).execute().use { resp ->
-            if (!resp.isSuccessful) {
-                throw IOException("下载安装包失败（HTTP ${resp.code}）")
+        val call = client.newCall(request)
+        val cancelHook = coroutineContext[Job]?.invokeOnCompletion { cause ->
+            if (cause != null) {
+                call.cancel()
             }
-            val body = resp.body ?: throw IOException("安装包响应为空，请重试")
-            val totalBytes = body.contentLength().takeIf { it > 0L } ?: fallbackTotalBytes
-            var downloaded = 0L
-            var lastEmitTime = 0L
+        }
+        try {
+            call.execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    throw IOException("下载安装包失败（HTTP ${resp.code}）")
+                }
+                val body = resp.body ?: throw IOException("安装包响应为空，请重试")
+                val totalBytes = body.contentLength().takeIf { it > 0L } ?: fallbackTotalBytes
+                var downloaded = 0L
+                var lastEmitTime = 0L
 
-            onProgress(0L, totalBytes)
-            body.byteStream().use { input ->
-                FileOutputStream(partFile).use { output ->
-                    val buffer = ByteArray(8 * 1024)
-                    while (true) {
-                        coroutineContext.ensureActive()
-                        val read = input.read(buffer)
-                        if (read == -1) break
-                        output.write(buffer, 0, read)
-                        downloaded += read
-                        val now = System.currentTimeMillis()
-                        if (now - lastEmitTime >= 100L || (totalBytes > 0L && downloaded >= totalBytes)) {
-                            lastEmitTime = now
-                            onProgress(downloaded, totalBytes)
+                partFile.parentFile?.mkdirs()
+                onProgress(0L, totalBytes)
+                body.byteStream().use { input ->
+                    FileOutputStream(partFile).use { output ->
+                        val buffer = ByteArray(8 * 1024)
+                        while (true) {
+                            coroutineContext.ensureActive()
+                            val read = input.read(buffer)
+                            if (read == -1) break
+                            output.write(buffer, 0, read)
+                            downloaded += read
+                            val now = System.currentTimeMillis()
+                            if (now - lastEmitTime >= 100L || (totalBytes > 0L && downloaded >= totalBytes)) {
+                                lastEmitTime = now
+                                onProgress(downloaded, totalBytes)
+                            }
                         }
+                        output.flush()
                     }
-                    output.flush()
+                }
+
+                if (downloaded <= 0L || (totalBytes > 0L && downloaded < totalBytes)) {
+                    throw IOException("安装包下载不完整，请重试")
                 }
             }
-
-            if (downloaded <= 0L || (totalBytes > 0L && downloaded < totalBytes)) {
-                throw IOException("安装包下载不完整，请重试")
-            }
+        } finally {
+            cancelHook?.dispose()
         }
     }
 

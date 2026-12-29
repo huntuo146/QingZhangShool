@@ -1441,6 +1441,7 @@ class SettingsViewModel(
 
     private var updateCheckJob: Job? = null
     private var updateDownloadJob: Job? = null
+    private var downloadAttemptSeq: Long = 0L
 
     /** 检查 GitHub Releases 最新版本 APK（中国网络环境直连超时/失败时自动提示切国内镜像） */
     fun checkAppUpdate(useMirror: Boolean = _uiState.value.useChinaUpdateMirror) {
@@ -1551,6 +1552,7 @@ class SettingsViewModel(
         }
 
         updateDownloadJob?.cancel()
+        val attemptId = ++downloadAttemptSeq
         _uiState.update {
             it.copy(
                 isDownloadingUpdate = true,
@@ -1568,6 +1570,7 @@ class SettingsViewModel(
             if (!useMirror && isChinaEnv) {
                 stallWatchdog = viewModelScope.launch {
                     delay(8_000L)
+                    if (attemptId != downloadAttemptSeq) return@launch
                     val cur = _uiState.value
                     if (cur.isDownloadingUpdate && !cur.useChinaUpdateMirror && cur.updateDownloadedBytes < 16L * 1024L) {
                         updateDownloadJob?.cancel()
@@ -1586,6 +1589,7 @@ class SettingsViewModel(
                     release = release,
                     useChinaMirror = useMirror,
                     onProgress = { downloaded, total ->
+                        if (attemptId != downloadAttemptSeq) return@downloadApk
                         _uiState.update {
                             it.copy(
                                 updateDownloadedBytes = downloaded,
@@ -1595,6 +1599,7 @@ class SettingsViewModel(
                     }
                 ).onSuccess { apkFile ->
                     stallWatchdog?.cancel()
+                    if (attemptId != downloadAttemptSeq) return@onSuccess
                     _uiState.update {
                         it.copy(
                             isDownloadingUpdate = false,
@@ -1605,7 +1610,7 @@ class SettingsViewModel(
                     onReadyToInstall(apkFile)
                 }.onFailure { failure ->
                     stallWatchdog?.cancel()
-                    if (failure is CancellationException) return@onFailure
+                    if (failure is CancellationException || attemptId != downloadAttemptSeq) return@onFailure
                     if (!useMirror && isChinaEnv) {
                         _uiState.update {
                             it.copy(
@@ -1650,6 +1655,7 @@ class SettingsViewModel(
 
     /** 取消下载并关闭更新弹窗 */
     fun dismissUpdateDialog() {
+        downloadAttemptSeq++
         updateDownloadJob?.cancel()
         updateDownloadJob = null
         _uiState.update {
