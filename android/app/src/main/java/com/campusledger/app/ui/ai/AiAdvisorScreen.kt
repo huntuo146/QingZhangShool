@@ -67,6 +67,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -76,6 +77,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.campusledger.app.R
 import com.campusledger.app.core.AmountFormatter
 import com.campusledger.app.core.BillFileValidator
 import com.campusledger.app.core.BillUploadStaging
@@ -431,7 +433,7 @@ fun AiAdvisorScreen(
         contentWindowInsets = WindowInsets(0),
         topBar = {
             LedgerSubTopBar(
-                title = "AI 消费顾问",
+                title = stringResource(R.string.ai_title),
                 onNavigateBack = onNavigateBack,
                 showBottomHairline = if (layout.useTwoPane) {
                     leftPaneScrollState.value > 0 || rightPaneScrollState.value > 0

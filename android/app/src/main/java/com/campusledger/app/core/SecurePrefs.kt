@@ -65,7 +65,27 @@ interface AppPreferences {
         get() = SecurePrefs.DEFAULT_THEME_MODE
         set(_) {}
 
-    /** 金额隐私遮挡模式（开启后首页与账单金额显示为 ¥****） */
+    /** 应用界面语言 tag（zh-CN / zh-HK / zh-MO / zh-TW / en / ja / es / de；空串代表未显式选择） */
+    var appLanguage: String
+        get() = LocaleCatalog.DEFAULT_TAG
+        set(_) {}
+
+    /** 全局默认显示货币（ISO-4217 3 位大写码，默认 CNY） */
+    var defaultCurrencyCode: String
+        get() = CurrencyCatalog.CNY.code
+        set(_) {}
+
+    /** 用户是否在设置页手动覆盖过货币（为 true 时切换语言不覆盖用户自定义货币） */
+    var currencyManuallyOverridden: Boolean
+        get() = false
+        set(_) {}
+
+    /** 是否已完成首次启动的语言/地区选择引导 */
+    var languageOnboardingCompleted: Boolean
+        get() = false
+        set(_) {}
+
+    /** 金额隐私遮挡模式（开启后首页与账单金额显示为 <币种>****） */
     var hideAmounts: Boolean
         get() = false
         set(_) {}
@@ -317,6 +337,42 @@ class SecurePrefs(
                 writeString(KEY_THEME_MODE, value)
                 notifyPreferencesChanged()
             }
+        }
+
+    override var appLanguage: String
+        get() = readString(KEY_APP_LANGUAGE)?.let { LocaleCatalog.normalizeTag(it) }
+            ?: LocaleCatalog.DEFAULT_TAG
+        set(value) {
+            val normalized = LocaleCatalog.normalizeTag(value)
+            writeString(KEY_APP_LANGUAGE, normalized)
+            notifyPreferencesChanged()
+        }
+
+    override var defaultCurrencyCode: String
+        get() = readString(KEY_DEFAULT_CURRENCY_CODE)
+            ?.takeIf { CurrencyCatalog.isValidCode(it) }
+            ?.uppercase()
+            ?: CurrencyCatalog.CNY.code
+        set(value) {
+            val cleaned = value.trim().uppercase()
+            if (CurrencyCatalog.isValidCode(cleaned)) {
+                writeString(KEY_DEFAULT_CURRENCY_CODE, cleaned)
+                notifyPreferencesChanged()
+            }
+        }
+
+    override var currencyManuallyOverridden: Boolean
+        get() = readBoolean(KEY_CURRENCY_MANUALLY_OVERRIDDEN, false)
+        set(value) {
+            writeBoolean(KEY_CURRENCY_MANUALLY_OVERRIDDEN, value)
+            notifyPreferencesChanged()
+        }
+
+    override var languageOnboardingCompleted: Boolean
+        get() = readBoolean(KEY_LANGUAGE_ONBOARDING_COMPLETED, false)
+        set(value) {
+            writeBoolean(KEY_LANGUAGE_ONBOARDING_COMPLETED, value)
+            notifyPreferencesChanged()
         }
 
     override var hideAmounts: Boolean
@@ -688,6 +744,10 @@ class SecurePrefs(
         private const val KEY_AI_MAX_TOKENS = "ai_max_tokens"
         private const val KEY_AI_TEMPERATURE = "ai_temperature"
         private const val KEY_THEME_MODE = "app_theme_mode"
+        private const val KEY_APP_LANGUAGE = "app_language_tag"
+        private const val KEY_DEFAULT_CURRENCY_CODE = "app_default_currency_code"
+        private const val KEY_CURRENCY_MANUALLY_OVERRIDDEN = "app_currency_manually_overridden"
+        private const val KEY_LANGUAGE_ONBOARDING_COMPLETED = "app_language_onboarding_completed_v1"
         private const val KEY_HIDE_AMOUNTS = "app_hide_amounts"
         private const val KEY_BUDGET_WARNING_PERCENT = "app_budget_warning_percent"
         private const val KEY_DEFAULT_OCR_MODE = "app_default_ocr_mode"

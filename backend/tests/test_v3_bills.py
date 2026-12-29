@@ -371,6 +371,7 @@ def test_bill_csv_export_bom_formula_guard_and_demo_switch(
         "标签",
         "备注",
         "来源",
+        "币种",
     ]
     assert len(rows) == 3
     dangerous_row = next(row for row in rows[1:] if row[4] == "'=SUM(A1)")
@@ -382,6 +383,7 @@ def test_bill_csv_export_bom_formula_guard_and_demo_switch(
     assert dangerous_row[6] == "food;tag"
     assert dangerous_row[7] == "'-note"
     assert dangerous_row[8] == "manual"
+    assert dangerous_row[9] == ""
     assert all("演示商户" not in row[4] for row in rows[1:])
 
     with_demo = client.get(

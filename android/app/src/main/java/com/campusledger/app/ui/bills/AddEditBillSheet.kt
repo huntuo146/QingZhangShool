@@ -1,5 +1,6 @@
 package com.campusledger.app.ui.bills
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -29,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DocumentScanner
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
@@ -50,13 +52,18 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.campusledger.app.R
 import com.campusledger.app.core.AmountFormatter
+import com.campusledger.app.core.CategoryLocalization
+import com.campusledger.app.core.CurrencyCatalog
 import com.campusledger.app.core.MoneyFormat
 import com.campusledger.app.data.remote.dto.BillCreateRequest
 import com.campusledger.app.data.remote.dto.BillOut
@@ -66,6 +73,7 @@ import com.campusledger.app.data.remote.dto.QuickParseItem
 import com.campusledger.app.data.remote.dto.QuickParseResponse
 import com.campusledger.app.ui.components.BannerTone
 import com.campusledger.app.ui.components.CategoryIcon
+import com.campusledger.app.ui.components.CurrencyPickerSheet
 import com.campusledger.app.ui.components.FilterPill
 import com.campusledger.app.ui.components.LedgerBadge
 import com.campusledger.app.ui.components.LedgerBanner
@@ -133,9 +141,21 @@ fun AddEditBillSheet(
     onBatchCreate: ((requests: List<BillCreateRequest>, onDone: (Result<Int>) -> Unit) -> Unit)? = null
 ) {
     val colors = LedgerTheme.colors
+    val context = LocalContext.current
+    val defaultCurrency = LedgerTheme.currency
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val isEditing = existingBill != null
     val stateKey: Any = existingBill?.id ?: ocrDraft?.id ?: -1
+
+    var selectedCurrencyCode by remember(stateKey) {
+        mutableStateOf(
+            existingBill?.currency?.trim()?.uppercase()?.takeIf { it.isNotEmpty() }
+        )
+    }
+    var showCurrencyPicker by remember { mutableStateOf(false) }
+    val activeBillCurrency = remember(selectedCurrencyCode, defaultCurrency) {
+        CurrencyCatalog.resolve(selectedCurrencyCode, defaultCurrency)
+    }
 
     var direction by remember(stateKey) {
         mutableStateOf(existingBill?.direction?.ifBlank { "expense" } ?: "expense")
@@ -144,10 +164,11 @@ fun AddEditBillSheet(
         mutableStateOf(existingBill?.itemDesc ?: ocrDraft?.itemDesc.orEmpty())
     }
     var amountText by remember(stateKey) {
+        val initCurrency = CurrencyCatalog.resolve(existingBill?.currency, defaultCurrency)
         mutableStateOf(
             (existingBill?.amountCents ?: ocrDraft?.amountCents)
                 ?.takeIf { it > 0 }
-                ?.let { MoneyFormat.formatCents(it, withSymbol = false) }
+                ?.let { MoneyFormat.formatCents(it, withSymbol = false, currency = initCurrency) }
                 .orEmpty()
         )
     }
@@ -328,14 +349,18 @@ fun AddEditBillSheet(
     }
 
     fun submit() {
-        val cents = MoneyFormat.parseYuanToCents(amountText)
+        val cents = MoneyFormat.parseAmountToIntCents(amountText, activeBillCurrency)
         val trimmedCategory = category.trim()
         val effectiveDesc = itemDesc.trim().ifBlank { merchant.trim().ifBlank { trimmedCategory } }
         val dateText = occurredAtText.trim()
 
         when {
             cents == null || cents <= 0 -> {
-                errorMessage = "请输入大于 0 的金额，最多两位小数"
+                errorMessage = if (activeBillCurrency.isZeroDecimal) {
+                    context.getString(R.string.bills_amount_hint_0dec)
+                } else {
+                    "请输入大于 0 的金额，最多两位小数"
+                }
             }
             trimmedCategory.isEmpty() -> {
                 errorMessage = "请选择一个分类"
@@ -347,12 +372,15 @@ fun AddEditBillSheet(
                 errorMessage = null
                 val occurredIso = if (dateText.isEmpty()) null else "${dateText}T12:00:00Z"
                 if (isEditing && existingBill != null) {
+                    val hadExplicitCurrency = !existingBill.currency.isNullOrBlank()
                     onPatchBill?.invoke(
                         existingBill.id,
                         BillPatchRequest(
                             occurredAt = occurredIso,
                             direction = direction,
                             amountCents = cents,
+                            currency = selectedCurrencyCode,
+                            clearCurrency = selectedCurrencyCode == null && hadExplicitCurrency,
                             merchant = merchant.trim(),
                             itemDesc = effectiveDesc,
                             category = trimmedCategory,
@@ -368,6 +396,7 @@ fun AddEditBillSheet(
                             occurredAt = occurredIso,
                             direction = direction,
                             amountCents = cents,
+                            currency = selectedCurrencyCode,
                             itemDesc = effectiveDesc,
                             merchant = merchant.trim(),
                             category = trimmedCategory,
@@ -399,12 +428,12 @@ fun AddEditBillSheet(
         ) {
             LedgerSheetFormHeader(
                 title = when {
-                    isEditing -> "编辑账单"
-                    ocrDraft != null -> "核对扫图账单"
-                    else -> "记一笔"
+                    isEditing -> stringResource(R.string.bills_edit_title)
+                    ocrDraft != null -> stringResource(R.string.bills_add_title)
+                    else -> stringResource(R.string.bills_add_title)
                 },
-                primaryLabel = if (isSaving) "保存中…" else "保存",
-                primaryEnabled = !isSaving && (MoneyFormat.parseYuanToCents(amountText) ?: 0) > 0,
+                primaryLabel = if (isSaving) stringResource(R.string.loading) else stringResource(R.string.common_save),
+                primaryEnabled = !isSaving && (MoneyFormat.parseAmountToIntCents(amountText, activeBillCurrency) ?: 0) > 0,
                 onCancel = onDismiss,
                 onPrimary = ::submit
             )
@@ -608,7 +637,10 @@ fun AddEditBillSheet(
             // 居中支出/收入 Segmented
             Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 SegmentedControl(
-                    options = listOf("expense" to "支出", "income" to "收入"),
+                    options = listOf(
+                        "expense" to stringResource(R.string.common_expense),
+                        "income" to stringResource(R.string.common_income)
+                    ),
                     selected = direction,
                     onSelect = { next ->
                         if (direction != next) {
@@ -621,26 +653,54 @@ fun AddEditBillSheet(
                 )
             }
 
-            // 居中 40sp 大金额输入
+            // 居中 40sp 大金额输入（左侧可点击切换 24 国币种或跟随默认货币）
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Row(
-                    verticalAlignment = Alignment.Bottom,
+                    verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center
                 ) {
-                    Text(
-                        text = AmountFormatter.CURRENCY,
-                        style = LedgerTheme.typography.heroCurrency,
-                        color = colors.textSecondary,
-                        modifier = Modifier.alignByBaseline()
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
+                    Surface(
+                        shape = LedgerShapes.pill,
+                        color = if (selectedCurrencyCode != null) colors.brandContainer else colors.fieldFill,
+                        border = BorderStroke(0.5.dp, colors.hairline),
+                        shadowElevation = 0.dp,
+                        tonalElevation = 0.dp,
+                        modifier = Modifier
+                            .clip(LedgerShapes.pill)
+                            .clickable { showCurrencyPicker = true }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = activeBillCurrency.symbol.trim(),
+                                style = LedgerTheme.typography.cardTitle.copy(fontWeight = FontWeight.SemiBold),
+                                color = if (selectedCurrencyCode != null) colors.onBrandContainer else colors.textPrimary,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                            Icon(
+                                imageVector = Icons.Rounded.KeyboardArrowDown,
+                                contentDescription = stringResource(R.string.bills_currency_label),
+                                tint = if (selectedCurrencyCode != null) colors.onBrandContainer else colors.textSecondary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
                     BasicTextField(
                         value = amountText,
                         onValueChange = { raw ->
-                            amountText = raw.filter { it.isDigit() || it == '.' }.take(10)
+                            amountText = if (activeBillCurrency.isZeroDecimal) {
+                                raw.filter { it.isDigit() }.take(10)
+                            } else {
+                                raw.filter { it.isDigit() || it == '.' }.take(10)
+                            }
                             errorMessage = null
                         },
                         singleLine = true,
@@ -649,16 +709,17 @@ fun AddEditBillSheet(
                             textAlign = TextAlign.Center
                         ),
                         cursorBrush = SolidColor(colors.brand),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = if (activeBillCurrency.isZeroDecimal) KeyboardType.Number else KeyboardType.Decimal
+                        ),
                         modifier = Modifier
-                            .width(210.dp)
-                            .alignByBaseline()
+                            .width(196.dp)
                             .onFocusChanged { amountFocused = it.isFocused },
                         decorationBox = { inner ->
                             Box(contentAlignment = Alignment.Center) {
                                 if (amountText.isEmpty()) {
                                     Text(
-                                        text = "0.00",
+                                        text = if (activeBillCurrency.isZeroDecimal) "0" else "0.00",
                                         style = LedgerTheme.typography.heroAmount,
                                         color = colors.textDisabled
                                     )
@@ -674,6 +735,20 @@ fun AddEditBillSheet(
                         .width(210.dp)
                         .height(if (amountFocused) 1.5.dp else 1.dp)
                         .background(if (amountFocused) colors.brand else colors.stroke)
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = if (selectedCurrencyCode == null) {
+                        "${stringResource(R.string.bills_currency_label)}: ${activeBillCurrency.code} (${stringResource(R.string.bills_currency_default_tag)})"
+                    } else {
+                        "${stringResource(R.string.bills_currency_label)}: ${activeBillCurrency.code} · ${CategoryLocalization.displayCurrencyName(context, activeBillCurrency)}"
+                    },
+                    style = LedgerTheme.typography.caption,
+                    color = if (selectedCurrencyCode != null) colors.brand else colors.textTertiary,
+                    modifier = Modifier
+                        .clip(LedgerShapes.sm)
+                        .clickable { showCurrencyPicker = true }
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
                 )
             }
 
@@ -783,7 +858,7 @@ fun AddEditBillSheet(
                                             onInverseSurface = isSel
                                         )
                                         Text(
-                                            text = cell.name,
+                                            text = CategoryLocalization.displayCategory(context, cell.name),
                                             style = LedgerTheme.typography.caption.copy(
                                                 fontWeight = if (isSel) FontWeight.SemiBold else FontWeight.Normal
                                             ),
@@ -1022,6 +1097,24 @@ fun AddEditBillSheet(
                 }
             }
         }
+    }
+
+    if (showCurrencyPicker) {
+        CurrencyPickerSheet(
+            selectedCurrencyCode = selectedCurrencyCode,
+            defaultCurrency = defaultCurrency,
+            showFollowDefaultOption = true,
+            onSelect = { picked ->
+                selectedCurrencyCode = picked
+                val nextSpec = CurrencyCatalog.resolve(picked, defaultCurrency)
+                if (nextSpec.isZeroDecimal && amountText.contains('.')) {
+                    amountText = amountText.substringBefore('.')
+                }
+                errorMessage = null
+                showCurrencyPicker = false
+            },
+            onDismiss = { showCurrencyPicker = false }
+        )
     }
 
     if (showCategoryDialog) {

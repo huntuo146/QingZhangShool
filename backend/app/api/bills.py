@@ -9,11 +9,12 @@ import uuid
 from datetime import datetime, timezone
 from typing import Literal
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
+from fastapi import APIRouter, Depends, File, Header, HTTPException, Query, Response, UploadFile, status
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.i18n import get_currency_meta, resolve_default_currency
 from app.core.security import get_current_user
 from app.db.database import get_db
 from app.db.models import (
@@ -213,6 +214,7 @@ def import_bills(
                 category=category,
                 note=record.note,
                 source=parsed.detected_source,
+                currency=record.currency,
                 dedup_hash=record.dedup_hash,
                 is_demo=False,
             )
@@ -328,6 +330,7 @@ def create_bill(
         item_desc=payload.item_desc,
         category=payload.category,
         note=payload.note,
+        currency=payload.currency,
         tags_json=json.dumps(payload.tags, ensure_ascii=False),
         source="manual",
         dedup_hash=uuid.uuid4().hex,
@@ -455,6 +458,7 @@ def export_bills(
             "标签",
             "备注",
             "来源",
+            "币种",
         ]
     )
     for bill in bills:
@@ -471,6 +475,7 @@ def export_bills(
                 _csv_safe_cell(tags_text),
                 _csv_safe_cell(bill.note),
                 _csv_safe_cell(bill.source),
+                _csv_safe_cell(bill.currency or ""),
             ]
         )
 
@@ -513,6 +518,10 @@ def patch_bill(
         setattr(bill, field, value)
     if "tags" in updates and updates.get("tags") is not None:
         bill.tags_json = json.dumps(updates["tags"], ensure_ascii=False)
+    if payload.clear_currency:
+        bill.currency = None
+    elif "currency" in updates:
+        bill.currency = updates["currency"]
     db.flush()
 
     merchant_value = (bill.merchant or "").strip()
@@ -663,10 +672,11 @@ def delete_category(
 @router.get("/budget", response_model=BudgetOut)
 def get_budget(
     month: str | None = Query(default=None, pattern=MONTH_PATTERN),
+    x_default_currency: str | None = Header(default=None, alias="X-Default-Currency"),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> BudgetOut:
-    """查询月度预算；未配置时返回默认 150000 分。"""
+    """查询月度预算；未配置时按当前默认货币返回合理默认月预算（CNY 为 150000 分）。"""
     year_month = month or datetime.now(timezone.utc).strftime("%Y-%m")
     budget = db.scalar(
         select(Budget).where(
@@ -675,9 +685,10 @@ def get_budget(
         )
     )
     if budget is None:
+        default_currency = resolve_default_currency(header_value=x_default_currency)
         return BudgetOut(
             year_month=year_month,
-            limit_cents=DEFAULT_BUDGET_CENTS,
+            limit_cents=get_currency_meta(default_currency).default_budget_cents,
             is_default=True,
         )
     return BudgetOut(

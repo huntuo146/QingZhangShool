@@ -20,6 +20,7 @@ data class BillOut(
     val category: String = "",
     val note: String = "",
     val source: String = "",
+    val currency: String? = null,
     @SerializedName("tags") val tags: List<String> = emptyList(),
     @SerializedName("is_demo") val isDemo: Boolean = false,
     @SerializedName("created_at") val createdAt: String = ""
@@ -49,6 +50,7 @@ data class BillCreateRequest(
     val merchant: String = "",
     val category: String = "",
     val note: String = "",
+    val currency: String? = null,
     @SerializedName("tags") val tags: List<String> = emptyList()
 )
 
@@ -61,6 +63,8 @@ data class BillPatchRequest(
     @SerializedName("item_desc") val itemDesc: String? = null,
     val category: String? = null,
     val note: String? = null,
+    val currency: String? = null,
+    @SerializedName("clear_currency") val clearCurrency: Boolean = false,
     @SerializedName("tags") val tags: List<String>? = null,
     @SerializedName("remember_rule") val rememberRule: Boolean = false,
     @SerializedName("apply_to_history") val applyToHistory: Boolean = false

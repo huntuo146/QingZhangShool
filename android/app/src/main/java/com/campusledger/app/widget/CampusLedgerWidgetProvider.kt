@@ -10,14 +10,15 @@ import android.graphics.Color
 import android.widget.RemoteViews
 import com.campusledger.app.MainActivity
 import com.campusledger.app.R
+import com.campusledger.app.core.CurrencyCatalog
+import com.campusledger.app.core.LocaleContextHelper
 import com.campusledger.app.core.SecurePrefs
 
 /**
- * 轻账校园桌面小组件（Wave 2B 功能 #10）：
+ * 轻账校园桌面小组件：
  * 完全基于原生 [AppWidgetProvider] + [RemoteViews]，不依赖 Glance。
- * - 展示月份标题、本月已花、预算剩余 / 超支、日均可花与月预算
- * - 严格尊重 `prefs.hideAmounts`，隐私模式开启时金额显示为 `¥****`
- * - 两个快捷按钮：+ 记一笔 / 拍小票，点击卡片空白区域直接打开 [MainActivity]
+ * - 实时读取用户选择的语言（通过 [LocaleContextHelper.wrapWithPrefs]）与默认显示货币
+ * - 严格尊重 `prefs.hideAmounts`
  */
 class CampusLedgerWidgetProvider : AppWidgetProvider() {
 
@@ -41,10 +42,6 @@ class CampusLedgerWidgetProvider : AppWidgetProvider() {
         private const val REQUEST_CODE_ADD_BILL = 2002
         private const val REQUEST_CODE_OCR_SPLIT = 2003
 
-        /**
-         * 遍历所有已添加到桌面的小组件并立即刷新 RemoteViews。
-         * 洞察页数据刷新或隐私遮挡开关切换后调用。
-         */
         @JvmStatic
         fun updateAll(context: Context) {
             val appContext = context.applicationContext ?: context
@@ -59,22 +56,38 @@ class CampusLedgerWidgetProvider : AppWidgetProvider() {
 
         private fun buildRemoteViews(context: Context): RemoteViews {
             val prefs = SecurePrefs(context)
+            val localized = LocaleContextHelper.wrapWithPrefs(context, prefs)
+            val currency = CurrencyCatalog.resolve(prefs.defaultCurrencyCode)
+            val labels = WidgetLabels(
+                defaultMonthTitle = localized.getString(R.string.widget_title_default),
+                monthTitlePattern = localized.getString(R.string.widget_month_title_fmt),
+                noBudget = localized.getString(R.string.widget_no_budget),
+                remainingLabel = localized.getString(R.string.widget_remaining_label),
+                overspentLabel = localized.getString(R.string.widget_overspent_label),
+                budgetPrefix = localized.getString(R.string.widget_budget_prefix)
+            )
             val model = WidgetSnapshotFormatter.buildSummary(
                 monthLabel = prefs.widgetMonthLabel,
                 expenseCents = prefs.widgetExpenseCents,
                 remainingCents = prefs.widgetRemainingCents,
                 dailyAvailableCents = prefs.widgetDailyAvailableCents,
                 budgetLimitCents = prefs.widgetBudgetLimitCents,
-                hideAmounts = prefs.hideAmounts
+                hideAmounts = prefs.hideAmounts,
+                currency = currency,
+                labels = labels
             )
 
             val views = RemoteViews(context.packageName, R.layout.widget_campus_ledger)
             views.setTextViewText(R.id.widget_title, model.monthTitle)
+            views.setTextViewText(R.id.widget_expense_label, localized.getString(R.string.widget_expense_label))
             views.setTextViewText(R.id.widget_expense_value, model.expenseText)
             views.setTextViewText(R.id.widget_remaining_label, model.remainingLabel)
             views.setTextViewText(R.id.widget_remaining_value, model.remainingText)
+            views.setTextViewText(R.id.widget_daily_label, localized.getString(R.string.widget_daily_label))
             views.setTextViewText(R.id.widget_daily_value, model.dailyAvailableText)
             views.setTextViewText(R.id.widget_budget, model.budgetText)
+            views.setTextViewText(R.id.widget_btn_add, localized.getString(R.string.widget_add_bill))
+            views.setTextViewText(R.id.widget_btn_ocr, localized.getString(R.string.widget_ocr_split))
 
             val remainingColor = when {
                 !model.hasBudget -> Color.parseColor("#8A909C")

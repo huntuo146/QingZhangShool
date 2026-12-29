@@ -12,6 +12,7 @@ from fastapi import (
     Depends,
     File,
     Form,
+    Header,
     HTTPException,
     Query,
     Response,
@@ -22,6 +23,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.core.i18n import currency_step_cents, resolve_default_currency, resolve_locale
 from app.core.security import get_current_user
 from app.db.database import get_db
 from app.db.models import (
@@ -123,10 +125,14 @@ def _item_inputs(items: list[SplitItem]) -> list[SplitItemInput]:
 
 
 def _bill_out(
-    bill: SplitBill, items: list[SplitItem], members: list[str]
+    bill: SplitBill,
+    items: list[SplitItem],
+    members: list[str],
+    *,
+    step_cents: int = 1,
 ) -> SplitBillOut:
     _, per_person_cents = calculate_bill_shares(
-        _item_inputs(items), bill.extra_fee_cents, members
+        _item_inputs(items), bill.extra_fee_cents, members, step_cents=step_cents
     )
     return SplitBillOut(
         id=bill.id,
@@ -343,12 +349,16 @@ def delete_group(
 @router.get("/groups/{group_id}/bills", response_model=list[SplitBillOut])
 def list_group_bills(
     group_id: int,
+    x_default_currency: str | None = Header(default=None, alias="X-Default-Currency"),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[SplitBillOut]:
     """列出分账组账单，附带服务端计算的每人分摊。"""
     group = _get_owned_group(db, group_id, current_user.id)
     members = _members_of(group)
+    step_cents = currency_step_cents(
+        resolve_default_currency(header_value=x_default_currency)
+    )
     bills = db.scalars(
         select(SplitBill)
         .where(
@@ -366,7 +376,7 @@ def list_group_bills(
                 .order_by(SplitItem.id.asc())
             ).all()
         )
-        result.append(_bill_out(bill, items, members))
+        result.append(_bill_out(bill, items, members, step_cents=step_cents))
     return result
 
 
@@ -378,12 +388,16 @@ def list_group_bills(
 def create_group_bill(
     group_id: int,
     payload: SplitBillCreate,
+    x_default_currency: str | None = Header(default=None, alias="X-Default-Currency"),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> SplitBillOut:
     """在分账组内新建账单并精确计算每人应付。"""
     group = _get_owned_group(db, group_id, current_user.id)
     members = _members_of(group)
+    step_cents = currency_step_cents(
+        resolve_default_currency(header_value=x_default_currency)
+    )
     if payload.payer_name not in members:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -398,7 +412,7 @@ def create_group_bill(
 
     try:
         total_cents, per_person_cents = calculate_bill_shares(
-            payload.items, payload.extra_fee_cents, members
+            payload.items, payload.extra_fee_cents, members, step_cents=step_cents
         )
     except ValueError as exc:
         raise HTTPException(
@@ -475,7 +489,7 @@ def create_group_bill(
             .order_by(SplitItem.id.asc())
         ).all()
     )
-    return _bill_out(bill, items, members)
+    return _bill_out(bill, items, members, step_cents=step_cents)
 
 
 @router.delete("/bills/{bill_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -494,12 +508,18 @@ def delete_bill(
 @router.get("/groups/{group_id}/settlement", response_model=GroupSettlementOut)
 def get_group_settlement(
     group_id: int,
+    accept_language: str | None = Header(default=None, alias="Accept-Language"),
+    x_default_currency: str | None = Header(default=None, alias="X-Default-Currency"),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> GroupSettlementOut:
     """实时计算整组净额与最少转账清账方案。"""
     group = _get_owned_group(db, group_id, current_user.id)
-    return compute_group_settlement(db, current_user.id, group)
+    locale = resolve_locale(accept_language)
+    currency = resolve_default_currency(header_value=x_default_currency)
+    return compute_group_settlement(
+        db, current_user.id, group, locale=locale, currency_code=currency
+    )
 
 
 @router.post(

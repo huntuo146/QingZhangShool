@@ -12,6 +12,15 @@ from urllib.parse import urlsplit, urlunsplit
 
 import httpx
 
+from app.core.i18n import (
+    DEFAULT_CURRENCY,
+    DEFAULT_LOCALE,
+    ai_language_directive,
+    format_money,
+    get_currency_meta,
+    resolve_default_currency,
+    resolve_locale,
+)
 from app.schemas.analytics import MonthlyAnalyticsOut
 
 _REQUEST_TIMEOUT_SECONDS = 120.0
@@ -30,6 +39,45 @@ _REQUIRED_HEADINGS = (
     "## 本月亮点与消费隐患",
     "## 下周可执行省钱行动清单",
 )
+
+_LOCALIZED_HEADINGS: dict[str, tuple[str, str, str]] = {
+    "zh-CN": _REQUIRED_HEADINGS,
+    "zh-HK": (
+        "## 消費畫像一句話總結",
+        "## 本月亮點與消費隱患",
+        "## 下週可執行慳錢行動清單",
+    ),
+    "zh-MO": (
+        "## 消費畫像一句話總結",
+        "## 本月亮點與消費隱患",
+        "## 下週可執行慳錢行動清單",
+    ),
+    "zh-TW": (
+        "## 消費畫像一句話總結",
+        "## 本月亮點與消費隱患",
+        "## 下週可執行省錢行動清單",
+    ),
+    "en": (
+        "## One-Line Spending Profile",
+        "## Highlights & Spending Risks",
+        "## Actionable Saving Plan for Next Week",
+    ),
+    "ja": (
+        "## 今月の消費傾向まとめ",
+        "## 良い点と使いすぎの注意点",
+        "## 来週から実践できる節約アクション",
+    ),
+    "es": (
+        "## Resumen de tu perfil de gasto",
+        "## Puntos clave y alertas de consumo",
+        "## Plan de ahorro práctico para la próxima semana",
+    ),
+    "de": (
+        "## Kurzprofil deiner Ausgaben",
+        "## Highlights & Ausgabenrisiken",
+        "## Konkrete Spartipps für nächste Woche",
+    ),
+}
 
 
 def _format_yuan(cents: int) -> str:
@@ -540,10 +588,19 @@ def build_ai_context(
     analytics: MonthlyAnalyticsOut,
     top_merchants: list[dict[str, Any]],
     desensitized: bool,
+    *,
+    currency_code: str | None = None,
 ) -> dict[str, Any]:
     """构建月度 AI 上下文；脱敏时彻底剔除商户与商品描述。"""
+    resolved_currency = resolve_default_currency(
+        explicit=currency_code or analytics.default_currency
+    )
+    meta = get_currency_meta(resolved_currency)
     context: dict[str, Any] = {
         "year_month": analytics.year_month,
+        "currency_code": meta.code,
+        "currency_symbol": meta.symbol,
+        "currency_decimals": meta.decimals,
         "total_expense_cents": analytics.total_expense_cents,
         "total_income_cents": analytics.total_income_cents,
         "net_balance_cents": analytics.net_balance_cents,
@@ -558,6 +615,9 @@ def build_ai_context(
             point.model_dump() for point in analytics.daily_trend
         ],
         "latte_factor": analytics.latte_factor.model_dump(),
+        "other_currency_totals": [
+            item.model_dump() for item in analytics.other_currency_totals
+        ],
     }
 
     if desensitized:
@@ -565,7 +625,9 @@ def build_ai_context(
             {
                 "date": item.occurred_at.date().isoformat(),
                 "category": item.category,
+                "amount_cents": item.amount_cents,
                 "amount_yuan": round(item.amount_cents / 100, 2),
+                "amount_formatted": format_money(item.amount_cents, meta.code),
                 "reason": item.reason,
             }
             for item in analytics.anomalies
@@ -581,6 +643,7 @@ def build_ai_context(
                 "category": item.category,
                 "amount_cents": item.amount_cents,
                 "amount_yuan": round(item.amount_cents / 100, 2),
+                "amount_formatted": format_money(item.amount_cents, meta.code),
                 "reason": item.reason,
             }
             for item in analytics.anomalies
@@ -593,8 +656,15 @@ def build_ai_messages(
     persona: str,
     source_type: str,
     custom_persona_prompt: str | None = None,
+    *,
+    locale: str = DEFAULT_LOCALE,
+    currency_code: str = DEFAULT_CURRENCY,
 ) -> list[dict[str, str]]:
-    """构造带固定三段式标题与严格数字约束的 Prompt。"""
+    """构造带固定三段式标题、语种约束与货币定标约束的 Prompt。"""
+    resolved_locale = resolve_locale(locale)
+    meta = get_currency_meta(
+        currency_code or str(context.get("currency_code") or DEFAULT_CURRENCY)
+    )
     clean_custom = (custom_persona_prompt or "").strip()[:500]
     if persona == "custom" and clean_custom:
         persona_instruction = (
@@ -605,14 +675,21 @@ def build_ai_messages(
         persona_instruction = _PERSONA_INSTRUCTIONS.get(
             persona, _PERSONA_INSTRUCTIONS["rational"]
         )
-    headings = "\n".join(_REQUIRED_HEADINGS)
+    headings_tuple = _LOCALIZED_HEADINGS.get(resolved_locale, _REQUIRED_HEADINGS)
+    headings = "\n".join(headings_tuple)
+    precision_hint = (
+        f"展示货币为 {meta.code}（符号 {meta.symbol}，0 位小数整数展示，JSON 中的 *_cents 字段均为主单位×100，展示时除以 100 取整，不要带 .00）。"
+        if meta.decimals == 0
+        else f"展示货币为 {meta.code}（符号 {meta.symbol}，保留两位小数；JSON 中的 *_cents 字段均为主单位×100，展示时除以 100）。"
+    )
     system = (
-        "你是「轻账校园」的 AI 消费顾问，面向大学生提供账单洞察。\n"
+        "你是「轻账校园（CampusLedger）」的 AI 消费顾问，面向大学生提供账单洞察。\n"
+        f"语言要求：{ai_language_directive(resolved_locale)}\n"
         f"人设要求：{persona_instruction}\n"
-        "只能引用用户消息 JSON 中的真实金额和统计数字，严禁自行编造数字。\n"
+        "只能引用用户消息 JSON 中的真实金额和统计数字，严禁自行编造数字；若 JSON 中存在 other_currency_totals（未计入主币种预算的其他货币小计），请在亮点/隐患中简要提醒且不要与主币种金额直接相加。\n"
         "输出必须严格包含以下三个 Markdown 二级标题，顺序固定：\n"
         f"{headings}\n"
-        f"数据来源：{source_type}。所有金额单位为分，展示时换算为元。"
+        f"数据来源：{source_type}。{precision_hint}"
     )
     user = (
         "以下是精确统计与脱敏后的账单数据（JSON）：\n"
@@ -632,14 +709,291 @@ def _as_dict(value: Any) -> dict[str, Any]:
     return {}
 
 
+def _build_localized_offline_report(
+    *,
+    locale: str,
+    currency_code: str,
+    persona: str,
+    source_type: str,
+    total_expense_cents: int,
+    total_income_cents: int,
+    net_balance: int,
+    top_category: str,
+    top_amount: int,
+    budget_limit: int | None,
+    budget_status: str,
+    budget_ratio: Any,
+    latte_combined: int,
+    latte_ratio: float,
+    takeout_count: int,
+    drink_count: int,
+    mom_ratio: Any,
+    anomalies: list[dict[str, Any]],
+    other_currencies: list[dict[str, Any]],
+    custom_persona_prompt: str,
+) -> str:
+    headings = _LOCALIZED_HEADINGS.get(locale, _REQUIRED_HEADINGS)
+    fmt = lambda c: format_money(int(c), currency_code)
+    exp_s = fmt(total_expense_cents)
+    inc_s = fmt(total_income_cents)
+    net_s = fmt(net_balance)
+    top_s = fmt(top_amount)
+
+    other_parts = [
+        f"{item.get('currency')} {format_money(int(item.get('expense_cents') or 0), str(item.get('currency') or 'CNY'))}"
+        for item in other_currencies
+        if int(item.get("expense_cents") or 0) > 0
+    ]
+
+    if locale in {"zh-HK", "zh-MO", "zh-TW"}:
+        is_tw = locale == "zh-TW"
+        takeout_word = "外送" if is_tw else "外賣"
+        bill_word = "帳單" if is_tw else "賬單"
+        save_word = "記帳" if is_tw else "記賬"
+        intro = (
+            f"已記錄你的自訂分析偏好（{custom_persona_prompt}），目前為離線規則簡報。"
+            if persona == "custom" and custom_persona_prompt
+            else {
+                "gentle": f"別著急，{bill_word}只是提醒，不是批評。",
+                "rational": f"以下判斷完全基於{bill_word}中的精確統計。",
+                "roast": "錢包已經把答案寫在臉上了，我們逐條看。",
+            }.get(persona, f"以下判斷完全基於{bill_word}中的精確統計。")
+        )
+        summary_line = (
+            f"本期總支出 {exp_s}，總收入 {inc_s}，淨結餘 {net_s}；支出最高的分類是 {top_category or '其他'}（{top_s}）。"
+            if total_expense_cents > 0
+            else f"本期{bill_word}支出為 0，消費節奏非常克制。"
+        )
+        highlights: list[str] = []
+        if budget_limit and budget_limit > 0:
+            ratio_txt = f"{float(budget_ratio) * 100:.1f}%" if budget_ratio is not None else "--"
+            if budget_status == "exceeded":
+                highlights.append(f"預算 {fmt(budget_limit)} 已超支，目前支出 {exp_s}，超出 {fmt(total_expense_cents - budget_limit)}。")
+            elif budget_status == "warning":
+                highlights.append(f"預算 {fmt(budget_limit)}，目前使用率 {ratio_txt}，已接近上限。")
+            else:
+                highlights.append(f"預算 {fmt(budget_limit)}，目前使用率 {ratio_txt}，仍在安全區間。")
+        if total_expense_cents > 0 and latte_combined > 0:
+            highlights.append(
+                f"{takeout_word}與飲品零食合計 {fmt(latte_combined)}，佔總支出 {latte_ratio * 100:.1f}%（{takeout_word} {takeout_count} 筆、飲品零食 {drink_count} 筆）。"
+            )
+        if mom_ratio is not None:
+            highlights.append(f"較上月支出變化 {float(mom_ratio) * 100:+.1f}%。")
+        if other_parts:
+            highlights.append(f"另含其他貨幣支出（不計入主幣種預算）：{'、'.join(other_parts)}。")
+        if anomalies:
+            for item in anomalies[:3]:
+                amt = format_money(int(item.get("amount_cents") or 0), currency_code)
+                highlights.append(f"- {item.get('date') or ''} {item.get('category') or ''} {amt}：{item.get('reason') or ''}")
+        else:
+            highlights.append("- 未發現明顯大額異常消費。")
+        actions = [
+            f"保持每天{save_word}習慣，下週覆盤時對比本週變化。",
+            f"若{takeout_word}與零食頻率偏高，先嘗試每週減少 1 次。",
+            "逐筆檢視大額支出，為下月設定可執行的分類預算上限。",
+        ]
+    elif locale == "en":
+        intro = (
+            f"Custom style noted ({custom_persona_prompt}). Generating an offline rule-based summary. "
+            if persona == "custom" and custom_persona_prompt
+            else {
+                "gentle": "No pressure—your ledger is a guide, not a grade. ",
+                "rational": "Here is an objective breakdown based strictly on your recorded totals. ",
+                "roast": "Your wallet is speaking loud and clear—let's look at the numbers. ",
+            }.get(persona, "Here is an objective breakdown based strictly on your recorded totals. ")
+        )
+        summary_line = (
+            f"Total spending is {exp_s}, income is {inc_s}, net balance is {net_s}; top category is {top_category or 'Other'} ({top_s})."
+            if total_expense_cents > 0
+            else "Zero spending recorded for this period—very disciplined pace."
+        )
+        highlights = []
+        if budget_limit and budget_limit > 0:
+            ratio_txt = f"{float(budget_ratio) * 100:.1f}%" if budget_ratio is not None else "N/A"
+            if budget_status == "exceeded":
+                highlights.append(f"Budget of {fmt(budget_limit)} exceeded by {fmt(total_expense_cents - budget_limit)} (spent {exp_s}).")
+            elif budget_status == "warning":
+                highlights.append(f"Budget of {fmt(budget_limit)} is at {ratio_txt}, approaching the limit.")
+            else:
+                highlights.append(f"Budget of {fmt(budget_limit)} is at {ratio_txt}, safely on track.")
+        if total_expense_cents > 0 and latte_combined > 0:
+            highlights.append(
+                f"Delivery & snacks total {fmt(latte_combined)} ({latte_ratio * 100:.1f}% of spending; {takeout_count} delivery, {drink_count} drinks/snacks)."
+            )
+        if mom_ratio is not None:
+            highlights.append(f"Month-over-month spending change: {float(mom_ratio) * 100:+.1f}%.")
+        if other_parts:
+            highlights.append(f"Other currencies (excluded from primary budget): {', '.join(other_parts)}.")
+        if anomalies:
+            for item in anomalies[:3]:
+                amt = format_money(int(item.get("amount_cents") or 0), currency_code)
+                highlights.append(f"- {item.get('date') or ''} {item.get('category') or ''} {amt}: {item.get('reason') or ''}")
+        else:
+            highlights.append("- No unusual large expenses detected.")
+        actions = [
+            "Keep logging daily so next week's comparison stays accurate.",
+            "Trim discretionary delivery or drink runs by at least 1–2 times next week.",
+            "Review any large purchases and set a realistic weekly cap for your top category.",
+        ]
+    elif locale == "ja":
+        intro = (
+            f"カスタムスタイル（{custom_persona_prompt}）を反映したオフライン集計レポートです。"
+            if persona == "custom" and custom_persona_prompt
+            else {
+                "gentle": "焦らなくて大丈夫です。家計簿は気づきのためのツールです。",
+                "rational": "記録された正確な集計データに基づいて分析します。",
+                "roast": "お財布が正直に語っています。数字を一緒に見直しましょう。",
+            }.get(persona, "記録された正確な集計データに基づいて分析します。")
+        )
+        summary_line = (
+            f"今期の総支出は {exp_s}、総収入は {inc_s}、収支は {net_s}。最多カテゴリは「{top_category or 'その他'}」（{top_s}）です。"
+            if total_expense_cents > 0
+            else "今期の支出は 0 で、とても堅実なペースです。"
+        )
+        highlights = []
+        if budget_limit and budget_limit > 0:
+            ratio_txt = f"{float(budget_ratio) * 100:.1f}%" if budget_ratio is not None else "--"
+            if budget_status == "exceeded":
+                highlights.append(f"予算 {fmt(budget_limit)} を {fmt(total_expense_cents - budget_limit)} 超過しています（現在 {exp_s}）。")
+            elif budget_status == "warning":
+                highlights.append(f"予算 {fmt(budget_limit)} に対して使用率 {ratio_txt}。上限に近づいています。")
+            else:
+                highlights.append(f"予算 {fmt(budget_limit)} に対して使用率 {ratio_txt}。安全な範囲内です。")
+        if total_expense_cents > 0 and latte_combined > 0:
+            highlights.append(
+                f"デリバリー・カフェ間食の合計は {fmt(latte_combined)}（全体の {latte_ratio * 100:.1f}%）。"
+            )
+        if mom_ratio is not None:
+            highlights.append(f"前月比の支出増減：{float(mom_ratio) * 100:+.1f}%。")
+        if other_parts:
+            highlights.append(f"主通貨予算外の外貨支出：{'、'.join(other_parts)}。")
+        if anomalies:
+            for item in anomalies[:3]:
+                amt = format_money(int(item.get("amount_cents") or 0), currency_code)
+                highlights.append(f"- {item.get('date') or ''} {item.get('category') or ''} {amt}：{item.get('reason') or ''}")
+        else:
+            highlights.append("- 目立った高額の異常支出はありませんでした。")
+        actions = [
+            "毎日コツコツ記録を続け、来週の変化を比較しましょう。",
+            "デリバリーやカフェ利用を来週は1〜2回控えてみましょう。",
+            "上位カテゴリに週単位の上限を設定し、残高をこまめに確認しましょう。",
+        ]
+    elif locale == "es":
+        intro = (
+            f"Preferencia personalizada aplicada ({custom_persona_prompt}). Resumen sin conexión: "
+            if persona == "custom" and custom_persona_prompt
+            else {
+                "gentle": "Sin presión: tus registros son una guía para mejorar poco a poco. ",
+                "rational": "Este resumen se basa exclusivamente en tus cifras registradas. ",
+                "roast": "Tu cartera ya dio el veredicto: revisemos los números uno por uno. ",
+            }.get(persona, "Este resumen se basa exclusivamente en tus cifras registradas. ")
+        )
+        summary_line = (
+            f"Gasto total {exp_s}, ingresos {inc_s}, balance neto {net_s}; la categoría principal fue {top_category or 'Otros'} ({top_s})."
+            if total_expense_cents > 0
+            else "No registraste gastos en este período."
+        )
+        highlights = []
+        if budget_limit and budget_limit > 0:
+            ratio_txt = f"{float(budget_ratio) * 100:.1f}%" if budget_ratio is not None else "--"
+            if budget_status == "exceeded":
+                highlights.append(f"Presupuesto de {fmt(budget_limit)} superado en {fmt(total_expense_cents - budget_limit)} (gastado {exp_s}).")
+            elif budget_status == "warning":
+                highlights.append(f"Presupuesto de {fmt(budget_limit)} al {ratio_txt}, cerca del límite.")
+            else:
+                highlights.append(f"Presupuesto de {fmt(budget_limit)} al {ratio_txt}, en zona segura.")
+        if total_expense_cents > 0 and latte_combined > 0:
+            highlights.append(
+                f"Comida a domicilio y snacks suman {fmt(latte_combined)} ({latte_ratio * 100:.1f}% del gasto)."
+            )
+        if mom_ratio is not None:
+            highlights.append(f"Variación mensual del gasto: {float(mom_ratio) * 100:+.1f}%.")
+        if other_parts:
+            highlights.append(f"Otras monedas (fuera del presupuesto principal): {', '.join(other_parts)}.")
+        if anomalies:
+            for item in anomalies[:3]:
+                amt = format_money(int(item.get("amount_cents") or 0), currency_code)
+                highlights.append(f"- {item.get('date') or ''} {item.get('category') or ''} {amt}: {item.get('reason') or ''}")
+        else:
+            highlights.append("- No se detectaron gastos atípicos elevados.")
+        actions = [
+            "Mantén el registro diario para comparar tu progreso la próxima semana.",
+            "Reduce al menos 1 o 2 pedidos de comida o bebidas esta semana.",
+            "Fija un tope semanal para tu categoría de mayor gasto.",
+        ]
+    else:  # de
+        intro = (
+            f"Eigener Stil berücksichtigt ({custom_persona_prompt}). Offline-Regelbericht: "
+            if persona == "custom" and custom_persona_prompt
+            else {
+                "gentle": "Kein Stress – dein Haushaltsbuch hilft Schritt für Schritt. ",
+                "rational": "Diese Auswertung basiert ausschließlich auf deinen exakten Buchungen. ",
+                "roast": "Dein Kontostand spricht Klartext – schauen wir uns die Zahlen an. ",
+            }.get(persona, "Diese Auswertung basiert ausschließlich auf deinen exakten Buchungen. ")
+        )
+        summary_line = (
+            f"Gesamtausgaben {exp_s}, Einnahmen {inc_s}, Saldo {net_s}; größte Kategorie: {top_category or 'Sonstiges'} ({top_s})."
+            if total_expense_cents > 0
+            else "In diesem Zeitraum wurden keine Ausgaben erfasst."
+        )
+        highlights = []
+        if budget_limit and budget_limit > 0:
+            ratio_txt = f"{float(budget_ratio) * 100:.1f}%" if budget_ratio is not None else "--"
+            if budget_status == "exceeded":
+                highlights.append(f"Budget von {fmt(budget_limit)} um {fmt(total_expense_cents - budget_limit)} überschritten (Ausgaben {exp_s}).")
+            elif budget_status == "warning":
+                highlights.append(f"Budget von {fmt(budget_limit)} zu {ratio_txt} genutzt – nahe am Limit.")
+            else:
+                highlights.append(f"Budget von {fmt(budget_limit)} zu {ratio_txt} genutzt – im grünen Bereich.")
+        if total_expense_cents > 0 and latte_combined > 0:
+            highlights.append(
+                f"Lieferessen & Snacks summieren sich auf {fmt(latte_combined)} ({latte_ratio * 100:.1f}% der Ausgaben)."
+            )
+        if mom_ratio is not None:
+            highlights.append(f"Veränderung zum Vormonat: {float(mom_ratio) * 100:+.1f}%.")
+        if other_parts:
+            highlights.append(f"Weitere Währungen (nicht im Hauptbudget): {', '.join(other_parts)}.")
+        if anomalies:
+            for item in anomalies[:3]:
+                amt = format_money(int(item.get("amount_cents") or 0), currency_code)
+                highlights.append(f"- {item.get('date') or ''} {item.get('category') or ''} {amt}: {item.get('reason') or ''}")
+        else:
+            highlights.append("- Keine ungewöhnlich hohen Einzelausgaben erkannt.")
+        actions = [
+            "Buche weiter täglich, um nächste Woche direkt vergleichen zu können.",
+            "Spare nächste Woche mindestens 1–2 Liefer- oder Snack-Bestellungen ein.",
+            "Setze ein realistisches Wochenlimit für deine größte Ausgabenkategorie.",
+        ]
+
+    return "\n".join(
+        [
+            headings[0],
+            intro + summary_line,
+            "",
+            headings[1],
+            *highlights,
+            "",
+            headings[2],
+            *[f"{idx}. {act}" for idx, act in enumerate(actions, 1)],
+        ]
+    )
+
+
 def build_offline_fallback_report(
     summary: dict[str, Any],
     persona: str,
     source_type: str = "monthly_db",
     custom_persona_prompt: str | None = None,
+    *,
+    locale: str = DEFAULT_LOCALE,
+    currency_code: str = DEFAULT_CURRENCY,
 ) -> str:
     """基于精确统计生成三段式离线简报，无需任何 API Key。"""
+    resolved_locale = resolve_locale(locale)
     stats = _as_dict(summary.get("summary_stats")) or summary
+    resolved_currency = resolve_default_currency(
+        explicit=currency_code or str(stats.get("currency_code") or DEFAULT_CURRENCY)
+    )
     total_expense_cents = int(stats.get("total_expense_cents") or 0)
     total_income_cents = int(stats.get("total_income_cents") or 0)
     net_balance = stats.get("net_balance_cents")
@@ -655,6 +1009,9 @@ def build_offline_fallback_report(
     anomalies = [
         _as_dict(item) for item in (stats.get("anomalies") or [])
     ]
+    other_currencies = [
+        _as_dict(item) for item in (stats.get("other_currency_totals") or [])
+    ]
     budget_limit = stats.get("budget_limit_cents")
     budget_status = str(stats.get("budget_status") or "")
     mom_ratio = stats.get("mom_expense_delta_ratio")
@@ -662,15 +1019,6 @@ def build_offline_fallback_report(
     date_range = summary.get("date_range") or stats.get("date_range")
 
     clean_custom = (custom_persona_prompt or "").strip()[:80]
-    if persona == "custom" and clean_custom:
-        persona_intro = f"已记录你的自定义分析偏好（{clean_custom}），当前为离线规则简报，以下基于精确统计输出。"
-    else:
-        persona_intro = {
-            "gentle": "别着急，账单只是提醒，不是批评。",
-            "rational": "以下判断只基于账单中的精确统计。",
-            "roast": "钱包已经把答案写脸上了，咱们逐条看。",
-        }.get(persona, "以下判断只基于账单中的精确统计。")
-
     top_category = ""
     top_amount = 0
     if category_breakdown:
@@ -681,13 +1029,47 @@ def build_offline_fallback_report(
         top_category = str(top_item.get("category") or "")
         top_amount = int(top_item.get("amount_cents") or 0)
 
+    if resolved_locale != DEFAULT_LOCALE:
+        return _build_localized_offline_report(
+            locale=resolved_locale,
+            currency_code=resolved_currency,
+            persona=persona,
+            source_type=source_type,
+            total_expense_cents=total_expense_cents,
+            total_income_cents=total_income_cents,
+            net_balance=net_balance,
+            top_category=top_category,
+            top_amount=top_amount,
+            budget_limit=int(budget_limit) if budget_limit is not None else None,
+            budget_status=budget_status,
+            budget_ratio=stats.get("budget_used_ratio"),
+            latte_combined=int(latte_factor.get("combined_cents") or 0),
+            latte_ratio=float(latte_factor.get("combined_ratio") or 0.0),
+            takeout_count=int(latte_factor.get("takeout_count") or 0),
+            drink_count=int(latte_factor.get("drink_snack_count") or 0),
+            mom_ratio=mom_ratio,
+            anomalies=anomalies,
+            other_currencies=other_currencies,
+            custom_persona_prompt=clean_custom,
+        )
+
+    fmt = lambda c: format_money(int(c), resolved_currency)
+    if persona == "custom" and clean_custom:
+        persona_intro = f"已记录你的自定义分析偏好（{clean_custom}），当前为离线规则简报，以下基于精确统计输出。"
+    else:
+        persona_intro = {
+            "gentle": "别着急，账单只是提醒，不是批评。",
+            "rational": "以下判断只基于账单中的精确统计。",
+            "roast": "钱包已经把答案写脸上了，咱们逐条看。",
+        }.get(persona, "以下判断只基于账单中的精确统计。")
+
     if total_expense_cents > 0:
         summary_line = (
-            f"本期总支出 ¥{_format_yuan(total_expense_cents)}，"
-            f"总收入 ¥{_format_yuan(total_income_cents)}，"
-            f"净结余 ¥{_format_yuan(net_balance)}；"
+            f"本期总支出 {fmt(total_expense_cents)}，"
+            f"总收入 {fmt(total_income_cents)}，"
+            f"净结余 {fmt(net_balance)}；"
             f"支出最高的分类是{top_category or '其他'}"
-            f"（¥{_format_yuan(top_amount)}）。"
+            f"（{fmt(top_amount)}）。"
         )
     else:
         summary_line = "本期账单支出为 0，消费节奏非常克制。"
@@ -713,18 +1095,18 @@ def build_offline_fallback_report(
         if budget_status == "exceeded":
             over = total_expense_cents - limit
             highlights.append(
-                f"预算 ¥{_format_yuan(limit)} 已超支，当前支出 "
-                f"¥{_format_yuan(total_expense_cents)}，超出 "
-                f"¥{_format_yuan(over)}。"
+                f"预算 {fmt(limit)} 已超支，当前支出 "
+                f"{fmt(total_expense_cents)}，超出 "
+                f"{fmt(over)}。"
             )
         elif budget_status == "warning":
             highlights.append(
-                f"预算 ¥{_format_yuan(limit)}，当前使用率 "
+                f"预算 {fmt(limit)}，当前使用率 "
                 f"{ratio_text}，已接近上限。"
             )
         elif budget_status == "ok":
             highlights.append(
-                f"预算 ¥{_format_yuan(limit)}，当前使用率 "
+                f"预算 {fmt(limit)}，当前使用率 "
                 f"{ratio_text}，仍在安全区间。"
             )
 
@@ -733,7 +1115,7 @@ def build_offline_fallback_report(
         latte_ratio = float(latte_factor.get("combined_ratio") or 0.0)
         highlights.append(
             "外卖聚餐与奶茶零食合计 "
-            f"¥{_format_yuan(latte_combined)}，"
+            f"{fmt(latte_combined)}，"
             f"占总支出的 {latte_ratio * 100:.1f}%（外卖 "
             f"{int(latte_factor.get('takeout_count') or 0)} 笔、"
             f"奶茶零食 {int(latte_factor.get('drink_snack_count') or 0)} 笔）。"
@@ -744,20 +1126,30 @@ def build_offline_fallback_report(
             f"环比上月支出变化 {float(mom_ratio) * 100:+.1f}%。"
         )
 
+    other_parts = [
+        f"{item.get('currency')} {format_money(int(item.get('expense_cents') or 0), str(item.get('currency') or 'CNY'))}"
+        for item in other_currencies
+        if int(item.get("expense_cents") or 0) > 0
+    ]
+    if other_parts:
+        highlights.append(
+            f"另含其他币种支出（未计入主币种预算）：{'、'.join(other_parts)}。"
+        )
+
     if anomalies:
         for anomaly in anomalies[:3]:
             date_text = str(anomaly.get("date") or "")
             category_text = str(anomaly.get("category") or "")
-            amount_text = str(
-                anomaly.get("amount_yuan")
-                or _format_yuan(int(anomaly.get("amount_cents") or 0))
+            formatted_amount = str(
+                anomaly.get("amount_formatted")
+                or fmt(int(anomaly.get("amount_cents") or 0))
             )
             reason_text = str(anomaly.get("reason") or "")
             desc_text = str(
                 anomaly.get("redacted_desc") or anomaly.get("desc") or ""
             )
             line = (
-                f"- {date_text} {category_text} ¥{amount_text}："
+                f"- {date_text} {category_text} {formatted_amount}："
                 f"{reason_text}"
             )
             if desc_text:

@@ -50,6 +50,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -170,19 +171,21 @@ fun CaptchaChallengeSheet(
     onError: (String) -> Unit = { onDismiss() }
 ) {
     val colors = LedgerTheme.colors
+    val languageTag = LedgerTheme.languageTag
     val context = LocalContext.current
     val density = LocalDensity.current
     val currentOnSuccess by rememberUpdatedState(onSuccess)
     val currentOnDismiss by rememberUpdatedState(onDismiss)
     val currentOnError by rememberUpdatedState(onError)
 
-    val challengeUrl = remember(config, scene) {
-        AuthValidators.buildCaptchaChallengeUrl(config, scene)
+    val challengeUrl = remember(config, scene, languageTag) {
+        AuthValidators.buildCaptchaChallengeUrl(config, scene, languageTag)
     }
 
     if (challengeUrl == null) {
-        LaunchedEffect(Unit) {
-            currentOnError("服务端已开启人机验证，但尚未配置验证页地址")
+        val missingMsg = stringResource(R.string.captcha_missing_url)
+        LaunchedEffect(missingMsg) {
+            currentOnError(missingMsg)
         }
         return
     }
@@ -224,7 +227,7 @@ fun CaptchaChallengeSheet(
                     error: WebResourceError?
                 ) {
                     if (request?.isForMainFrame == true) {
-                        val msg = "安全验证页加载失败，请检查网络连接后重试"
+                        val msg = context.getString(R.string.captcha_load_failed)
                         if (showInteractiveDialog) {
                             interactiveError = msg
                         } else {
@@ -299,7 +302,7 @@ fun CaptchaChallengeSheet(
                     ) {
                         Image(
                             painter = painterResource(id = R.drawable.ic_brand_logo),
-                            contentDescription = "轻账校园",
+                            contentDescription = stringResource(R.string.app_name),
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
                                 .size(26.dp)
@@ -308,12 +311,12 @@ fun CaptchaChallengeSheet(
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "安全验证",
+                                text = stringResource(R.string.captcha_title),
                                 style = LedgerTheme.typography.barTitle,
                                 color = colors.textPrimary
                             )
                             Text(
-                                text = "检测到需进一步安全确认，请完成滑块验证",
+                                text = stringResource(R.string.captcha_subtitle),
                                 style = LedgerTheme.typography.caption,
                                 color = colors.textTertiary
                             )
@@ -327,7 +330,7 @@ fun CaptchaChallengeSheet(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,
-                                contentDescription = "关闭",
+                                contentDescription = stringResource(R.string.common_close),
                                 tint = colors.textSecondary,
                                 modifier = Modifier.size(20.dp)
                             )

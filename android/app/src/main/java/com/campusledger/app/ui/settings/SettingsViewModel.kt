@@ -5,9 +5,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.campusledger.app.BuildConfig
+import com.campusledger.app.core.AppLanguageOption
 import com.campusledger.app.core.AppPreferences
 import com.campusledger.app.core.AppReleaseInfo
 import com.campusledger.app.core.AppUpdateManager
+import com.campusledger.app.core.CurrencyCatalog
+import com.campusledger.app.core.LocaleCatalog
 import com.campusledger.app.core.SecurePrefs
 import com.campusledger.app.core.UpdateCheckResult
 import com.campusledger.app.core.UrlNormalizer
@@ -38,6 +41,13 @@ sealed class PendingSettingsEmailAction {
     data class BindEmail(val email: String) : PendingSettingsEmailAction()
     data object ChangePassword : PendingSettingsEmailAction()
 }
+
+/** 设置页切换语言后的货币联动结果（供 Snackbar 与撤销动作使用） */
+data class LanguageChangeOutcome(
+    val option: AppLanguageOption,
+    val syncedCurrencyCode: String?,
+    val previousCurrencyCode: String
+)
 
 /** 触发提示用户切换到国内 GitHub 镜像的阶段 */
 enum class UpdateMirrorPromptTrigger {
@@ -98,6 +108,10 @@ data class SettingsUiState(
     val defaultExpenseCategory: String = "餐饮",
     val themeMode: String = "system",
     val hideAmounts: Boolean = false,
+    // 语言与多货币
+    val appLanguage: String = LocaleCatalog.DEFAULT_TAG,
+    val defaultCurrencyCode: String = CurrencyCatalog.DEFAULT_CODE,
+    val currencyManuallyOverridden: Boolean = false,
     // 提醒与通知
     val budgetNotifyEnabled: Boolean = true,
     val dailyReminderEnabled: Boolean = false,
@@ -168,6 +182,9 @@ class SettingsViewModel(
             defaultExpenseCategory = prefs.defaultExpenseCategory,
             themeMode = prefs.themeMode,
             hideAmounts = prefs.hideAmounts,
+            appLanguage = LocaleCatalog.normalizeTag(prefs.appLanguage),
+            defaultCurrencyCode = CurrencyCatalog.resolve(prefs.defaultCurrencyCode).code,
+            currencyManuallyOverridden = prefs.currencyManuallyOverridden,
             budgetNotifyEnabled = prefs.budgetNotifyEnabled,
             dailyReminderEnabled = prefs.dailyReminderEnabled,
             dailyReminderHour = prefs.dailyReminderHour,
@@ -197,6 +214,9 @@ class SettingsViewModel(
                         defaultExpenseCategory = prefs.defaultExpenseCategory,
                         themeMode = prefs.themeMode,
                         hideAmounts = prefs.hideAmounts,
+                        appLanguage = LocaleCatalog.normalizeTag(prefs.appLanguage),
+                        defaultCurrencyCode = CurrencyCatalog.resolve(prefs.defaultCurrencyCode).code,
+                        currencyManuallyOverridden = prefs.currencyManuallyOverridden,
                         budgetNotifyEnabled = prefs.budgetNotifyEnabled,
                         dailyReminderEnabled = prefs.dailyReminderEnabled,
                         dailyReminderHour = prefs.dailyReminderHour,
@@ -845,6 +865,57 @@ class SettingsViewModel(
         val next = !_uiState.value.hideAmounts
         prefs.hideAmounts = next
         _uiState.update { it.copy(hideAmounts = next) }
+    }
+
+    // ---------------- 语言与多货币 ----------------
+
+    /**
+     * 切换应用语言：
+     * - 若用户尚未在设置中手动覆盖过货币，自动同步为该地区的当地默认货币，并返回原币种供 Snackbar 撤销
+     * - 若用户已手动覆盖过货币，保留其自定义默认货币
+     */
+    fun selectLanguage(option: AppLanguageOption): LanguageChangeOutcome {
+        val prevCurrency = CurrencyCatalog.resolve(prefs.defaultCurrencyCode).code
+        prefs.appLanguage = option.tag
+        val synced = if (!prefs.currencyManuallyOverridden && prevCurrency != option.defaultCurrencyCode) {
+            prefs.defaultCurrencyCode = option.defaultCurrencyCode
+            billRepository.notifyDataChanged()
+            option.defaultCurrencyCode
+        } else {
+            null
+        }
+        _uiState.update {
+            it.copy(
+                appLanguage = LocaleCatalog.normalizeTag(prefs.appLanguage),
+                defaultCurrencyCode = CurrencyCatalog.resolve(prefs.defaultCurrencyCode).code,
+                currencyManuallyOverridden = prefs.currencyManuallyOverridden
+            )
+        }
+        if (synced != null) {
+            viewModelScope.launch { loadCurrentMonthBudget() }
+        }
+        return LanguageChangeOutcome(
+            option = option,
+            syncedCurrencyCode = synced,
+            previousCurrencyCode = prevCurrency
+        )
+    }
+
+    /** 手动更改默认货币（所有 currency=null 的账单、预算与分账同步沿用） */
+    fun selectDefaultCurrency(code: String, markManuallyOverridden: Boolean = true) {
+        val spec = CurrencyCatalog.resolve(code)
+        prefs.defaultCurrencyCode = spec.code
+        if (markManuallyOverridden) {
+            prefs.currencyManuallyOverridden = true
+        }
+        billRepository.notifyDataChanged()
+        _uiState.update {
+            it.copy(
+                defaultCurrencyCode = spec.code,
+                currencyManuallyOverridden = prefs.currencyManuallyOverridden
+            )
+        }
+        viewModelScope.launch { loadCurrentMonthBudget() }
     }
 
     // ---------------- 提醒与通知 ----------------

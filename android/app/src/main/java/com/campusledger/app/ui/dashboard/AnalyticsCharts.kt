@@ -57,7 +57,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import com.campusledger.app.R
 import com.campusledger.app.core.AmountFormatter
+import com.campusledger.app.core.CategoryLocalization
 import com.campusledger.app.data.remote.dto.CategoryShareOut
 import com.campusledger.app.data.remote.dto.DailySpendPoint
 import com.campusledger.app.ui.components.FormattedAmountText
@@ -364,12 +368,15 @@ fun CategoryDonutChart(
                 }
             }
 
+            val chartContext = LocalContext.current
+            val activeCurrency = LedgerTheme.currency
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Text(
-                    text = selectedSlice?.category ?: "本月支出",
+                    text = selectedSlice?.let { CategoryLocalization.displayCategory(chartContext, it.category) }
+                        ?: stringResource(R.string.dashboard_monthly_expense),
                     style = LedgerTheme.typography.caption,
                     color = colors.textSecondary,
                     maxLines = 1,
@@ -393,6 +400,8 @@ fun CategoryDonutChart(
 
         Spacer(modifier = Modifier.height(LedgerSpacing.s20))
 
+        val legendContext = LocalContext.current
+        val legendCurrency = LedgerTheme.currency
         Column(modifier = Modifier.fillMaxWidth()) {
             slices.forEachIndexed { idx, slice ->
                 val isSel = idx == selectedIndex
@@ -417,7 +426,7 @@ fun CategoryDonutChart(
                     )
                     Spacer(modifier = Modifier.width(12.dp))
                     Text(
-                        text = slice.category,
+                        text = CategoryLocalization.displayCategory(legendContext, slice.category),
                         style = LedgerTheme.typography.listTitle,
                         color = colors.textPrimary,
                         maxLines = 1,
@@ -426,9 +435,9 @@ fun CategoryDonutChart(
                     )
                     Text(
                         text = if (isPrivate) {
-                            "${AmountFormatter.CURRENCY}${AmountFormatter.MASK}"
+                            "${legendCurrency.symbol}${AmountFormatter.MASK}"
                         } else {
-                            AmountFormatter.formatAbsolute(slice.amountCents)
+                            AmountFormatter.formatAbsolute(slice.amountCents, currency = legendCurrency)
                         },
                         style = LedgerTheme.typography.listAmount,
                         color = colors.textPrimary
@@ -822,11 +831,12 @@ fun DailyTrendChart(
                                     style = LedgerTheme.typography.badge,
                                     color = colors.onInverseSurface.copy(alpha = 0.72f)
                                 )
+                                val tipCurrency = LedgerTheme.currency
                                 Text(
                                     text = if (isPrivate) {
-                                        "${AmountFormatter.CURRENCY}${AmountFormatter.MASK}"
+                                        "${tipCurrency.symbol}${AmountFormatter.MASK}"
                                     } else {
-                                        AmountFormatter.formatAbsolute(selAmount)
+                                        AmountFormatter.formatAbsolute(selAmount, currency = tipCurrency)
                                     },
                                     style = LedgerTheme.typography.cardTitle.copy(fontFeatureSettings = "tnum"),
                                     color = colors.onInverseSurface,

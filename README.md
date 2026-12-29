@@ -89,7 +89,7 @@ docker compose up -d
 curl http://127.0.0.1:8000/health
 ```
 
-> 若部署在宝塔 Nginx / 阿里云 ESA 后方，可参考 [docs/deploy-baota.md](docs/deploy-baota.md) 配置 HTTPS 反代、大文件上传上限（建议 `client_max_body_size 60m`）、长请求超时（建议 `proxy_read_timeout 130s`、`proxy_send_timeout 130s`）与源站防穿透策略。
+> 若部署在宝塔 Nginx / 阿里云 ESA 后方，可参考 [docs/deploy-baota.md](docs/deploy-baota.md) 配置 HTTPS 反代、大文件上传上限（建议 `client_max_body_size 60m`）、长请求超时（`proxy_connect_timeout 15s`，建议 `proxy_read_timeout 180s`、`proxy_send_timeout 180s`、`send_timeout 180s`）与源站防穿透策略。若需超长思考请求端到端接近 `180s`，请同步关注后端 AI / 视觉 OCR（`120s` / `45s`）与客户端（读 `135s` / 写 `120s`）超时配置。
 
 ---
 

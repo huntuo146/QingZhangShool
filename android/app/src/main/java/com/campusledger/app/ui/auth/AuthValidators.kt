@@ -37,12 +37,13 @@ object AuthValidators {
     }
 
     /**
-     * 拼装内置 WebView 打开的 ESA / 阿里云人机验证页地址。
+     * 拼装内置 WebView 打开的 ESA / 阿里云人机验证页地址，附带当前界面语言 `lang` 参数。
      * 若未配置合法 http/https verifyUrl 则返回 null。
      */
     fun buildCaptchaChallengeUrl(
         config: CaptchaPublicConfigOut,
-        scene: String
+        scene: String,
+        languageTag: String? = null
     ): String? {
         val base = config.verifyUrl.trim()
         if (!base.startsWith("https://", ignoreCase = true) &&
@@ -56,6 +57,7 @@ object AuthValidators {
             if (config.provider.isNotBlank()) add("provider" to config.provider.trim())
             if (resolvedSceneId.isNotBlank()) add("sceneId" to resolvedSceneId)
             if (config.prefix.isNotBlank()) add("prefix" to config.prefix.trim())
+            if (!languageTag.isNullOrBlank()) add("lang" to languageTag.trim())
         }
         val query = params.joinToString("&") { (k, v) ->
             "${URLEncoder.encode(k, "UTF-8")}=${URLEncoder.encode(v, "UTF-8")}"

@@ -42,15 +42,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.campusledger.app.R
 import com.campusledger.app.core.AmountFormatter
+import com.campusledger.app.core.CategoryLocalization
+import com.campusledger.app.core.CurrencyCatalog
 import com.campusledger.app.data.remote.dto.AnomalyItemOut
 import com.campusledger.app.data.remote.dto.ForecastOut
 import com.campusledger.app.data.remote.dto.LatteFactorOut
 import com.campusledger.app.data.remote.dto.MonthlyAnalyticsOut
+import com.campusledger.app.data.remote.dto.OtherCurrencyTotalOut
 import com.campusledger.app.ui.bills.AddEditBillSheet
 import com.campusledger.app.ui.components.AddBillFab
 import com.campusledger.app.ui.components.BannerTone
@@ -103,6 +109,8 @@ fun DashboardScreen(
 ) {
     val colors = LedgerTheme.colors
     val layout = LedgerTheme.layout
+    val activeCurrency = LedgerTheme.currency
+    val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val goalsState by savingsGoalsViewModel.uiState.collectAsStateWithLifecycle()
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
@@ -147,7 +155,7 @@ fun DashboardScreen(
         contentWindowInsets = WindowInsets(0),
         topBar = {
             LedgerLargeTopBar(
-                title = "洞察",
+                title = stringResource(R.string.dashboard_title),
                 scrollBehavior = scrollBehavior,
                 actions = {
                     TopBarRefreshButton(
@@ -193,6 +201,11 @@ fun DashboardScreen(
                             modifier = Modifier.fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s12)
                         ) {
+                            val insightModeOptions = listOf(
+                                InsightMode.MONTHLY to stringResource(R.string.dashboard_mode_month),
+                                InsightMode.SEMESTER to stringResource(R.string.dashboard_mode_semester),
+                                InsightMode.YEAR to stringResource(R.string.dashboard_mode_year)
+                            )
                             // 顶部周期切换（大屏下与月份切换同行排布，紧凑干练）
                             if (layout.useTwoPane && uiState.insightMode == InsightMode.MONTHLY) {
                                 Row(
@@ -201,7 +214,7 @@ fun DashboardScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     SegmentedControl(
-                                        options = InsightMode.values().map { it to it.label },
+                                        options = insightModeOptions,
                                         selected = uiState.insightMode,
                                         onSelect = viewModel::setInsightMode,
                                         modifier = Modifier.width(300.dp)
@@ -217,7 +230,7 @@ fun DashboardScreen(
                                 }
                             } else {
                                 SegmentedControl(
-                                    options = InsightMode.values().map { it to it.label },
+                                    options = insightModeOptions,
                                     selected = uiState.insightMode,
                                     onSelect = viewModel::setInsightMode,
                                     modifier = Modifier.fillMaxWidth()
@@ -256,17 +269,31 @@ fun DashboardScreen(
                                         if (isExceeded) {
                                             val overCents = (analytics.totalExpenseCents - analytics.budgetLimitCents).coerceAtLeast(0)
                                             val overText = if (uiState.hideAmounts) {
-                                                "已超出 ${AmountFormatter.CURRENCY}${AmountFormatter.MASK}"
+                                                "${activeCurrency.symbol}${AmountFormatter.MASK}"
                                             } else {
-                                                "已超出 ${AmountFormatter.formatAbsolute(overCents)}"
+                                                AmountFormatter.formatAbsolute(overCents, currency = activeCurrency)
                                             }
                                             LedgerBanner(
-                                                title = "本月预算已超出，请注意消费",
+                                                title = stringResource(R.string.dashboard_budget_overspent),
                                                 subtitle = overText,
                                                 tone = BannerTone.Danger,
-                                                actionLabel = "调整",
+                                                actionLabel = stringResource(R.string.common_edit),
                                                 onAction = { showBudgetSheet = true }
                                             )
+                                        }
+
+                                        // 1.5) 多币种外币轻量提示（不跨币种硬加）
+                                        if (analytics.otherCurrencyTotals.isNotEmpty()) {
+                                            val otherText = formatOtherCurrenciesText(
+                                                items = analytics.otherCurrencyTotals,
+                                                hideAmounts = uiState.hideAmounts
+                                            )
+                                            if (otherText.isNotEmpty()) {
+                                                LedgerBanner(
+                                                    title = stringResource(R.string.dashboard_other_currencies_fmt, otherText),
+                                                    tone = BannerTone.Info
+                                                )
+                                            }
                                         }
 
                                         // 2) Hero 本月支出 + 攒钱心愿单（平板横屏左右并排，手机上下排布）
@@ -344,7 +371,7 @@ fun DashboardScreen(
                                                                 verticalAlignment = Alignment.CenterVertically
                                                             ) {
                                                                 Text(
-                                                                    text = "消费结构",
+                                                                    text = stringResource(R.string.dashboard_category_breakdown),
                                                                     style = LedgerTheme.typography.cardTitle,
                                                                     color = colors.textPrimary,
                                                                     modifier = Modifier.weight(1f)
@@ -512,7 +539,7 @@ private fun HeroSummarySection(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "本月支出",
+                text = stringResource(R.string.dashboard_monthly_expense),
                 style = LedgerTheme.typography.bodySmall,
                 color = colors.textSecondary,
                 modifier = Modifier.weight(1f)
@@ -555,7 +582,7 @@ private fun HeroSummarySection(
         Row(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = "收入",
+                    text = stringResource(R.string.dashboard_monthly_income),
                     style = LedgerTheme.typography.caption,
                     color = colors.textSecondary
                 )
@@ -568,7 +595,7 @@ private fun HeroSummarySection(
             }
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = "结余",
+                    text = stringResource(R.string.dashboard_net_balance),
                     style = LedgerTheme.typography.caption,
                     color = colors.textSecondary
                 )
@@ -595,15 +622,23 @@ private fun BudgetPaceCard(
 ) {
     val colors = LedgerTheme.colors
     val isPrivate = LedgerTheme.isPrivacyMode
+    val activeCurrency = LedgerTheme.currency
     val limitCents = analytics.budgetLimitCents
     val spentCents = analytics.totalExpenseCents
 
     if (limitCents <= 0) {
+        val quickAmounts = remember(activeCurrency.code) {
+            val base = activeCurrency.defaultBudgetCents
+                .coerceAtMost(Int.MAX_VALUE.toLong() / 2L)
+                .toInt()
+                .coerceAtLeast(10_000)
+            listOf(base, (base * 4) / 3, base * 2).distinct()
+        }
         LedgerCardContent {
             Column(verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s12)) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        text = "设个月度预算",
+                        text = stringResource(R.string.settings_monthly_budget),
                         style = LedgerTheme.typography.cardTitle,
                         color = colors.textPrimary
                     )
@@ -617,16 +652,20 @@ private fun BudgetPaceCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    listOf(150_000 to "¥1,500", 200_000 to "¥2,000", 300_000 to "¥3,000").forEach { (cents, label) ->
+                    quickAmounts.forEach { cents ->
                         FilterPill(
-                            label = label,
+                            label = AmountFormatter.formatAbsolute(
+                                cents = cents,
+                                currency = activeCurrency,
+                                omitZeroDecimals = true
+                            ),
                             selected = false,
                             height = 36.dp,
                             onClick = { onQuickSetBudget(cents) }
                         )
                     }
                     FilterPill(
-                        label = "自定义",
+                        label = stringResource(R.string.ai_persona_custom),
                         selected = true,
                         height = 36.dp,
                         onClick = onOpenBudgetSheet
@@ -695,13 +734,13 @@ private fun BudgetPaceCard(
                 if (isCurrentMonth && !isExceeded) {
                     val dailyAvailable = (remainingCents / remainingDays).coerceAtLeast(0)
                     val dailyStr = if (isPrivate) {
-                        "${AmountFormatter.CURRENCY}${AmountFormatter.MASK}"
+                        "${activeCurrency.symbol}${AmountFormatter.MASK}"
                     } else {
-                        AmountFormatter.formatAbsolute(dailyAvailable)
+                        AmountFormatter.formatAbsolute(dailyAvailable, currency = activeCurrency)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         Text(
-                            text = "日均可花 $dailyStr",
+                            text = "${stringResource(R.string.widget_daily_label)} $dailyStr",
                             style = LedgerTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                             color = colors.textSecondary
                         )
@@ -724,19 +763,19 @@ private fun BudgetPaceCard(
             // 节奏解读文案
             val paceTextAndColor: Pair<String, androidx.compose.ui.graphics.Color> = when {
                 isExceeded -> {
-                    val overStr = if (isPrivate) "${AmountFormatter.CURRENCY}${AmountFormatter.MASK}" else AmountFormatter.formatAbsolute(abs(remainingCents))
+                    val overStr = if (isPrivate) "${activeCurrency.symbol}${AmountFormatter.MASK}" else AmountFormatter.formatAbsolute(abs(remainingCents), currency = activeCurrency)
                     val tail = if (isCurrentMonth) "，本月剩余 $remainingDays 天" else ""
                     "已超出 $overStr$tail" to colors.danger
                 }
                 timeRatio != null && spendRatio <= timeRatio -> {
                     val savedCents = ((timeRatio - spendRatio) * limitCents).roundToInt().coerceAtLeast(0)
-                    val savedStr = if (isPrivate) "${AmountFormatter.CURRENCY}${AmountFormatter.MASK}" else AmountFormatter.formatAbsolute(savedCents, omitZeroDecimals = true)
+                    val savedStr = if (isPrivate) "${activeCurrency.symbol}${AmountFormatter.MASK}" else AmountFormatter.formatAbsolute(savedCents, currency = activeCurrency, omitZeroDecimals = true)
                     "节奏正常，比计划少花 $savedStr" to colors.textSecondary
                 }
                 timeRatio != null -> {
                     val fasterDays = (((spendRatio - timeRatio) * daysInMonth).roundToInt()).coerceAtLeast(1)
                     val dailyCap = (remainingCents / remainingDays).coerceAtLeast(0)
-                    val capStr = if (isPrivate) "${AmountFormatter.CURRENCY}${AmountFormatter.MASK}" else AmountFormatter.formatAbsolute(dailyCap, omitZeroDecimals = true)
+                    val capStr = if (isPrivate) "${activeCurrency.symbol}${AmountFormatter.MASK}" else AmountFormatter.formatAbsolute(dailyCap, currency = activeCurrency, omitZeroDecimals = true)
                     "比计划快 $fasterDays 天，接下来日均控制在 $capStr" to colors.warning
                 }
                 else -> {
@@ -780,6 +819,7 @@ private fun ForecastSummaryCard(
 ) {
     val colors = LedgerTheme.colors
     val isPrivate = LedgerTheme.isPrivacyMode
+    val activeCurrency = LedgerTheme.currency
 
     val (confLabel, confBg, confFg) = when (forecast.confidence) {
         "high" -> Triple("置信度 高", colors.incomeContainer, colors.onIncomeContainer)
@@ -788,8 +828,8 @@ private fun ForecastSummaryCard(
     }
 
     val rem = forecast.projectedRemainingCents
-    val projExpStr = if (isPrivate) "${AmountFormatter.CURRENCY}${AmountFormatter.MASK}" else AmountFormatter.formatAbsolute(forecast.projectedExpenseCents, omitZeroDecimals = true)
-    val absRemStr = if (isPrivate) "${AmountFormatter.CURRENCY}${AmountFormatter.MASK}" else AmountFormatter.formatAbsolute(abs(rem), omitZeroDecimals = true)
+    val projExpStr = if (isPrivate) "${activeCurrency.symbol}${AmountFormatter.MASK}" else AmountFormatter.formatAbsolute(forecast.projectedExpenseCents, currency = activeCurrency, omitZeroDecimals = true)
+    val absRemStr = if (isPrivate) "${activeCurrency.symbol}${AmountFormatter.MASK}" else AmountFormatter.formatAbsolute(abs(rem), currency = activeCurrency, omitZeroDecimals = true)
 
     val (headline, headlineColor) = when {
         budgetLimitCents <= 0 -> "按目前节奏，本月预计支出 $projExpStr" to colors.textPrimary
@@ -870,6 +910,7 @@ private fun LatteFactorSectionCard(
 ) {
     val colors = LedgerTheme.colors
     val isPrivate = LedgerTheme.isPrivacyMode
+    val activeCurrency = LedgerTheme.currency
     val ratioPercent = if (totalExpenseCents > 0) {
         (latte.combinedCents.toFloat() / totalExpenseCents.toFloat() * 100f).roundToInt()
     } else {
@@ -940,9 +981,9 @@ private fun LatteFactorSectionCard(
                 }
 
                 val combinedStr = if (isPrivate) {
-                    "${AmountFormatter.CURRENCY}${AmountFormatter.MASK}"
+                    "${activeCurrency.symbol}${AmountFormatter.MASK}"
                 } else {
-                    AmountFormatter.formatAbsolute(latte.combinedCents)
+                    AmountFormatter.formatAbsolute(latte.combinedCents, currency = activeCurrency)
                 }
                 val anchorNote = if (budgetLimitCents > 0 && daysInMonth > 0) {
                     val dailyBudget = budgetLimitCents.toFloat() / daysInMonth.toFloat()
@@ -1086,6 +1127,21 @@ private fun LargeExpensesCard(anomalies: List<AnomalyItemOut>) {
         }
     }
 }
+
+private fun formatOtherCurrenciesText(
+    items: List<OtherCurrencyTotalOut>,
+    hideAmounts: Boolean
+): String = items.mapNotNull { item ->
+    val spec = CurrencyCatalog.resolve(item.currency)
+    val cents = if (item.expenseCents > 0L) item.expenseCents else item.incomeCents
+    if (cents <= 0L) {
+        null
+    } else if (hideAmounts) {
+        "${spec.symbol}${AmountFormatter.MASK}"
+    } else {
+        AmountFormatter.formatAbsolute(cents, currency = spec, omitZeroDecimals = true)
+    }
+}.joinToString(" · ")
 
 // ---------------- 骨架屏（Spec 4.2.11） ----------------
 

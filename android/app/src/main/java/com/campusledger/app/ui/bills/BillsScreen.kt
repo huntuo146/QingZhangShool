@@ -127,6 +127,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import androidx.compose.ui.res.stringResource
+import com.campusledger.app.R
+import com.campusledger.app.core.CategoryLocalization
+import com.campusledger.app.core.CurrencyCatalog
+import com.campusledger.app.core.CurrencySpec
 import java.time.DayOfWeek
 import java.time.LocalDate
 
@@ -135,6 +140,8 @@ private data class DailyBillGroup(
     val displayTitle: String,
     val expenseCents: Int,
     val incomeCents: Int,
+    val otherCurrencyExpenses: Map<String, Long> = emptyMap(),
+    val otherCurrencyIncomes: Map<String, Long> = emptyMap(),
     val bills: List<BillOut>
 )
 
@@ -162,6 +169,7 @@ fun BillsScreen(
     val colors = LedgerTheme.colors
     val layout = LedgerTheme.layout
     val isPrivate = LedgerTheme.isPrivacyMode
+    val defaultCurrency = LedgerTheme.currency
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -305,12 +313,40 @@ fun BillsScreen(
         }
     }
 
-    val dailyGroups = remember(uiState.bills) { groupBillsByDay(uiState.bills) }
-    val filteredExpenseCents = remember(uiState.bills) {
-        uiState.bills.filter { it.direction != "income" }.sumOf { it.amountCents }
+    val dailyGroups = remember(uiState.bills, defaultCurrency.code) {
+        groupBillsByDay(uiState.bills, defaultCurrency)
     }
-    val filteredIncomeCents = remember(uiState.bills) {
-        uiState.bills.filter { it.direction == "income" }.sumOf { it.amountCents }
+    val primaryBills = remember(uiState.bills, defaultCurrency.code) {
+        uiState.bills.filter {
+            it.currency.isNullOrBlank() || it.currency.equals(defaultCurrency.code, ignoreCase = true)
+        }
+    }
+    val filteredExpenseCents = remember(primaryBills) {
+        primaryBills.filter { it.direction != "income" }.sumOf { it.amountCents }
+    }
+    val filteredIncomeCents = remember(primaryBills) {
+        primaryBills.filter { it.direction == "income" }.sumOf { it.amountCents }
+    }
+    val otherCurrencySummary = remember(uiState.bills, defaultCurrency.code, isPrivate) {
+        val grouped = linkedMapOf<String, Long>()
+        uiState.bills.forEach { bill ->
+            val raw = bill.currency?.trim()?.uppercase()
+            if (!raw.isNullOrEmpty() && !raw.equals(defaultCurrency.code, ignoreCase = true)) {
+                if (bill.direction != "income") {
+                    grouped[raw] = (grouped[raw] ?: 0L) + bill.amountCents.toLong()
+                }
+            }
+        }
+        if (grouped.isEmpty()) {
+            ""
+        } else {
+            val joined = grouped.entries.joinToString(" · ") { (code, cents) ->
+                val spec = CurrencyCatalog.resolve(code)
+                if (isPrivate) "${spec.symbol}${AmountFormatter.MASK}"
+                else AmountFormatter.formatAbsolute(cents, currency = spec, omitZeroDecimals = true)
+            }
+            "   " + context.getString(R.string.bills_day_other_currencies_fmt, joined)
+        }
     }
     val categoryNames = remember(uiState.categories, uiState.selectedDirection) {
         val categories = uiState.categories
@@ -325,10 +361,20 @@ fun BillsScreen(
             .distinct()
         (presets + customNames).distinct()
     }
-    val summaryText = remember(uiState.totalCount, filteredExpenseCents, filteredIncomeCents, isPrivate) {
-        val expStr = if (isPrivate) "${AmountFormatter.CURRENCY}${AmountFormatter.MASK}" else AmountFormatter.formatAbsolute(filteredExpenseCents)
-        val incStr = if (isPrivate) "${AmountFormatter.CURRENCY}${AmountFormatter.MASK}" else AmountFormatter.formatAbsolute(filteredIncomeCents)
-        "共 ${uiState.totalCount} 笔   支出 $expStr   收入 $incStr"
+    val summaryText = remember(
+        uiState.totalCount,
+        filteredExpenseCents,
+        filteredIncomeCents,
+        otherCurrencySummary,
+        defaultCurrency.code,
+        isPrivate,
+        LedgerTheme.languageTag
+    ) {
+        val expStr = if (isPrivate) "${defaultCurrency.symbol}${AmountFormatter.MASK}"
+            else AmountFormatter.formatAbsolute(filteredExpenseCents, currency = defaultCurrency)
+        val incStr = if (isPrivate) "${defaultCurrency.symbol}${AmountFormatter.MASK}"
+            else AmountFormatter.formatAbsolute(filteredIncomeCents, currency = defaultCurrency)
+        "${uiState.totalCount} · ${context.getString(R.string.common_expense)} $expStr   ${context.getString(R.string.common_income)} $incStr$otherCurrencySummary"
     }
 
     val searchAndFilterPanel: @Composable (Modifier) -> Unit = { panelModifier ->
@@ -339,7 +385,7 @@ fun BillsScreen(
             LedgerTextField(
                 value = uiState.searchKeyword,
                 onValueChange = viewModel::updateSearchKeyword,
-                placeholder = "搜索商户 / 备注 / 品名",
+                placeholder = stringResource(R.string.bills_search_hint),
                 leadingIcon = Icons.Rounded.Search,
                 trailing = if (uiState.searchKeyword.isNotEmpty()) {
                     {
@@ -378,7 +424,8 @@ fun BillsScreen(
                     FilterPill(
                         label = amountRangeSummary(
                             uiState.minAmountCents,
-                            uiState.maxAmountCents
+                            uiState.maxAmountCents,
+                            defaultCurrency
                         ),
                         selected = true,
                         onClick = { viewModel.selectMinAmountPreset(null) }
@@ -447,11 +494,12 @@ fun BillsScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
+                            val lowCents = defaultCurrency.quickFilterLowCents
+                            val highCents = defaultCurrency.quickFilterHighCents
                             listOf<Pair<String, Long?>>(
-                                "不限" to null,
-                                "≥¥20" to 2000L,
-                                "≥¥50" to 5000L,
-                                "≥¥100" to 10000L
+                                stringResource(R.string.common_all) to null,
+                                "≥${AmountFormatter.formatAbsolute(lowCents, currency = defaultCurrency, omitZeroDecimals = true)}" to lowCents,
+                                "≥${AmountFormatter.formatAbsolute(highCents, currency = defaultCurrency, omitZeroDecimals = true)}" to highCents
                             ).forEach { (label, minCents) ->
                                 FilterPill(
                                     label = label,
@@ -550,14 +598,14 @@ fun BillsScreen(
         contentWindowInsets = WindowInsets(0),
         topBar = {
             LedgerLargeTopBar(
-                title = "账单",
+                title = stringResource(R.string.bills_title),
                 scrollBehavior = scrollBehavior,
                 actions = {
                     TextButton(
                         onClick = viewModel::toggleBatchMode
                     ) {
                         Text(
-                            text = if (uiState.isBatchMode) "完成" else "批量管理",
+                            text = if (uiState.isBatchMode) stringResource(R.string.common_done) else stringResource(R.string.common_edit),
                             style = LedgerTheme.typography.chip,
                             color = colors.brand
                         )
@@ -1606,8 +1654,14 @@ private fun BillRow(
     selected: Boolean = false
 ) {
     val colors = LedgerTheme.colors
+    val context = LocalContext.current
+    val defaultCurrency = LedgerTheme.currency
+    val billCurrency = CurrencyCatalog.resolve(bill.currency, defaultCurrency)
+    val isForeignCurrency = !bill.currency.isNullOrBlank() &&
+        !billCurrency.code.equals(defaultCurrency.code, ignoreCase = true)
     val isIncome = bill.direction == "income"
-    val primaryTitle = bill.merchant.ifBlank { bill.itemDesc.ifBlank { bill.category } }
+    val localizedCategory = CategoryLocalization.displayCategory(context, bill.category)
+    val primaryTitle = bill.merchant.ifBlank { bill.itemDesc.ifBlank { localizedCategory } }
     val timeText = extractTimeHm(bill.occurredAt)
     val extraNote = when {
         bill.merchant.isNotBlank() && bill.itemDesc.isNotBlank() -> bill.itemDesc
@@ -1618,7 +1672,7 @@ private fun BillRow(
         bill.source.contains("ocr", ignoreCase = true) -> "OCR"
         bill.source.contains("wechat", ignoreCase = true) ||
             bill.source.contains("alipay", ignoreCase = true) ||
-            bill.source.contains("import", ignoreCase = true) -> "导入"
+            bill.source.contains("import", ignoreCase = true) -> "CSV"
         else -> null
     }
 
@@ -1660,7 +1714,7 @@ private fun BillRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = bill.category,
+                    text = localizedCategory,
                     style = LedgerTheme.typography.bodySmall,
                     color = colors.textSecondary,
                     maxLines = 1
@@ -1681,6 +1735,13 @@ private fun BillRow(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
+                    )
+                }
+                if (isForeignCurrency) {
+                    LedgerBadge(
+                        text = billCurrency.code,
+                        containerColor = colors.brandContainer,
+                        contentColor = colors.onBrandContainer
                     )
                 }
                 if (sourceBadge != null) {
@@ -1713,7 +1774,9 @@ private fun BillRow(
         Spacer(modifier = Modifier.width(10.dp))
         TransactionAmountText(
             cents = bill.amountCents,
-            direction = bill.direction
+            direction = bill.direction,
+            withSymbol = isForeignCurrency,
+            currency = billCurrency
         )
     }
 }
@@ -1824,7 +1887,7 @@ private fun BillUploadLimitNotice(modifier: Modifier = Modifier) {
             modifier = Modifier.size(16.dp)
         )
         Text(
-            text = "最大支持上传 ${BillFileValidator.MAX_BILL_FILE_MB}MB 的账单文件（CSV / XLSX），解析完成后服务器即刻销毁原文件",
+            text = stringResource(R.string.bills_import_limit_hint),
             style = LedgerTheme.typography.caption,
             color = colors.textSecondary
         )
@@ -1843,6 +1906,8 @@ private fun DailyBillGroupCard(
     modifier: Modifier = Modifier
 ) {
     val colors = LedgerTheme.colors
+    val context = LocalContext.current
+    val defaultCurrency = LedgerTheme.currency
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
@@ -1856,22 +1921,49 @@ private fun DailyBillGroupCard(
                 color = colors.textSecondary,
                 modifier = Modifier.weight(1f)
             )
-            val dayTotalText = when {
+            val primaryText = when {
                 group.expenseCents > 0 -> {
-                    if (isPrivate) "${AmountFormatter.MINUS}${AmountFormatter.CURRENCY}${AmountFormatter.MASK}"
-                    else "${AmountFormatter.MINUS}${AmountFormatter.formatAbsolute(group.expenseCents)}"
+                    if (isPrivate) "${AmountFormatter.MINUS}${defaultCurrency.symbol}${AmountFormatter.MASK}"
+                    else "${AmountFormatter.MINUS}${AmountFormatter.formatAbsolute(group.expenseCents, currency = defaultCurrency)}"
                 }
                 group.incomeCents > 0 -> {
-                    if (isPrivate) "${AmountFormatter.PLUS}${AmountFormatter.CURRENCY}${AmountFormatter.MASK}"
-                    else "${AmountFormatter.PLUS}${AmountFormatter.formatAbsolute(group.incomeCents)}"
+                    if (isPrivate) "${AmountFormatter.PLUS}${defaultCurrency.symbol}${AmountFormatter.MASK}"
+                    else "${AmountFormatter.PLUS}${AmountFormatter.formatAbsolute(group.incomeCents, currency = defaultCurrency)}"
                 }
+                else -> ""
+            }
+            val foreignParts = buildList {
+                group.otherCurrencyExpenses.forEach { (code, cents) ->
+                    val spec = CurrencyCatalog.resolve(code)
+                    add(
+                        if (isPrivate) "${AmountFormatter.MINUS}${spec.symbol}${AmountFormatter.MASK}"
+                        else "${AmountFormatter.MINUS}${AmountFormatter.formatAbsolute(cents, currency = spec, omitZeroDecimals = true)}"
+                    )
+                }
+                group.otherCurrencyIncomes.forEach { (code, cents) ->
+                    if (code !in group.otherCurrencyExpenses) {
+                        val spec = CurrencyCatalog.resolve(code)
+                        add(
+                            if (isPrivate) "${AmountFormatter.PLUS}${spec.symbol}${AmountFormatter.MASK}"
+                            else "${AmountFormatter.PLUS}${AmountFormatter.formatAbsolute(cents, currency = spec, omitZeroDecimals = true)}"
+                        )
+                    }
+                }
+            }
+            val dayTotalText = when {
+                primaryText.isNotEmpty() && foreignParts.isNotEmpty() ->
+                    "$primaryText · ${context.getString(R.string.bills_day_other_currencies_fmt, foreignParts.joinToString(" "))}"
+                primaryText.isNotEmpty() -> primaryText
+                foreignParts.isNotEmpty() -> foreignParts.joinToString(" · ")
                 else -> ""
             }
             if (dayTotalText.isNotEmpty()) {
                 Text(
                     text = dayTotalText,
                     style = LedgerTheme.typography.groupHeader,
-                    color = if (group.expenseCents > 0) colors.textSecondary else colors.income
+                    color = if (group.expenseCents > 0) colors.textSecondary else colors.income,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -1951,12 +2043,16 @@ private fun BatchActionBar(
     }
 }
 
-private fun amountRangeSummary(minCents: Long?, maxCents: Long?): String = when {
+private fun amountRangeSummary(
+    minCents: Long?,
+    maxCents: Long?,
+    currency: CurrencySpec = CurrencyCatalog.CNY
+): String = when {
     minCents != null && maxCents != null ->
-        "¥${formatYuanForFilter(minCents)}–¥${formatYuanForFilter(maxCents)}"
-    minCents != null -> "≥¥${formatYuanForFilter(minCents)}"
-    maxCents != null -> "≤¥${formatYuanForFilter(maxCents)}"
-    else -> "金额"
+        "${AmountFormatter.formatAbsolute(minCents, currency = currency, omitZeroDecimals = true)}–${AmountFormatter.formatAbsolute(maxCents, currency = currency, omitZeroDecimals = true)}"
+    minCents != null -> "≥${AmountFormatter.formatAbsolute(minCents, currency = currency, omitZeroDecimals = true)}"
+    maxCents != null -> "≤${AmountFormatter.formatAbsolute(maxCents, currency = currency, omitZeroDecimals = true)}"
+    else -> currency.symbol.trim()
 }
 
 private fun formatYuanForFilter(cents: Long): String {
@@ -1966,7 +2062,10 @@ private fun formatYuanForFilter(cents: Long): String {
     return if (fen == 0L) yuan.toString() else "$yuan.${fen.toString().padStart(2, '0')}"
 }
 
-private fun groupBillsByDay(bills: List<BillOut>): List<DailyBillGroup> {
+private fun groupBillsByDay(
+    bills: List<BillOut>,
+    defaultCurrency: CurrencySpec = CurrencyCatalog.CNY
+): List<DailyBillGroup> {
     if (bills.isEmpty()) return emptyList()
     val today = LocalDate.now()
     val yesterday = today.minusDays(1)
@@ -1976,13 +2075,30 @@ private fun groupBillsByDay(bills: List<BillOut>): List<DailyBillGroup> {
         .sortedByDescending { it.key }
         .map { (dateKey, dayBills) ->
             val title = formatDayHeader(dateKey, today, yesterday)
-            val exp = dayBills.filter { it.direction != "income" }.sumOf { it.amountCents }
-            val inc = dayBills.filter { it.direction == "income" }.sumOf { it.amountCents }
+            var exp = 0
+            var inc = 0
+            val otherExp = linkedMapOf<String, Long>()
+            val otherInc = linkedMapOf<String, Long>()
+            dayBills.forEach { bill ->
+                val rawCur = bill.currency?.trim()?.uppercase()
+                val isPrimary = rawCur.isNullOrEmpty() || rawCur.equals(defaultCurrency.code, ignoreCase = true)
+                if (isPrimary) {
+                    if (bill.direction == "income") inc += bill.amountCents else exp += bill.amountCents
+                } else {
+                    if (bill.direction == "income") {
+                        otherInc[rawCur!!] = (otherInc[rawCur] ?: 0L) + bill.amountCents.toLong()
+                    } else {
+                        otherExp[rawCur!!] = (otherExp[rawCur] ?: 0L) + bill.amountCents.toLong()
+                    }
+                }
+            }
             DailyBillGroup(
                 dateKey = dateKey,
                 displayTitle = title,
                 expenseCents = exp,
                 incomeCents = inc,
+                otherCurrencyExpenses = otherExp,
+                otherCurrencyIncomes = otherInc,
                 bills = dayBills
             )
         }

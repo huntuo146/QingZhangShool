@@ -48,7 +48,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import androidx.compose.ui.res.stringResource
+import com.campusledger.app.R
 import com.campusledger.app.core.AmountFormatter
+import com.campusledger.app.core.CurrencyCatalog
 import com.campusledger.app.data.remote.dto.AIReportOut
 import com.campusledger.app.data.remote.dto.PeriodAnalyticsOut
 import com.campusledger.app.data.remote.dto.PeriodMonthPoint
@@ -368,6 +371,24 @@ private fun PeriodOverviewCard(analytics: PeriodAnalyticsOut) {
                     )
                 }
             }
+            if (analytics.otherCurrencyTotals.isNotEmpty()) {
+                val isPrivate = LedgerTheme.isPrivacyMode
+                val otherText = analytics.otherCurrencyTotals.mapNotNull { item ->
+                    val spec = CurrencyCatalog.resolve(item.currency)
+                    val cents = if (item.expenseCents > 0L) item.expenseCents else item.incomeCents
+                    when {
+                        cents <= 0L -> null
+                        isPrivate -> "${spec.symbol}${AmountFormatter.MASK}"
+                        else -> AmountFormatter.formatAbsolute(cents, currency = spec, omitZeroDecimals = true)
+                    }
+                }.joinToString(" · ")
+                if (otherText.isNotEmpty()) {
+                    LedgerBanner(
+                        title = stringResource(R.string.dashboard_other_currencies_fmt, otherText),
+                        tone = BannerTone.Info
+                    )
+                }
+            }
         }
     }
 }
@@ -378,6 +399,7 @@ private fun PeriodOverviewCard(analytics: PeriodAnalyticsOut) {
 private fun PeriodMonthlyBarCard(analytics: PeriodAnalyticsOut) {
     val colors = LedgerTheme.colors
     val isPrivate = LedgerTheme.isPrivacyMode
+    val activeCurrency = LedgerTheme.currency
     val series = analytics.monthlySeries
     val peak = series.maxByOrNull { it.expenseCents }
 
@@ -395,10 +417,11 @@ private fun PeriodMonthlyBarCard(analytics: PeriodAnalyticsOut) {
                 )
                 if (peak != null && peak.expenseCents > 0L) {
                     val peakAmount = if (isPrivate) {
-                        "${AmountFormatter.CURRENCY}${AmountFormatter.MASK}"
+                        "${activeCurrency.symbol}${AmountFormatter.MASK}"
                     } else {
                         AmountFormatter.formatAbsolute(
-                            PlanningFormatters.toIntCents(peak.expenseCents),
+                            peak.expenseCents,
+                            currency = activeCurrency,
                             omitZeroDecimals = true
                         )
                     }

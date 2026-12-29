@@ -43,6 +43,9 @@ _ITEM_COLUMNS = ("商品名称", "商品说明", "商品名", "商品信息", "�
 _NOTE_COLUMNS = ("备注", "note", "说明")
 _EXTERNAL_ID_COLUMNS = ("交易单号", "交易订单号", "交易号", "订单号", "外部单号", "账单号", "external_id")
 _HINT_COLUMNS = ("交易类型", "类型", "category", "分类")
+_CURRENCY_COLUMNS = ("币种", "幣種", "货币", "貨幣", "currency", "currency_code")
+
+_ISO_CURRENCY_RE = re.compile(r"^[A-Z]{3}$")
 
 _REFUND_STATUS_MARKERS = (
     "已全额退款",
@@ -75,6 +78,7 @@ class ParsedBillRow:
     external_id: str
     dedup_hash: str
     raw_category_hint: str = ""
+    currency: str | None = None
 
 
 @dataclass(slots=True)
@@ -324,6 +328,13 @@ def _parse_datetime(raw_time: object) -> datetime:
     return parsed.astimezone(timezone.utc)
 
 
+def _parse_currency_code(raw_currency: object) -> str | None:
+    text = _clean_text(raw_currency).upper()
+    if text and _ISO_CURRENCY_RE.match(text):
+        return text
+    return None
+
+
 def _build_dedup_hash(
     external_id: str,
     occurred_at: datetime,
@@ -331,10 +342,12 @@ def _build_dedup_hash(
     amount_cents: int,
     merchant: str,
     item_desc: str,
+    currency: str | None = None,
 ) -> str:
     if external_id:
         return hashlib.sha256(f"id:{external_id}".encode("utf-8")).hexdigest()
-    raw = f"{occurred_at.isoformat()}|{direction}|{amount_cents}|{merchant}|{item_desc}"
+    suffix = f"|{currency}" if currency else ""
+    raw = f"{occurred_at.isoformat()}|{direction}|{amount_cents}|{merchant}|{item_desc}{suffix}"
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
@@ -349,6 +362,7 @@ def _resolve_columns(headers: list[object]) -> dict[str, int | None]:
         "note": _find_column(headers, _NOTE_COLUMNS),
         "external_id": _find_column(headers, _EXTERNAL_ID_COLUMNS),
         "hint": _find_column(headers, _HINT_COLUMNS),
+        "currency": _find_column(headers, _CURRENCY_COLUMNS),
     }
 
 
@@ -420,6 +434,7 @@ def _parse_rows(rows: Iterable[list[object]]) -> BillParseResult:
         note = _clean_text(_cell(row, columns["note"]))
         external_id = _clean_text(_cell(row, columns["external_id"]))
         raw_category_hint = _clean_text(_cell(row, columns["hint"]))
+        currency = _parse_currency_code(_cell(row, columns["currency"]))
 
         records.append(
             ParsedBillRow(
@@ -437,8 +452,10 @@ def _parse_rows(rows: Iterable[list[object]]) -> BillParseResult:
                     amount_cents,
                     merchant,
                     item_desc,
+                    currency=currency,
                 ),
                 raw_category_hint=raw_category_hint,
+                currency=currency,
             )
         )
 

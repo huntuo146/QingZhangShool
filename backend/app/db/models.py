@@ -51,6 +51,7 @@ class Transaction(Base):
     category: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
     note: Mapped[str] = mapped_column(String(512), default="", nullable=False)
     source: Mapped[str] = mapped_column(String(32), nullable=False)
+    currency: Mapped[str | None] = mapped_column(String(8), index=True, nullable=True, default=None)
     dedup_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     tags_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
     is_demo: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)

@@ -36,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -47,6 +48,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.campusledger.app.BuildConfig
+import com.campusledger.app.R
 import com.campusledger.app.core.AppReleaseInfo
 import com.campusledger.app.core.AppUpdateManager
 import com.campusledger.app.core.ReleaseNoteBlock
@@ -152,7 +154,7 @@ internal fun UpdateAvailableDialog(
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
-                            text = "发现新版本",
+                            text = stringResource(R.string.update_new_version_title),
                             style = LedgerTheme.typography.sectionTitle,
                             color = colors.textPrimary
                         )
@@ -371,18 +373,18 @@ internal fun UpdateAvailableDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     LedgerSecondaryButton(
-                        text = if (isDownloading) "取消下载" else "稍后再说",
+                        text = if (isDownloading) stringResource(R.string.common_cancel) else stringResource(R.string.update_later),
                         onClick = onDismiss,
                         height = 44.dp,
                         modifier = Modifier.weight(0.9f)
                     )
                     LedgerPrimaryButton(
                         text = when {
-                            isDownloading -> "下载中…"
+                            isDownloading -> stringResource(R.string.loading)
                             signatureMismatchDetected -> "仍尝试安装"
-                            alreadyDownloaded -> "立即安装"
-                            errorMessage != null -> "重试下载"
-                            else -> "立即更新"
+                            alreadyDownloaded -> stringResource(R.string.update_download_now)
+                            errorMessage != null -> stringResource(R.string.retry)
+                            else -> stringResource(R.string.update_download_now)
                         },
                         enabled = !isDownloading,
                         loading = isDownloading,

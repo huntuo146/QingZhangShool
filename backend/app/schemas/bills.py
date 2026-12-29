@@ -7,6 +7,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.core.i18n import normalize_currency
+
 
 def _strip_text(value: object) -> object:
     if isinstance(value, str):
@@ -57,6 +59,7 @@ class BillOut(BaseModel):
     category: str
     note: str
     source: str
+    currency: str | None = None
     tags: list[str] = Field(default_factory=list)
     is_demo: bool
     created_at: datetime
@@ -101,6 +104,7 @@ class BillOut(BaseModel):
                 "category": getattr(data, "category"),
                 "note": getattr(data, "note"),
                 "source": getattr(data, "source"),
+                "currency": getattr(data, "currency", None),
                 "tags": normalize_tags(parsed),
                 "is_demo": getattr(data, "is_demo"),
                 "created_at": getattr(data, "created_at"),
@@ -135,12 +139,20 @@ class BillCreateRequest(BaseModel):
     merchant: str = Field(default="", max_length=128)
     category: str = Field(min_length=1, max_length=64)
     note: str = Field(default="", max_length=512)
+    currency: str | None = Field(default=None, max_length=8)
     tags: list[str] = Field(default_factory=list)
 
     @field_validator("item_desc", "merchant", "category", "note", mode="before")
     @classmethod
     def _strip_values(cls, value: object) -> object:
         return _strip_text(value)
+
+    @field_validator("currency", mode="before")
+    @classmethod
+    def _clean_currency(cls, value: object) -> str | None:
+        if value is None:
+            return None
+        return normalize_currency(str(value), allow_none=True)
 
     @field_validator("tags", mode="before")
     @classmethod
@@ -158,6 +170,8 @@ class BillPatchRequest(BaseModel):
     item_desc: str | None = Field(default=None, min_length=1, max_length=256)
     category: str | None = Field(default=None, min_length=1, max_length=64)
     note: str | None = Field(default=None, max_length=512)
+    currency: str | None = Field(default=None, max_length=8)
+    clear_currency: bool = False
     tags: list[str] | None = None
     remember_rule: bool = False
     apply_to_history: bool = False
@@ -166,6 +180,13 @@ class BillPatchRequest(BaseModel):
     @classmethod
     def _strip_optional_values(cls, value: object) -> object:
         return _strip_text(value)
+
+    @field_validator("currency", mode="before")
+    @classmethod
+    def _clean_optional_currency(cls, value: object) -> str | None:
+        if value is None:
+            return None
+        return normalize_currency(str(value), allow_none=True)
 
     @field_validator("item_desc", "category")
     @classmethod

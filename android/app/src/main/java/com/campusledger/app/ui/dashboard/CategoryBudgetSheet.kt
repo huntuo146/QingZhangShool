@@ -33,10 +33,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.campusledger.app.R
 import com.campusledger.app.core.AmountFormatter
 import com.campusledger.app.core.MoneyFormat
 import com.campusledger.app.data.remote.dto.CategoryBudgetOut
@@ -79,7 +81,7 @@ fun CategoryBudgetCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "分类子预算",
+                    text = stringResource(R.string.dashboard_category_budgets),
                     style = LedgerTheme.typography.cardTitle,
                     color = colors.textPrimary,
                     modifier = Modifier.weight(1f)

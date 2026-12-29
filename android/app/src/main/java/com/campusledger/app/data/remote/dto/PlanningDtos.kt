@@ -49,6 +49,7 @@ data class PeriodAnalyticsOut(
     @SerializedName("period_label") val periodLabel: String = "",
     @SerializedName("start_month") val startMonth: String = "",
     @SerializedName("end_month") val endMonth: String = "",
+    @SerializedName("default_currency") val defaultCurrency: String = "CNY",
     @SerializedName("total_expense_cents") val totalExpenseCents: Long = 0L,
     @SerializedName("total_income_cents") val totalIncomeCents: Long = 0L,
     @SerializedName("net_balance_cents") val netBalanceCents: Long = 0L,
@@ -58,7 +59,8 @@ data class PeriodAnalyticsOut(
     @SerializedName("latte_factor") val latteFactor: LatteFactorOut = LatteFactorOut(),
     @SerializedName("top_merchants") val topMerchants: List<TopMerchantItem> = emptyList(),
     @SerializedName("max_expense_bill") val maxExpenseBill: PeriodMaxBill? = null,
-    @SerializedName("most_expensive_day") val mostExpensiveDay: PeriodMaxDay? = null
+    @SerializedName("most_expensive_day") val mostExpensiveDay: PeriodMaxDay? = null,
+    @SerializedName("other_currency_totals") val otherCurrencyTotals: List<OtherCurrencyTotalOut> = emptyList()
 )
 
 // ---------------- 周期账单 ----------------

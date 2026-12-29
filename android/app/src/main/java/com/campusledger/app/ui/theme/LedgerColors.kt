@@ -4,6 +4,9 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import com.campusledger.app.core.CurrencyCatalog
+import com.campusledger.app.core.CurrencySpec
+import com.campusledger.app.core.LocaleCatalog
 
 /**
  * 轻账校园 2.0 语义色表（严格遵循 Design Spec 2.2）。
@@ -131,3 +134,9 @@ val LocalLedgerColors = staticCompositionLocalOf { LightLedgerColors }
 
 /** 全局金额隐私遮挡态（OCR 微调与编辑填单页不受其影响） */
 val LocalPrivacyMode = compositionLocalOf { false }
+
+/** 全局默认显示货币 */
+val LocalAppCurrency = compositionLocalOf<CurrencySpec> { CurrencyCatalog.CNY }
+
+/** 全局当前语言 tag */
+val LocalAppLanguage = compositionLocalOf { LocaleCatalog.DEFAULT_TAG }

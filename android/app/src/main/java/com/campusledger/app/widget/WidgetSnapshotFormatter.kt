@@ -1,7 +1,19 @@
 package com.campusledger.app.widget
 
+import com.campusledger.app.core.AmountFormatter
+import com.campusledger.app.core.CurrencyCatalog
+import com.campusledger.app.core.CurrencySpec
 import com.campusledger.app.core.MoneyFormat
-import com.campusledger.app.ui.planning.PlanningFormatters
+
+/** 桌面小组件多语言文案包（纯 JVM，方便单测注入） */
+data class WidgetLabels(
+    val defaultMonthTitle: String = WidgetSnapshotFormatter.DEFAULT_MONTH_TITLE,
+    val monthTitlePattern: String = "%1\$d月消费概览",
+    val noBudget: String = WidgetSnapshotFormatter.NO_BUDGET,
+    val remainingLabel: String = WidgetSnapshotFormatter.REMAINING_LABEL,
+    val overspentLabel: String = WidgetSnapshotFormatter.OVERSPENT_LABEL,
+    val budgetPrefix: String = "月预算"
+)
 
 /** 桌面小组件展示模型（纯 Kotlin，可直接纯 JVM 单测） */
 data class WidgetDisplayModel(
@@ -18,7 +30,7 @@ data class WidgetDisplayModel(
 
 /**
  * 小组件快照格式化：把 [com.campusledger.app.core.AppPreferences] 中缓存的
- * 月度快照转换成 RemoteViews 可直接展示的文案，并严格尊重金额隐私遮挡开关。
+ * 月度快照转换成 RemoteViews 可直接展示的文案，并严格尊重金额隐私遮挡、当前语言与默认货币。
  */
 object WidgetSnapshotFormatter {
 
@@ -29,14 +41,22 @@ object WidgetSnapshotFormatter {
     const val OVERSPENT_LABEL = "预算超支"
 
     private val MONTH_REGEX = Regex("(\\d{1,2})\\s*月")
+    private val ISO_MONTH_REGEX = Regex("^\\d{4}-(\\d{1,2})$")
 
-    fun resolveMonthTitle(monthLabel: String): String {
-        val month = MONTH_REGEX.find(monthLabel.trim())
-            ?.groupValues
-            ?.getOrNull(1)
-            ?.toIntOrNull()
-            ?: return DEFAULT_MONTH_TITLE
-        return if (month in 1..12) "${month}月消费概览" else DEFAULT_MONTH_TITLE
+    fun resolveMonthTitle(
+        monthLabel: String,
+        labels: WidgetLabels = WidgetLabels()
+    ): String {
+        val trimmed = monthLabel.trim()
+        val month = MONTH_REGEX.find(trimmed)?.groupValues?.getOrNull(1)?.toIntOrNull()
+            ?: ISO_MONTH_REGEX.find(trimmed)?.groupValues?.getOrNull(1)?.toIntOrNull()
+            ?: return labels.defaultMonthTitle
+        return if (month in 1..12) {
+            runCatching { String.format(labels.monthTitlePattern, month) }
+                .getOrDefault(labels.defaultMonthTitle)
+        } else {
+            labels.defaultMonthTitle
+        }
     }
 
     fun buildSummary(
@@ -45,39 +65,42 @@ object WidgetSnapshotFormatter {
         remainingCents: Long,
         dailyAvailableCents: Long,
         budgetLimitCents: Long,
-        hideAmounts: Boolean
+        hideAmounts: Boolean,
+        currency: CurrencySpec = CurrencyCatalog.CNY,
+        labels: WidgetLabels = WidgetLabels()
     ): WidgetDisplayModel {
         val hasBudget = budgetLimitCents > 0L
         val overspent = hasBudget && remainingCents < 0L
+        val masked = "${currency.symbol}${AmountFormatter.MASK}"
 
         val expenseText = if (hideAmounts) {
-            MASKED_AMOUNT
+            masked
         } else {
-            formatCents(expenseCents.coerceAtLeast(0L))
+            formatCents(expenseCents.coerceAtLeast(0L), currency)
         }
 
-        val remainingLabel = if (overspent) OVERSPENT_LABEL else REMAINING_LABEL
+        val remainingLabel = if (overspent) labels.overspentLabel else labels.remainingLabel
         val remainingText = when {
-            !hasBudget -> NO_BUDGET
-            hideAmounts -> MASKED_AMOUNT
-            overspent -> formatCents(-remainingCents)
-            else -> formatCents(remainingCents.coerceAtLeast(0L))
+            !hasBudget -> labels.noBudget
+            hideAmounts -> masked
+            overspent -> formatCents(-remainingCents, currency)
+            else -> formatCents(remainingCents.coerceAtLeast(0L), currency)
         }
 
         val dailyAvailableText = when {
-            !hasBudget -> NO_BUDGET
-            hideAmounts -> MASKED_AMOUNT
-            else -> formatCents(dailyAvailableCents.coerceAtLeast(0L))
+            !hasBudget -> labels.noBudget
+            hideAmounts -> masked
+            else -> formatCents(dailyAvailableCents.coerceAtLeast(0L), currency)
         }
 
         val budgetText = when {
-            !hasBudget -> NO_BUDGET
-            hideAmounts -> "月预算 $MASKED_AMOUNT"
-            else -> "月预算 ${formatCents(budgetLimitCents)}"
+            !hasBudget -> labels.noBudget
+            hideAmounts -> "${labels.budgetPrefix} $masked"
+            else -> "${labels.budgetPrefix} ${formatCents(budgetLimitCents, currency)}"
         }
 
         return WidgetDisplayModel(
-            monthTitle = resolveMonthTitle(monthLabel),
+            monthTitle = resolveMonthTitle(monthLabel, labels),
             expenseText = expenseText,
             remainingLabel = remainingLabel,
             remainingText = remainingText,
@@ -89,6 +112,6 @@ object WidgetSnapshotFormatter {
         )
     }
 
-    private fun formatCents(cents: Long): String =
-        MoneyFormat.formatCents(PlanningFormatters.toIntCents(cents))
+    private fun formatCents(cents: Long, currency: CurrencySpec): String =
+        MoneyFormat.formatCents(cents, currency, withSymbol = true)
 }

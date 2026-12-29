@@ -61,9 +61,18 @@ data class CategoryBudgetProgressOut(
     @SerializedName("status") val status: String = "normal"
 )
 
+/** 未计入主币种预算的异币种小计，对应 `OtherCurrencyTotalOut` */
+data class OtherCurrencyTotalOut(
+    val currency: String = "",
+    @SerializedName("expense_cents") val expenseCents: Long = 0L,
+    @SerializedName("income_cents") val incomeCents: Long = 0L,
+    val count: Int = 0
+)
+
 /** 月度消费洞察完整响应，对应 `MonthlyAnalyticsOut` */
 data class MonthlyAnalyticsOut(
     @SerializedName("year_month") val yearMonth: String = "",
+    @SerializedName("default_currency") val defaultCurrency: String = "CNY",
     @SerializedName("total_expense_cents") val totalExpenseCents: Int = 0,
     @SerializedName("total_income_cents") val totalIncomeCents: Int = 0,
     @SerializedName("net_balance_cents") val netBalanceCents: Int = 0,
@@ -76,5 +85,6 @@ data class MonthlyAnalyticsOut(
     @SerializedName("latte_factor") val latteFactor: LatteFactorOut = LatteFactorOut(),
     val anomalies: List<AnomalyItemOut> = emptyList(),
     val forecast: ForecastOut = ForecastOut(),
-    @SerializedName("category_budgets") val categoryBudgets: List<CategoryBudgetProgressOut> = emptyList()
+    @SerializedName("category_budgets") val categoryBudgets: List<CategoryBudgetProgressOut> = emptyList(),
+    @SerializedName("other_currency_totals") val otherCurrencyTotals: List<OtherCurrencyTotalOut> = emptyList()
 )

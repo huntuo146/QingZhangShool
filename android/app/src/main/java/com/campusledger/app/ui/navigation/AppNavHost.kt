@@ -1,5 +1,6 @@
 package com.campusledger.app.ui.navigation
 
+import androidx.annotation.StringRes
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
@@ -43,8 +44,10 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -62,7 +65,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
@@ -82,7 +87,10 @@ import com.campusledger.app.ui.auth.AuthScreen
 import com.campusledger.app.ui.auth.AuthViewModel
 import com.campusledger.app.ui.bills.BillsScreen
 import com.campusledger.app.ui.bills.BillsViewModel
+import com.campusledger.app.ui.components.LanguageOnboardingDialog
+import com.campusledger.app.ui.components.LanguagePickerSheet
 import com.campusledger.app.ui.components.LedgerHairlineDivider
+import com.campusledger.app.widget.CampusLedgerWidgetProvider
 import com.campusledger.app.ui.dashboard.DashboardScreen
 import com.campusledger.app.ui.dashboard.DashboardViewModel
 import com.campusledger.app.ui.legal.PermissionDeniedNoticeDialog
@@ -106,16 +114,16 @@ private const val DEST_SETTINGS = "settings"
 
 private data class MainTab(
     val route: String,
-    val label: String,
+    @StringRes val labelRes: Int,
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector
 )
 
 private val MAIN_TABS = listOf(
-    MainTab(DEST_DASHBOARD, "洞察", Icons.Rounded.DonutSmall, Icons.Outlined.DonutSmall),
-    MainTab(DEST_BILLS, "账单", Icons.Rounded.ReceiptLong, Icons.Outlined.ReceiptLong),
-    MainTab(DEST_SPLITS, "分账", Icons.Rounded.Groups, Icons.Outlined.Groups),
-    MainTab(DEST_SETTINGS, "设置", Icons.Rounded.Settings, Icons.Outlined.Settings)
+    MainTab(DEST_DASHBOARD, R.string.tab_dashboard, Icons.Rounded.DonutSmall, Icons.Outlined.DonutSmall),
+    MainTab(DEST_BILLS, R.string.tab_bills, Icons.Rounded.ReceiptLong, Icons.Outlined.ReceiptLong),
+    MainTab(DEST_SPLITS, R.string.tab_splits, Icons.Rounded.Groups, Icons.Outlined.Groups),
+    MainTab(DEST_SETTINGS, R.string.tab_settings, Icons.Rounded.Settings, Icons.Outlined.Settings)
 )
 
 private val MAIN_ROUTES: Set<String> = MAIN_TABS.map { it.route }.toSet()
@@ -140,9 +148,23 @@ fun AppNavHost(
     val scope = rememberCoroutineScope()
 
     var agreementAccepted by remember { mutableStateOf(container.prefs.userAgreementAccepted) }
+    var languageOnboardingDone by remember {
+        mutableStateOf(
+            container.prefs.languageOnboardingCompleted || container.prefs.userAgreementAccepted
+        )
+    }
+    var showPreAuthLanguagePicker by remember { mutableStateOf(false) }
     var deniedPermissionSpecs by remember { mutableStateOf<List<AppPermissionSpec>>(emptyList()) }
     var deniedPermanently by remember { mutableStateOf(false) }
     var billsPendingAction by remember { mutableStateOf<String?>(null) }
+
+    // v1.3 升级老用户已同意协议：免打扰自动跳过首次选语言，直接沿用原配置
+    LaunchedEffect(agreementAccepted) {
+        if (agreementAccepted && !container.prefs.languageOnboardingCompleted) {
+            container.prefs.languageOnboardingCompleted = true
+            languageOnboardingDone = true
+        }
+    }
 
     val initialPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
@@ -158,11 +180,34 @@ fun AppNavHost(
             )
         } else {
             deniedPermissionSpecs = emptyList()
-            scope.launch { snackbarHostState.showSnackbar("已获得全部所需权限") }
+            scope.launch {
+                snackbarHostState.showSnackbar(context.getString(R.string.nav_all_permissions_granted))
+            }
         }
     }
 
-    // 未同意用户协议前，先展示 2.0 风格协议与隐私声明弹窗，拒绝则退出应用
+    // 1) 新安装首次启动：先弹出语言与地区选择弹窗，自动匹配当地默认货币
+    if (!languageOnboardingDone && !agreementAccepted) {
+        Box(
+            modifier = modifier
+                .fillMaxSize()
+                .background(colors.canvas)
+        ) {
+            LanguageOnboardingDialog(
+                onConfirm = { option ->
+                    container.prefs.appLanguage = option.tag
+                    container.prefs.defaultCurrencyCode = option.defaultCurrencyCode
+                    container.prefs.currencyManuallyOverridden = false
+                    container.prefs.languageOnboardingCompleted = true
+                    languageOnboardingDone = true
+                    CampusLedgerWidgetProvider.updateAll(context)
+                }
+            )
+        }
+        return
+    }
+
+    // 2) 未同意用户协议前，先展示 2.0 风格协议与隐私声明弹窗（支持右上角随时切换语言）
     if (!agreementAccepted) {
         Box(
             modifier = modifier
@@ -181,8 +226,22 @@ fun AppNavHost(
                 },
                 onDeclineExit = {
                     activity?.finish()
-                }
+                },
+                onChangeLanguage = { showPreAuthLanguagePicker = true }
             )
+            if (showPreAuthLanguagePicker) {
+                LanguagePickerSheet(
+                    selectedTag = LedgerTheme.languageTag,
+                    onSelect = { option ->
+                        container.prefs.appLanguage = option.tag
+                        container.prefs.defaultCurrencyCode = option.defaultCurrencyCode
+                        container.prefs.currencyManuallyOverridden = false
+                        showPreAuthLanguagePicker = false
+                        CampusLedgerWidgetProvider.updateAll(context)
+                    },
+                    onDismiss = { showPreAuthLanguagePicker = false }
+                )
+            }
         }
         return
     }
@@ -200,7 +259,7 @@ fun AppNavHost(
             isLoggedIn = false
             runCatching { navController.popBackStack(DEST_DASHBOARD, inclusive = false) }
             if (wasLoggedIn) {
-                snackbarHostState.showSnackbar("登录已过期，请重新登录")
+                snackbarHostState.showSnackbar(context.getString(R.string.nav_session_expired))
             }
         }
     }
@@ -251,10 +310,25 @@ fun AppNavHost(
                     factory = AuthViewModel.Factory(container.authRepository)
                 ),
                 onAuthSuccess = { isLoggedIn = true },
+                onChangeLanguage = { showPreAuthLanguagePicker = true },
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
             )
+            if (showPreAuthLanguagePicker) {
+                LanguagePickerSheet(
+                    selectedTag = LedgerTheme.languageTag,
+                    onSelect = { option ->
+                        container.prefs.appLanguage = option.tag
+                        if (!container.prefs.currencyManuallyOverridden) {
+                            container.prefs.defaultCurrencyCode = option.defaultCurrencyCode
+                        }
+                        showPreAuthLanguagePicker = false
+                        CampusLedgerWidgetProvider.updateAll(context)
+                    },
+                    onDismiss = { showPreAuthLanguagePicker = false }
+                )
+            }
         }
         return
     }
@@ -393,10 +467,25 @@ fun AppNavHost(
                     onLoggedOut = {
                         runCatching { navController.popBackStack(DEST_DASHBOARD, inclusive = false) }
                         isLoggedIn = false
-                        scope.launch { snackbarHostState.showSnackbar("已退出登录") }
+                        scope.launch {
+                            snackbarHostState.showSnackbar(context.getString(R.string.nav_logged_out))
+                        }
                     },
                     onShowSnackbar = { message ->
                         scope.launch { snackbarHostState.showSnackbar(message) }
+                    },
+                    onShowActionSnackbar = { message, actionLabel, onAction ->
+                        scope.launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            val result = snackbarHostState.showSnackbar(
+                                message = message,
+                                actionLabel = actionLabel,
+                                duration = SnackbarDuration.Long
+                            )
+                            if (result == SnackbarResult.ActionPerformed) {
+                                onAction()
+                            }
+                        }
                     }
                 )
             }
@@ -449,7 +538,7 @@ private fun LedgerSideRail(
                 ) {
                     Image(
                         painter = painterResource(id = R.drawable.ic_brand_logo),
-                        contentDescription = "轻账校园",
+                        contentDescription = stringResource(R.string.app_name),
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .size(34.dp)
@@ -457,21 +546,25 @@ private fun LedgerSideRail(
                     )
                     Column {
                         Text(
-                            text = "轻账校园",
+                            text = stringResource(R.string.app_name),
                             style = LedgerTheme.typography.cardTitle,
-                            color = colors.textPrimary
+                            color = colors.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "CampusLedger",
+                            text = stringResource(R.string.app_name_en),
                             style = LedgerTheme.typography.caption,
-                            color = colors.textTertiary
+                            color = colors.textTertiary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
             } else {
                 Image(
                     painter = painterResource(id = R.drawable.ic_brand_logo),
-                    contentDescription = "轻账校园",
+                    contentDescription = stringResource(R.string.app_name),
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .size(36.dp)
@@ -487,6 +580,7 @@ private fun LedgerSideRail(
                 horizontalAlignment = if (expanded) Alignment.Start else Alignment.CenterHorizontally
             ) {
                 MAIN_TABS.forEach { tab ->
+                    val tabLabel = stringResource(tab.labelRes)
                     val selected = currentRoute == tab.route
                     val iconScale by animateFloatAsState(
                         targetValue = if (selected) 1.0f else 0.94f,
@@ -509,18 +603,21 @@ private fun LedgerSideRail(
                         ) {
                             Icon(
                                 imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                contentDescription = tab.label,
+                                contentDescription = tabLabel,
                                 tint = contentColor,
                                 modifier = Modifier
                                     .size(22.dp)
                                     .scale(iconScale)
                             )
                             Text(
-                                text = tab.label,
+                                text = tabLabel,
                                 style = LedgerTheme.typography.listTitle.copy(
                                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
                                 ),
-                                color = contentColor
+                                color = contentColor,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     } else {
@@ -536,18 +633,21 @@ private fun LedgerSideRail(
                         ) {
                             Icon(
                                 imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                contentDescription = tab.label,
+                                contentDescription = tabLabel,
                                 tint = contentColor,
                                 modifier = Modifier
                                     .size(22.dp)
                                     .scale(iconScale)
                             )
                             Text(
-                                text = tab.label,
+                                text = tabLabel,
                                 style = LedgerTheme.typography.tabLabel.copy(
                                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
                                 ),
-                                color = contentColor
+                                color = contentColor,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -581,6 +681,7 @@ private fun LedgerNavBar(
             windowInsets = WindowInsets.navigationBars
         ) {
             MAIN_TABS.forEach { tab ->
+                val tabLabel = stringResource(tab.labelRes)
                 val selected = currentRoute == tab.route
                 val iconScale by animateFloatAsState(
                     targetValue = if (selected) 1.0f else 0.94f,
@@ -593,7 +694,7 @@ private fun LedgerNavBar(
                     icon = {
                         Icon(
                             imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                            contentDescription = tab.label,
+                            contentDescription = tabLabel,
                             modifier = Modifier
                                 .size(24.dp)
                                 .scale(iconScale)
@@ -601,10 +702,13 @@ private fun LedgerNavBar(
                     },
                     label = {
                         Text(
-                            text = tab.label,
+                            text = tabLabel,
                             style = LedgerTheme.typography.tabLabel.copy(
                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
-                            )
+                            ),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
                         )
                     },
                     colors = NavigationBarItemDefaults.colors(

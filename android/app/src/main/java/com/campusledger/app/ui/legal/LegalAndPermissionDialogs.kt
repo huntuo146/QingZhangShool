@@ -8,6 +8,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -46,9 +48,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -58,6 +63,7 @@ import com.campusledger.app.core.AppPermissionSpec
 import com.campusledger.app.core.AppPermissionStatus
 import com.campusledger.app.core.AppPermissions
 import com.campusledger.app.ui.components.BannerTone
+import com.campusledger.app.ui.components.LanguageQuickPill
 import com.campusledger.app.ui.components.LedgerBanner
 import com.campusledger.app.ui.components.LedgerCardInset
 import com.campusledger.app.ui.components.LedgerCardList
@@ -82,12 +88,15 @@ enum class LegalDocumentTab {
  * - 清晰告知最小必要信息收集、账单/AI 强脱敏及系统权限用途
  * - 点击「暂不同意」时给出合规二次确认，支持重新查看或退出应用
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun UserAgreementGateDialog(
     onAgree: () -> Unit,
-    onDeclineExit: () -> Unit
+    onDeclineExit: () -> Unit,
+    onChangeLanguage: (() -> Unit)? = null
 ) {
     val colors = LedgerTheme.colors
+    val context = LocalContext.current
     var readingDoc by remember { mutableStateOf<LegalDocumentTab?>(null) }
     var showDeclineConfirm by remember { mutableStateOf(false) }
     val permissionSpecs = remember { AppPermissions.requiredSpecs() }
@@ -116,28 +125,42 @@ fun UserAgreementGateDialog(
                     .padding(LedgerSpacing.s24)
             ) {
                 Row(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Image(
                         painter = painterResource(id = R.drawable.ic_brand_logo),
-                        contentDescription = "轻账校园",
+                        contentDescription = stringResource(R.string.app_name),
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .size(44.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .border(0.5.dp, colors.hairline, RoundedCornerShape(12.dp))
                     )
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
                         Text(
-                            text = "欢迎使用轻账校园",
+                            text = stringResource(R.string.legal_welcome_title),
                             style = LedgerTheme.typography.barTitle,
-                            color = colors.textPrimary
+                            color = colors.textPrimary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "用户协议与隐私保护声明",
+                            text = stringResource(R.string.legal_welcome_subtitle),
                             style = LedgerTheme.typography.caption,
-                            color = colors.textSecondary
+                            color = colors.textSecondary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (onChangeLanguage != null) {
+                        LanguageQuickPill(
+                            languageTag = LedgerTheme.languageTag,
+                            onClick = onChangeLanguage
                         )
                     }
                 }
@@ -152,7 +175,7 @@ fun UserAgreementGateDialog(
                     verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s12)
                 ) {
                     Text(
-                        text = "在您进入应用前，请仔细阅读并理解以下说明。我们严格遵循合法、正当、最小必要原则保护您的账单数据与个人隐私：",
+                        text = stringResource(R.string.legal_welcome_intro),
                         style = LedgerTheme.typography.bodySmall,
                         color = colors.textSecondary
                     )
@@ -163,32 +186,32 @@ fun UserAgreementGateDialog(
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             AgreementBullet(
-                                title = "1. 仅收集必要信息",
-                                body = "仅收集实现账号登录、个人记账、宿舍分账及云同步所必需的最少信息（用户名与您主动录入的账单记录），不收集通讯录、位置、设备识别码等无关信息，无任何第三方广告追踪。"
+                                title = stringResource(R.string.legal_bullet_1_title),
+                                body = stringResource(R.string.legal_bullet_1_body)
                             )
                             LedgerHairlineDivider()
                             AgreementBullet(
-                                title = "2. 账单隐私强脱敏",
-                                body = "导入微信/支付宝账单或使用 AI 消费顾问时，默认对姓名、手机号、银行卡号、交易单号与敏感备注进行脱敏处理；您填写的 AI API Key 仅加密保存在本机，服务端零落盘、不留日志。"
+                                title = stringResource(R.string.legal_bullet_2_title),
+                                body = stringResource(R.string.legal_bullet_2_body)
                             )
                             LedgerHairlineDivider()
-                            val permSummary = permissionSpecs.joinToString("；") {
-                                "${it.title}（${it.usageDescription}）"
+                            val permSummary = permissionSpecs.joinToString("; ") { spec ->
+                                "${AppPermissions.localizedTitle(context, spec)} (${AppPermissions.localizedUsage(context, spec)})"
                             }
                             AgreementBullet(
-                                title = "3. 系统权限申请说明",
-                                body = "同意协议后，应用将按安卓规范向您申请：$permSummary。您可自主选择拒绝，拒绝后仅影响对应功能，不影响手动记账与账单查看，也可随时在「设置」中重新管理。"
+                                title = stringResource(R.string.legal_bullet_3_title),
+                                body = stringResource(R.string.legal_bullet_3_body_fmt, permSummary)
                             )
                         }
                     }
 
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
-                            text = "阅读《用户服务协议》",
+                            text = stringResource(R.string.legal_read_user_agreement),
                             style = LedgerTheme.typography.caption.copy(
                                 fontWeight = FontWeight.Medium,
                                 textDecoration = TextDecoration.Underline
@@ -200,7 +223,7 @@ fun UserAgreementGateDialog(
                                 .padding(vertical = 4.dp)
                         )
                         Text(
-                            text = "阅读《隐私保护政策》",
+                            text = stringResource(R.string.legal_read_privacy_policy),
                             style = LedgerTheme.typography.caption.copy(
                                 fontWeight = FontWeight.Medium,
                                 textDecoration = TextDecoration.Underline
@@ -217,7 +240,7 @@ fun UserAgreementGateDialog(
                 Spacer(modifier = Modifier.height(LedgerSpacing.s20))
 
                 LedgerPrimaryButton(
-                    text = "同意并继续",
+                    text = stringResource(R.string.legal_agree_continue),
                     onClick = onAgree,
                     height = 48.dp,
                     modifier = Modifier.fillMaxWidth()
@@ -230,7 +253,7 @@ fun UserAgreementGateDialog(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "暂不同意",
+                        text = stringResource(R.string.legal_decline),
                         style = LedgerTheme.typography.bodySmall,
                         color = colors.textSecondary
                     )
@@ -253,21 +276,25 @@ fun UserAgreementGateDialog(
             shape = LedgerShapes.dialog,
             title = {
                 Text(
-                    text = "需要您的同意才能继续",
+                    text = stringResource(R.string.legal_decline_title),
                     style = LedgerTheme.typography.barTitle,
                     color = colors.textPrimary
                 )
             },
             text = {
                 Text(
-                    text = "很遗憾，若您不同意《用户服务协议》与《隐私保护政策》，我们将无法为您提供记账、分账及同步服务。您可以重新查看条款，或选择退出应用。",
+                    text = stringResource(R.string.legal_decline_body),
                     style = LedgerTheme.typography.bodySmall,
                     color = colors.textSecondary
                 )
             },
             confirmButton = {
                 TextButton(onClick = { showDeclineConfirm = false }) {
-                    Text("重新查看", style = LedgerTheme.typography.label, color = colors.brand)
+                    Text(
+                        stringResource(R.string.legal_review_again),
+                        style = LedgerTheme.typography.label,
+                        color = colors.brand
+                    )
                 }
             },
             dismissButton = {
@@ -277,7 +304,11 @@ fun UserAgreementGateDialog(
                         onDeclineExit()
                     }
                 ) {
-                    Text("退出应用", style = LedgerTheme.typography.body, color = colors.textSecondary)
+                    Text(
+                        stringResource(R.string.legal_exit_app),
+                        style = LedgerTheme.typography.body,
+                        color = colors.textSecondary
+                    )
                 }
             }
         )
@@ -298,7 +329,10 @@ fun PermissionDeniedNoticeDialog(
     onDismiss: () -> Unit
 ) {
     val colors = LedgerTheme.colors
-    val deniedNames = remember(deniedSpecs) { AppPermissions.formatDeniedNames(deniedSpecs) }
+    val context = LocalContext.current
+    val deniedNames = remember(deniedSpecs, LedgerTheme.languageTag) {
+        AppPermissions.formatLocalizedDeniedNames(context, deniedSpecs)
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -338,14 +372,17 @@ fun PermissionDeniedNoticeDialog(
                             modifier = Modifier.size(22.dp)
                         )
                     }
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
                         Text(
-                            text = "部分权限已被拒绝",
+                            text = stringResource(R.string.perm_denied_title),
                             style = LedgerTheme.typography.barTitle,
                             color = colors.textPrimary
                         )
                         Text(
-                            text = "该权限拒绝可能导致部分功能异常",
+                            text = stringResource(R.string.perm_denied_subtitle),
                             style = LedgerTheme.typography.caption,
                             color = colors.warning
                         )
@@ -353,7 +390,7 @@ fun PermissionDeniedNoticeDialog(
                 }
 
                 Text(
-                    text = "您拒绝了「$deniedNames」权限。以下功能可能因此无法正常使用，您可随时在「设置 → 一键获取权限」中重新开启：",
+                    text = stringResource(R.string.perm_denied_body_fmt, deniedNames),
                     style = LedgerTheme.typography.bodySmall,
                     color = colors.textSecondary
                 )
@@ -378,12 +415,12 @@ fun PermissionDeniedNoticeDialog(
                                 )
                                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text(
-                                        text = spec.title,
+                                        text = AppPermissions.localizedTitle(context, spec),
                                         style = LedgerTheme.typography.label,
                                         color = colors.textPrimary
                                     )
                                     Text(
-                                        text = spec.deniedImpact,
+                                        text = AppPermissions.localizedDeniedImpact(context, spec),
                                         style = LedgerTheme.typography.caption,
                                         color = colors.textSecondary
                                     )
@@ -398,7 +435,7 @@ fun PermissionDeniedNoticeDialog(
 
                 if (permanentlyDenied) {
                     Text(
-                        text = "系统已限制重复弹窗，请前往系统「应用权限」页面手动允许，返回应用后将自动生效。",
+                        text = stringResource(R.string.perm_permanently_denied_hint),
                         style = LedgerTheme.typography.caption,
                         color = colors.textTertiary
                     )
@@ -406,7 +443,10 @@ fun PermissionDeniedNoticeDialog(
 
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     LedgerPrimaryButton(
-                        text = if (permanentlyDenied) "前往系统设置开启" else "重新授权",
+                        text = stringResource(
+                            if (permanentlyDenied) R.string.perm_open_system_settings
+                            else R.string.perm_retry_request
+                        ),
                         onClick = {
                             if (permanentlyDenied) onOpenSystemSettings() else onRetryRequest()
                         },
@@ -418,7 +458,7 @@ fun PermissionDeniedNoticeDialog(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "先去使用",
+                            text = stringResource(R.string.perm_use_anyway),
                             style = LedgerTheme.typography.bodySmall,
                             color = colors.textSecondary
                         )
@@ -442,6 +482,7 @@ fun PermissionStatusSheet(
     onDismiss: () -> Unit
 ) {
     val colors = LedgerTheme.colors
+    val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val missingCount = statuses.count { !it.isGranted }
 
@@ -460,16 +501,19 @@ fun PermissionStatusSheet(
                 .padding(bottom = LedgerSpacing.s24),
             verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s16)
         ) {
-            LedgerSheetPickerHeader(title = "应用权限管理", onClose = onDismiss)
+            LedgerSheetPickerHeader(
+                title = stringResource(R.string.perm_sheet_title),
+                onClose = onDismiss
+            )
 
             if (missingCount == 0) {
                 LedgerBanner(
-                    title = "所有运行所需权限均已授权，拍照 OCR、相册选图与预算提醒均可正常使用。",
+                    title = stringResource(R.string.perm_all_ready_banner),
                     tone = BannerTone.Success
                 )
             } else {
                 LedgerBanner(
-                    title = "还有 $missingCount 项权限未开启，拒绝权限可能导致对应功能异常。",
+                    title = stringResource(R.string.perm_missing_banner_fmt, missingCount),
                     tone = BannerTone.Warning
                 )
             }
@@ -505,12 +549,12 @@ fun PermissionStatusSheet(
                             verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             Text(
-                                text = item.spec.title,
+                                text = AppPermissions.localizedTitle(context, item.spec),
                                 style = LedgerTheme.typography.body.copy(fontWeight = FontWeight.Medium),
                                 color = colors.textPrimary
                             )
                             Text(
-                                text = item.spec.usageDescription,
+                                text = AppPermissions.localizedUsage(context, item.spec),
                                 style = LedgerTheme.typography.caption,
                                 color = colors.textSecondary
                             )
@@ -523,9 +567,13 @@ fun PermissionStatusSheet(
                             tonalElevation = 0.dp
                         ) {
                             Text(
-                                text = if (item.isGranted) "已开启" else "未开启",
+                                text = stringResource(
+                                    if (item.isGranted) R.string.common_enabled else R.string.common_disabled
+                                ),
                                 style = LedgerTheme.typography.caption.copy(fontWeight = FontWeight.Medium),
                                 color = if (item.isGranted) colors.onIncomeContainer else colors.onWarningContainer,
+                                maxLines = 1,
+                                softWrap = false,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                             )
                         }
@@ -539,31 +587,31 @@ fun PermissionStatusSheet(
             if (missingCount > 0) {
                 if (permanentlyDenied) {
                     Text(
-                        text = "部分权限已被系统设为「不再询问」，请前往系统应用设置中开启，返回后将自动刷新状态。",
+                        text = stringResource(R.string.perm_permanently_denied_hint),
                         style = LedgerTheme.typography.caption,
                         color = colors.textTertiary
                     )
                     LedgerPrimaryButton(
-                        text = "前往系统设置开启",
+                        text = stringResource(R.string.perm_open_system_settings),
                         onClick = onOpenSystemSettings,
                         height = 48.dp,
                         modifier = Modifier.fillMaxWidth()
                     )
                     LedgerOutlineButton(
-                        text = "再次尝试应用内授权",
+                        text = stringResource(R.string.perm_try_in_app),
                         onClick = onRequestMissing,
                         height = 44.dp,
                         modifier = Modifier.fillMaxWidth()
                     )
                 } else {
                     LedgerPrimaryButton(
-                        text = "一键获取未开启权限",
+                        text = stringResource(R.string.perm_grant_missing),
                         onClick = onRequestMissing,
                         height = 48.dp,
                         modifier = Modifier.fillMaxWidth()
                     )
                     LedgerOutlineButton(
-                        text = "前往系统权限设置",
+                        text = stringResource(R.string.perm_open_system_short),
                         onClick = onOpenSystemSettings,
                         height = 44.dp,
                         modifier = Modifier.fillMaxWidth()
@@ -571,7 +619,7 @@ fun PermissionStatusSheet(
                 }
             } else {
                 LedgerOutlineButton(
-                    text = "前往系统权限设置",
+                    text = stringResource(R.string.perm_open_system_short),
                     onClick = onOpenSystemSettings,
                     height = 44.dp,
                     modifier = Modifier.fillMaxWidth()
@@ -610,12 +658,15 @@ fun LegalDocumentSheet(
                 .padding(bottom = LedgerSpacing.s24),
             verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s16)
         ) {
-            LedgerSheetPickerHeader(title = "协议与隐私说明", onClose = onDismiss)
+            LedgerSheetPickerHeader(
+                title = stringResource(R.string.legal_sheet_title),
+                onClose = onDismiss
+            )
 
             SegmentedControl(
                 options = listOf(
-                    LegalDocumentTab.USER_AGREEMENT to "用户服务协议",
-                    LegalDocumentTab.PRIVACY_POLICY to "隐私保护政策"
+                    LegalDocumentTab.USER_AGREEMENT to stringResource(R.string.legal_tab_user_agreement),
+                    LegalDocumentTab.PRIVACY_POLICY to stringResource(R.string.legal_tab_privacy_policy)
                 ),
                 selected = currentTab,
                 onSelect = { currentTab = it },
@@ -632,49 +683,43 @@ fun LegalDocumentSheet(
             ) {
                 if (currentTab == LegalDocumentTab.USER_AGREEMENT) {
                     LegalSection(
-                        title = "一、服务内容与适用范围",
-                        body = "「轻账校园」面向在校学生及日常个人用户提供记账管理、消费洞察、宿舍 AA 分账、小票/外卖截图 OCR 识别、微信/支付宝账单导入及可选 AI 消费复盘服务。您点击同意并开始使用本应用，即视为已阅读并同意遵守本协议。"
+                        title = stringResource(R.string.legal_ua_s1_title),
+                        body = stringResource(R.string.legal_ua_s1_body)
                     )
                     LegalSection(
-                        title = "二、账号安全与数据归属",
-                        body = "您注册并使用的账号及其名下录入的个人账单、预算与分账记录归您本人所有。请妥善保管您的账号密码与自配的第三方 AI API Key，不要将账号凭证泄露给他人。您可随时在应用内新增、修改、删除记录或退出登录。"
+                        title = stringResource(R.string.legal_ua_s2_title),
+                        body = stringResource(R.string.legal_ua_s2_body)
                     )
                     LegalSection(
-                        title = "三、AI 顾问与第三方接口说明",
-                        body = "AI 消费顾问采用「用户自配模型接口（BYOK）」模式，您可自由选择兼容 OpenAI 接口规范的模型服务商或仅使用内置离线规则简报。AI 生成的消费建议仅供参考，不构成任何金融、投资或法律意见。"
+                        title = stringResource(R.string.legal_ua_s3_title),
+                        body = stringResource(R.string.legal_ua_s3_body)
                     )
                     LegalSection(
-                        title = "四、合法合规使用规范",
-                        body = "请确保您上传的账单截图、导入文件与备注内容合法合规，不包含侵犯他人隐私或违反法律法规的信息。因网络波动、第三方模型服务商限流或不可抗力导致的临时服务中断，我们将尽快协助恢复。"
+                        title = stringResource(R.string.legal_ua_s4_title),
+                        body = stringResource(R.string.legal_ua_s4_body)
                     )
                 } else {
                     LegalSection(
-                        title = "一、我们仅收集实现功能所需的最少信息",
-                        body = "我们严格恪守「最小必要」原则：仅收集账号登录所需的用户名/密码凭证（服务端加密摘要存储），以及您主动录入或导入的记账/分账明细。我们不收集通讯录、精准定位、通话记录、短信、设备 IMEI/MAC 等无关个人信息，也不接入任何第三方广告或营销追踪 SDK。"
+                        title = stringResource(R.string.legal_pp_s1_title),
+                        body = stringResource(R.string.legal_pp_s1_body)
                     )
                     LegalSection(
-                        title = "二、账单隐私脱敏与密钥安全",
-                        body = "1）导入微信/支付宝账单文件及发起 AI 消费分析时，默认开启强隐私脱敏机制，自动隐藏或替换其中的真实姓名、手机号、银行卡号、交易流水号及敏感备注字段。\n" +
-                            "2）应用内提供「金额隐私遮挡」开关，开启后首页与账单列表金额显示为 ¥****，方便在宿舍、教室等公共场合防窥查看。\n" +
-                            "3）您填写的第三方 AI API Key 仅通过 Android Jetpack EncryptedSharedPreferences 加密存储于本机，仅在发起分析时按需透传，服务端绝不落盘、绝不记录日志。"
+                        title = stringResource(R.string.legal_pp_s2_title),
+                        body = stringResource(R.string.legal_pp_s2_body)
                     )
                     LegalSection(
-                        title = "三、安卓系统权限使用清单",
-                        body = "• 相机权限（CAMERA）：仅在您主动点击「拍小票」进行 OCR 识别时调用，不会在后台静默拍照。\n" +
-                            "• 相册与图片权限（READ_MEDIA_IMAGES / READ_EXTERNAL_STORAGE）：仅在您主动选取外卖、超市或支付截图及导入账单文件时读取所选内容。\n" +
-                            "• 通知权限（POST_NOTIFICATIONS，Android 13+）：仅用于本月消费接近或超出预算阈值时向您发出预警提醒。\n" +
-                            "• 网络权限（INTERNET）：用于账单云端同步、多人分账协作与 OCR/AI 接口请求。\n" +
-                            "以上运行时权限均需经您明确同意，拒绝后不会强制退出应用，仅影响对应单项功能。"
+                        title = stringResource(R.string.legal_pp_s3_title),
+                        body = stringResource(R.string.legal_pp_s3_body)
                     )
                     LegalSection(
-                        title = "四、您的隐私控制权",
-                        body = "您可以随时在「设置」中清理本机 OCR 临时图片缓存、开启/关闭发送前隐私脱敏与金额隐私遮挡、清除模拟数据、撤回或重新开启系统权限。如对隐私保护有任何疑问，可通过项目开源仓库渠道反馈。"
+                        title = stringResource(R.string.legal_pp_s4_title),
+                        body = stringResource(R.string.legal_pp_s4_body)
                     )
                 }
             }
 
             LedgerPrimaryButton(
-                text = "我知道了",
+                text = stringResource(R.string.common_got_it),
                 onClick = onDismiss,
                 height = 46.dp,
                 modifier = Modifier.fillMaxWidth()

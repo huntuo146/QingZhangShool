@@ -13,8 +13,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import com.campusledger.app.core.CurrencyCatalog
+import com.campusledger.app.core.CurrencySpec
+import com.campusledger.app.core.LocaleCatalog
 
-/** 语义化主题访问入口：`LedgerTheme.colors` / `LedgerTheme.typography` / `LedgerTheme.isPrivacyMode` / `LedgerTheme.layout` */
+/** 语义化主题访问入口：`LedgerTheme.colors` / `LedgerTheme.typography` / `LedgerTheme.isPrivacyMode` / `LedgerTheme.layout` / `LedgerTheme.currency` */
 object LedgerTheme {
     val colors: LedgerColors
         @Composable
@@ -35,6 +38,16 @@ object LedgerTheme {
         @Composable
         @ReadOnlyComposable
         get() = LocalLedgerLayout.current
+
+    val currency: CurrencySpec
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalAppCurrency.current
+
+    val languageTag: String
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalAppLanguage.current
 }
 
 @Composable
@@ -57,6 +70,8 @@ private fun animateThemeColor(target: Color): Color {
 fun CampusLedgerTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     privacyMode: Boolean = false,
+    currency: CurrencySpec = CurrencyCatalog.CNY,
+    languageTag: String = LocaleCatalog.DEFAULT_TAG,
     content: @Composable () -> Unit
 ) {
     val target = if (darkTheme) DarkLedgerColors else LightLedgerColors
@@ -110,7 +125,9 @@ fun CampusLedgerTheme(
             LocalLedgerColors provides animatedColors,
             LocalLedgerTypography provides DefaultLedgerTypography,
             LocalPrivacyMode provides privacyMode,
-            LocalLedgerLayout provides layoutSpec
+            LocalLedgerLayout provides layoutSpec,
+            LocalAppCurrency provides currency,
+            LocalAppLanguage provides languageTag
         ) {
             MaterialTheme(
                 colorScheme = colorScheme,

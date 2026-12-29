@@ -118,9 +118,135 @@
       var prefix = (params.get("prefix") || "").trim();
       var sceneId = (params.get("sceneId") || "").trim();
       var region = (params.get("region") || "cn").trim();
+      var rawLang = (params.get("lang") || navigator.language || "zh-CN").trim().replace("_", "-").toLowerCase();
+
+      function resolveLocaleKey(tag) {
+        if (tag === "zh-hk" || tag === "zh-hant-hk") return "zh-HK";
+        if (tag === "zh-mo" || tag === "zh-hant-mo") return "zh-MO";
+        if (tag === "zh-tw" || tag === "zh-hant-tw" || tag === "zh-hant") return "zh-TW";
+        if (tag.indexOf("zh") === 0) return "zh-CN";
+        if (tag.indexOf("ja") === 0) return "ja";
+        if (tag.indexOf("es") === 0) return "es";
+        if (tag.indexOf("de") === 0) return "de";
+        if (tag.indexOf("en") === 0) return "en";
+        return "zh-CN";
+      }
+
+      var I18N = {
+        "zh-CN": {
+          title: "安全验证 · 轻账校园",
+          btn: "安全验证",
+          ok: "验证通过，正在继续…",
+          fail: "安全验证未通过，请重试",
+          missing: "缺少 ESA 身份标或场景 ID，请检查服务端配置",
+          timeout: "安全验证超时，请检查网络连接后重试",
+          initFail: "安全验证组件初始化失败，请重试",
+          noToken: "未获取到有效验证凭证，请重试",
+          retrySlide: "安全验证未通过，请重新拖动滑块重试",
+          loadFail: "无法加载安全验证组件，请检查网络后重试",
+          sdkLang: "cn"
+        },
+        "zh-HK": {
+          title: "安全驗證 · 輕賬校園",
+          btn: "安全驗證",
+          ok: "驗證通過，正在繼續…",
+          fail: "安全驗證未通過，請重試",
+          missing: "缺少安全驗證設定，請檢查伺服器配置",
+          timeout: "安全驗證逾時，請檢查網絡連線後重試",
+          initFail: "安全驗證元件初始化失敗，請重試",
+          noToken: "未取得有效驗證憑證，請重試",
+          retrySlide: "安全驗證未通過，請重新拖動滑塊重試",
+          loadFail: "無法載入安全驗證元件，請檢查網絡後重試",
+          sdkLang: "tw"
+        },
+        "zh-MO": {
+          title: "安全驗證 · 輕賬校園",
+          btn: "安全驗證",
+          ok: "驗證通過，正在繼續…",
+          fail: "安全驗證未通過，請重試",
+          missing: "缺少安全驗證設定，請檢查伺服器配置",
+          timeout: "安全驗證逾時，請檢查網絡連線後重試",
+          initFail: "安全驗證元件初始化失敗，請重試",
+          noToken: "未取得有效驗證憑證，請重試",
+          retrySlide: "安全驗證未通過，請重新拖動滑塊重試",
+          loadFail: "無法載入安全驗證元件，請檢查網絡後重試",
+          sdkLang: "tw"
+        },
+        "zh-TW": {
+          title: "安全驗證 · 輕帳校園",
+          btn: "安全驗證",
+          ok: "驗證通過，正在繼續…",
+          fail: "安全驗證未通過，請重試",
+          missing: "缺少安全驗證設定，請檢查伺服器配置",
+          timeout: "安全驗證逾時，請檢查網路連線後重試",
+          initFail: "安全驗證元件初始化失敗，請重試",
+          noToken: "未取得有效驗證憑證，請重試",
+          retrySlide: "安全驗證未通過，請重新拖動滑塊重試",
+          loadFail: "無法載入安全驗證元件，請檢查網路後重試",
+          sdkLang: "tw"
+        },
+        "en": {
+          title: "Security Check · CampusLedger",
+          btn: "Verify",
+          ok: "Verified, continuing…",
+          fail: "Verification failed. Please try again.",
+          missing: "Missing captcha configuration on server.",
+          timeout: "Verification timed out. Check your connection and retry.",
+          initFail: "Failed to initialize verification widget. Please retry.",
+          noToken: "No verification token received. Please try again.",
+          retrySlide: "Verification failed. Please slide again.",
+          loadFail: "Could not load verification widget. Check your network.",
+          sdkLang: "en"
+        },
+        "ja": {
+          title: "セキュリティ認証 · CampusLedger",
+          btn: "認証する",
+          ok: "認証が完了しました。続行しています…",
+          fail: "認証に失敗しました。もう一度お試しください。",
+          missing: "認証設定が不足しています。サーバー設定を確認してください。",
+          timeout: "認証がタイムアウトしました。通信環境を確認して再試行してください。",
+          initFail: "認証コンポーネントの初期化に失敗しました。",
+          noToken: "有効な認証トークンを取得できませんでした。",
+          retrySlide: "認証に失敗しました。スライダーをもう一度操作してください。",
+          loadFail: "認証コンポーネントを読み込めませんでした。ネットワークをご確認ください。",
+          sdkLang: "en"
+        },
+        "es": {
+          title: "Verificación · CampusLedger",
+          btn: "Verificar",
+          ok: "Verificado, continuando…",
+          fail: "Error de verificación. Inténtalo de nuevo.",
+          missing: "Falta la configuración del captcha en el servidor.",
+          timeout: "Tiempo de espera agotado. Revisa tu conexión e inténtalo de nuevo.",
+          initFail: "No se pudo iniciar la verificación. Inténtalo de nuevo.",
+          noToken: "No se recibió un token válido. Inténtalo de nuevo.",
+          retrySlide: "Verificación fallida. Desliza nuevamente.",
+          loadFail: "No se pudo cargar la verificación. Revisa tu conexión.",
+          sdkLang: "en"
+        },
+        "de": {
+          title: "Sicherheitsprüfung · CampusLedger",
+          btn: "Prüfen",
+          ok: "Verifiziert, weiter…",
+          fail: "Prüfung fehlgeschlagen. Bitte erneut versuchen.",
+          missing: "Captcha-Konfiguration auf dem Server fehlt.",
+          timeout: "Zeitüberschreitung. Bitte Verbindung prüfen und erneut versuchen.",
+          initFail: "Prüfung konnte nicht initialisiert werden.",
+          noToken: "Kein gültiges Token erhalten. Bitte erneut versuchen.",
+          retrySlide: "Prüfung fehlgeschlagen. Bitte Regler erneut ziehen.",
+          loadFail: "Prüfung konnte nicht geladen werden. Bitte Netz prüfen.",
+          sdkLang: "en"
+        }
+      };
+
+      var localeKey = resolveLocaleKey(rawLang);
+      var msgText = I18N[localeKey] || I18N["zh-CN"];
+      document.documentElement.lang = localeKey;
+      document.title = msgText.title;
 
       var statusBox = document.getElementById("status-box");
       var triggerBtn = document.getElementById("trigger-btn");
+      triggerBtn.textContent = msgText.btn;
       var bridge = window.CampusLedgerCaptcha || null;
 
       var finished = false;
@@ -164,7 +290,7 @@
         if (finished) return;
         finished = true;
         clearTimers();
-        setStatus("验证通过，正在继续…", "ok");
+        setStatus(msgText.ok, "ok");
         if (bridge && typeof bridge.onSuccess === "function") {
           bridge.onSuccess(token);
         } else if (window.parent && window.parent !== window) {
@@ -174,7 +300,7 @@
 
       function notifyFail(reason) {
         if (finished) return;
-        var msg = reason || "安全验证未通过，请重试";
+        var msg = reason || msgText.fail;
         if (!interactiveNotified) {
           // 无感静默阶段失败（如网络/超时/异常），直接结束静默并回报客户端提示
           finished = true;
@@ -288,7 +414,7 @@
       }
 
       if (!prefix || !sceneId) {
-        notifyFail("缺少 ESA 身份标或场景 ID，请检查服务端配置");
+        notifyFail(msgText.missing);
         return;
       }
 
@@ -301,7 +427,7 @@
       // 静默阶段 12 秒看门狗：既没静默通过又没弹出二次滑块时自动报错释放按钮
       silentWatchdog = setTimeout(function () {
         if (!finished && !interactiveNotified) {
-          notifyFail("安全验证超时，请检查网络连接后重试");
+          notifyFail(msgText.timeout);
         }
       }, 12000);
 
@@ -317,7 +443,7 @@
       script.async = true;
       script.onload = function () {
         if (typeof window.initAliyunCaptcha !== "function") {
-          notifyFail("安全验证组件初始化失败，请重试");
+          notifyFail(msgText.initFail);
           return;
         }
 
@@ -331,7 +457,7 @@
           element: "#captcha-element",
           button: "#trigger-btn",
           immediate: false,
-          language: "cn",
+          language: msgText.sdkLang,
           slideStyle: {
             width: slideWidth,
             height: 42
@@ -343,11 +469,11 @@
             if (token) {
               notifySuccess(token);
             } else {
-              notifyFail("未获取到有效验证凭证，请重试");
+              notifyFail(msgText.noToken);
             }
           },
           fail: function () {
-            notifyFail("安全验证未通过，请重新拖动滑块重试");
+            notifyFail(msgText.retrySlide);
           },
           getInstance: function () {
             if (autoTriggered || finished) return;
@@ -361,7 +487,7 @@
         });
       };
       script.onerror = function () {
-        notifyFail("无法加载安全验证组件，请检查网络后重试");
+        notifyFail(msgText.loadFail);
       };
       document.head.appendChild(script);
     })();

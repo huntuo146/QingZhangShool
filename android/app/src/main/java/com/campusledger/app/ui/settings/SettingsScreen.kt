@@ -68,6 +68,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -84,17 +85,22 @@ import com.campusledger.app.core.AppPermissionSpec
 import com.campusledger.app.core.AppPermissions
 import com.campusledger.app.core.AppPermissions.findActivity
 import com.campusledger.app.core.AppUpdateManager
+import com.campusledger.app.core.CategoryLocalization
+import com.campusledger.app.core.CurrencyCatalog
 import com.campusledger.app.core.DailyReminderScheduler
 import com.campusledger.app.core.LedgerNotifier
+import com.campusledger.app.core.LocaleCatalog
 import com.campusledger.app.ui.ai.AiPresets
 import com.campusledger.app.ui.auth.AuthValidators
 import com.campusledger.app.ui.auth.CaptchaChallengeSheet
 import com.campusledger.app.ui.components.BannerTone
+import com.campusledger.app.ui.components.CurrencyPickerSheet
 import com.campusledger.app.ui.components.InlineFieldActionButton
 import com.campusledger.app.ui.components.BudgetSettingSheet
 import com.campusledger.app.ui.components.FilterPill
 import com.campusledger.app.ui.components.GroupSectionFooter
 import com.campusledger.app.ui.components.GroupSectionHeader
+import com.campusledger.app.ui.components.LanguagePickerSheet
 import com.campusledger.app.ui.components.LedgerBanner
 import com.campusledger.app.ui.components.LedgerCardList
 import com.campusledger.app.ui.components.LedgerHairlineDivider
@@ -135,11 +141,15 @@ fun SettingsScreen(
     onLoggedOut: () -> Unit,
     onShowSnackbar: (String) -> Unit,
     modifier: Modifier = Modifier,
-    recurringBillsViewModel: RecurringBillsViewModel? = null
+    recurringBillsViewModel: RecurringBillsViewModel? = null,
+    onShowActionSnackbar: (message: String, actionLabel: String, onAction: () -> Unit) -> Unit = { msg, _, _ ->
+        onShowSnackbar(msg)
+    }
 ) {
     val colors = LedgerTheme.colors
     val layout = LedgerTheme.layout
     val isPrivate = LedgerTheme.isPrivacyMode
+    val activeCurrency = LedgerTheme.currency
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val activity = remember(context) { context.findActivity() }
@@ -149,6 +159,8 @@ fun SettingsScreen(
     var aiConfigExpanded by remember { mutableStateOf(false) }
     var aiParamsExpanded by remember { mutableStateOf(false) }
     var ocrEngineExpanded by remember { mutableStateOf(false) }
+    var showLanguageSheet by remember { mutableStateOf(false) }
+    var showCurrencySheet by remember { mutableStateOf(false) }
     var showBudgetSheet by remember { mutableStateOf(false) }
     var showOcrModeSheet by remember { mutableStateOf(false) }
     var showCategorySheet by remember { mutableStateOf(false) }
@@ -314,7 +326,7 @@ fun SettingsScreen(
         contentWindowInsets = WindowInsets(0),
         topBar = {
             LedgerLargeTopBar(
-                title = "设置",
+                title = stringResource(R.string.settings_title),
                 scrollBehavior = scrollBehavior
             )
         }
@@ -335,16 +347,44 @@ fun SettingsScreen(
                 ) {
                     Spacer(modifier = Modifier.height(4.dp))
 
+                    // ==================== 0. 语言与货币 ====================
+                    val activeLanguageOption = remember(uiState.appLanguage) {
+                        LocaleCatalog.findByTag(uiState.appLanguage)
+                    }
+                    val activeCurrencySpec = remember(uiState.defaultCurrencyCode) {
+                        CurrencyCatalog.resolve(uiState.defaultCurrencyCode)
+                    }
+                    GroupSectionHeader(text = stringResource(R.string.settings_section_language_currency))
+                    LedgerCardList {
+                        SettingsRow(
+                            title = stringResource(R.string.settings_row_language),
+                            trailingValue = activeLanguageOption.nativeName,
+                            showChevron = true,
+                            onClick = { showLanguageSheet = true }
+                        )
+                        LedgerHairlineDivider(startIndent = 16.dp)
+                        SettingsRow(
+                            title = stringResource(R.string.settings_row_currency),
+                            subtitle = CategoryLocalization.displayCurrencyName(context, activeCurrencySpec),
+                            trailingValue = "${activeCurrencySpec.code} ${activeCurrencySpec.symbol.trim()}",
+                            showChevron = true,
+                            onClick = { showCurrencySheet = true }
+                        )
+                    }
+                    GroupSectionFooter(text = stringResource(R.string.settings_currency_footer))
+
+                    Spacer(modifier = Modifier.height(LedgerSpacing.s16))
+
                     // ==================== 1. AI 消费顾问（统一分组，无冲突大绿卡） ====================
-            GroupSectionHeader(text = "AI 消费顾问")
+            GroupSectionHeader(text = stringResource(R.string.settings_section_ai))
             LedgerCardList {
                 // 直接进入分析页的清爽行
                 SettingsRow(
-                    title = "消费分析与复盘",
+                    title = stringResource(R.string.settings_ai_entry_title),
                     subtitle = if (uiState.isOnlineAiConfigured) {
                         "${currentPreset.displayName}  ${uiState.aiModelName}"
                     } else {
-                        "未配置 Key，支持离线规则简报"
+                        stringResource(R.string.settings_ai_entry_sub)
                     },
                     showChevron = true,
                     leading = {
@@ -876,7 +916,7 @@ fun SettingsScreen(
                 LedgerHairlineDivider(startIndent = 16.dp)
 
                 SettingsRow(
-                    title = "发送前隐私脱敏",
+                    title = stringResource(R.string.settings_privacy_desensitize),
                     trailing = {
                         LedgerSwitch(
                             checked = uiState.aiDesensitized,
@@ -890,14 +930,14 @@ fun SettingsScreen(
             Spacer(modifier = Modifier.height(LedgerSpacing.s16))
 
             // ==================== 2. 预算与记账 ====================
-            GroupSectionHeader(text = "预算与记账")
+            GroupSectionHeader(text = stringResource(R.string.settings_section_budget))
             LedgerCardList {
                 val budgetDisplay = uiState.currentMonthBudgetCents?.let { cents ->
-                    if (isPrivate) "${AmountFormatter.CURRENCY}${AmountFormatter.MASK}"
-                    else AmountFormatter.formatAbsolute(cents, omitZeroDecimals = true)
-                } ?: "未设置"
+                    if (isPrivate) "${activeCurrency.symbol}${AmountFormatter.MASK}"
+                    else AmountFormatter.formatAbsolute(cents, currency = activeCurrency, omitZeroDecimals = true)
+                } ?: stringResource(R.string.common_not_set)
                 SettingsRow(
-                    title = "本月消费总预算",
+                    title = stringResource(R.string.settings_monthly_budget),
                     trailingValue = budgetDisplay,
                     showChevron = true,
                     onClick = { showBudgetSheet = true }
@@ -906,7 +946,7 @@ fun SettingsScreen(
                 LedgerHairlineDivider(startIndent = 16.dp)
 
                 SettingsRow(
-                    title = "预警阈值",
+                    title = stringResource(R.string.settings_warning_threshold),
                     trailing = {
                         SegmentedControl(
                             options = listOf(70 to "70%", 80 to "80%", 90 to "90%"),
@@ -921,8 +961,12 @@ fun SettingsScreen(
                 LedgerHairlineDivider(startIndent = 16.dp)
 
                 SettingsRow(
-                    title = "OCR 默认模式",
-                    trailingValue = ocrModeDisplay(uiState.defaultOcrMode),
+                    title = stringResource(R.string.settings_ocr_mode),
+                    trailingValue = when (uiState.defaultOcrMode) {
+                        "receipt" -> stringResource(R.string.settings_ocr_mode_receipt)
+                        "takeout" -> stringResource(R.string.settings_ocr_mode_takeout)
+                        else -> stringResource(R.string.settings_ocr_mode_auto)
+                    },
                     showChevron = true,
                     onClick = { showOcrModeSheet = true }
                 )
@@ -930,8 +974,12 @@ fun SettingsScreen(
                 LedgerHairlineDivider(startIndent = 16.dp)
 
                 SettingsRow(
-                    title = "记一笔默认分类",
-                    trailingValue = uiState.defaultExpenseCategory.ifBlank { "每次手选" },
+                    title = stringResource(R.string.settings_default_category),
+                    trailingValue = if (uiState.defaultExpenseCategory.isBlank()) {
+                        stringResource(R.string.settings_ask_every_time)
+                    } else {
+                        CategoryLocalization.displayCategory(context, uiState.defaultExpenseCategory)
+                    },
                     showChevron = true,
                     onClick = { showCategorySheet = true }
                 )
@@ -940,10 +988,10 @@ fun SettingsScreen(
             Spacer(modifier = Modifier.height(LedgerSpacing.s16))
 
             // ==================== 2.5 提醒与通知 ====================
-            GroupSectionHeader(text = "提醒与通知")
+            GroupSectionHeader(text = stringResource(R.string.settings_section_reminders))
             LedgerCardList {
                 SettingsRow(
-                    title = "预算超支 / 预警通知",
+                    title = stringResource(R.string.settings_budget_notify),
                     subtitle = "本月消费达到预警线或超支时发送本地通知，同月同级别不重复提醒",
                     trailing = {
                         LedgerSwitch(
@@ -965,7 +1013,7 @@ fun SettingsScreen(
                 LedgerHairlineDivider(startIndent = 16.dp)
 
                 SettingsRow(
-                    title = "每日记账提醒",
+                    title = stringResource(R.string.settings_daily_reminder),
                     subtitle = if (uiState.dailyReminderEnabled) {
                         "每天 ${formatReminderTime(uiState.dailyReminderHour, uiState.dailyReminderMinute)} 提醒你记一笔"
                     } else {
@@ -1039,7 +1087,7 @@ fun SettingsScreen(
             Spacer(modifier = Modifier.height(LedgerSpacing.s16))
 
             // ==================== 3. 外观与隐私 ====================
-            GroupSectionHeader(text = "外观与隐私")
+            GroupSectionHeader(text = stringResource(R.string.settings_section_appearance))
             LedgerCardList {
                 Column(
                     modifier = Modifier
@@ -1048,12 +1096,16 @@ fun SettingsScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "主题模式",
+                        text = stringResource(R.string.settings_theme_mode),
                         style = LedgerTheme.typography.body,
                         color = colors.textPrimary
                     )
                     SegmentedControl(
-                        options = listOf("system" to "跟随系统", "light" to "浅色", "dark" to "深色"),
+                        options = listOf(
+                            "system" to stringResource(R.string.settings_theme_system),
+                            "light" to stringResource(R.string.settings_theme_light),
+                            "dark" to stringResource(R.string.settings_theme_dark)
+                        ),
                         selected = uiState.themeMode,
                         onSelect = viewModel::selectThemeMode,
                         height = 36.dp,
@@ -1064,8 +1116,11 @@ fun SettingsScreen(
                 LedgerHairlineDivider(startIndent = 16.dp)
 
                 SettingsRow(
-                    title = "金额隐私遮挡",
-                    subtitle = "开启后首页与账单金额显示为 ¥****，核对小票与编辑页除外",
+                    title = stringResource(R.string.settings_hide_amounts),
+                    subtitle = stringResource(
+                        R.string.settings_hide_amounts_sub_fmt,
+                        "${activeCurrency.symbol}${AmountFormatter.MASK}"
+                    ),
                     trailing = {
                         LedgerSwitch(
                             checked = uiState.hideAmounts,
@@ -1080,8 +1135,12 @@ fun SettingsScreen(
                 LedgerHairlineDivider(startIndent = 16.dp)
 
                 SettingsRow(
-                    title = "清理 OCR 图片缓存",
-                    trailingValue = if (uiState.isClearingCache) "清理中…" else uiState.cacheSizeText,
+                    title = stringResource(R.string.settings_clear_cache),
+                    trailingValue = if (uiState.isClearingCache) {
+                        stringResource(R.string.settings_clearing_cache)
+                    } else {
+                        uiState.cacheSizeText
+                    },
                     showChevron = true,
                     onClick = { if (!uiState.isClearingCache) showClearCacheConfirm = true }
                 )
@@ -1095,23 +1154,25 @@ fun SettingsScreen(
             val missingSpecs = permissionStatuses.filter { !it.isGranted }.map { it.spec }
             val allPermissionsGranted = missingSpecs.isEmpty()
 
-            GroupSectionHeader(text = "权限与合规")
+            GroupSectionHeader(text = stringResource(R.string.settings_section_permissions))
             LedgerCardList {
                 SettingsRow(
-                    title = "一键获取权限",
+                    title = stringResource(R.string.settings_grant_all_perms),
                     subtitle = if (allPermissionsGranted) {
-                        "所需系统权限已全部就绪"
+                        stringResource(R.string.perm_all_ready_banner)
                     } else {
-                        "未开启：${AppPermissions.formatDeniedNames(missingSpecs)}（拒绝可能导致部分功能异常）"
+                        AppPermissions.formatLocalizedDeniedNames(context, missingSpecs)
                     },
-                    trailingValue = if (allPermissionsGranted) "已全部授权" else "立即授权",
+                    trailingValue = stringResource(
+                        if (allPermissionsGranted) R.string.common_enabled else R.string.perm_retry_request
+                    ),
                     trailingValueColor = if (allPermissionsGranted) colors.income else colors.brand,
                     showChevron = !allPermissionsGranted,
                     onClick = {
                         val missing = AppPermissions.missingPermissions(context)
                         if (missing.isEmpty()) {
                             permissionStatuses = AppPermissions.getStatuses(context)
-                            onShowSnackbar("应用所需权限已全部开启，无需重复授权")
+                            onShowSnackbar(context.getString(R.string.nav_all_permissions_granted))
                         } else {
                             settingsPermissionLauncher.launch(missing)
                         }
@@ -1121,8 +1182,8 @@ fun SettingsScreen(
                 LedgerHairlineDivider(startIndent = 16.dp)
 
                 SettingsRow(
-                    title = "权限详情与状态",
-                    trailingValue = "$grantedCount/$totalPermCount 项已开启",
+                    title = stringResource(R.string.settings_perm_details),
+                    trailingValue = "$grantedCount/$totalPermCount",
                     showChevron = true,
                     onClick = {
                         permissionStatuses = AppPermissions.getStatuses(context)
@@ -1133,7 +1194,7 @@ fun SettingsScreen(
                 LedgerHairlineDivider(startIndent = 16.dp)
 
                 SettingsRow(
-                    title = "用户协议与隐私政策",
+                    title = stringResource(R.string.settings_legal_row),
                     showChevron = true,
                     onClick = { showLegalSheet = true }
                 )
@@ -1143,11 +1204,11 @@ fun SettingsScreen(
             Spacer(modifier = Modifier.height(LedgerSpacing.s16))
 
             // ==================== 4.5 数据管理 ====================
-            GroupSectionHeader(text = "数据管理")
+            GroupSectionHeader(text = stringResource(R.string.settings_section_data))
             LedgerCardList {
                 SettingsRow(
-                    title = if (uiState.isExportingCsv) "正在导出…" else "导出本月账单 CSV",
-                    subtitle = "导出 $currentMonthLabel 的全部个人账单，可通过系统分享保存或发送",
+                    title = if (uiState.isExportingCsv) stringResource(R.string.loading) else stringResource(R.string.settings_export_month),
+                    subtitle = currentMonthLabel,
                     showChevron = true,
                     onClick = {
                         if (!uiState.isExportingCsv) {
@@ -1156,7 +1217,7 @@ fun SettingsScreen(
                                 scopeLabel = "month",
                                 exportsDir = File(context.cacheDir, "exports")
                             ) { file ->
-                                if (!shareExportedFile(context, file, "text/csv", "导出账单 CSV")) {
+                                if (!shareExportedFile(context, file, "text/csv", context.getString(R.string.settings_export_month))) {
                                     onShowSnackbar("已导出，但未能调起系统分享：${file.name}")
                                 }
                             }
@@ -1165,8 +1226,7 @@ fun SettingsScreen(
                 )
                 LedgerHairlineDivider(startIndent = 16.dp)
                 SettingsRow(
-                    title = "导出全部账单 CSV",
-                    subtitle = "导出所有月份的真实账单（不含演示数据）",
+                    title = stringResource(R.string.settings_export_all),
                     showChevron = true,
                     onClick = {
                         if (!uiState.isExportingCsv) {
@@ -1175,7 +1235,7 @@ fun SettingsScreen(
                                 scopeLabel = "all",
                                 exportsDir = File(context.cacheDir, "exports")
                             ) { file ->
-                                if (!shareExportedFile(context, file, "text/csv", "导出账单 CSV")) {
+                                if (!shareExportedFile(context, file, "text/csv", context.getString(R.string.settings_export_all))) {
                                     onShowSnackbar("已导出，但未能调起系统分享：${file.name}")
                                 }
                             }
@@ -1184,8 +1244,7 @@ fun SettingsScreen(
                 )
                 LedgerHairlineDivider(startIndent = 16.dp)
                 SettingsRow(
-                    title = "周期账单与固定收支",
-                    subtitle = "房租、话费、生活费自动提醒与一键入账",
+                    title = stringResource(R.string.settings_recurring_row),
                     showChevron = true,
                     onClick = {
                         if (recurringBillsViewModel != null) {
@@ -1201,16 +1260,16 @@ fun SettingsScreen(
             Spacer(modifier = Modifier.height(LedgerSpacing.s16))
 
             // ==================== 5. 演示数据 ====================
-            GroupSectionHeader(text = "演示数据")
+            GroupSectionHeader(text = stringResource(R.string.settings_section_demo))
             LedgerCardList {
                 SettingsRow(
-                    title = if (uiState.isWorkingDemo) "正在处理演示数据…" else "载入模拟大学生数据",
+                    title = if (uiState.isWorkingDemo) stringResource(R.string.loading) else stringResource(R.string.settings_load_demo),
                     showChevron = true,
                     onClick = { if (!uiState.isWorkingDemo) viewModel.loadDemoData() }
                 )
                 LedgerHairlineDivider(startIndent = 16.dp)
                 SettingsRow(
-                    title = "清除模拟数据",
+                    title = stringResource(R.string.settings_clear_demo),
                     isDestructive = true,
                     onClick = { if (!uiState.isWorkingDemo) showClearDemoConfirm = true }
                 )
@@ -1220,15 +1279,15 @@ fun SettingsScreen(
             Spacer(modifier = Modifier.height(LedgerSpacing.s16))
 
             // ==================== 5. 账号 ====================
-            GroupSectionHeader(text = "账号")
+            GroupSectionHeader(text = stringResource(R.string.settings_section_account))
             LedgerCardList {
                 val maskedUserEmail = AuthValidators.maskEmail(uiState.userEmail)
                 SettingsRow(
-                    title = uiState.username.ifBlank { "未登录" },
+                    title = uiState.username.ifBlank { "-" },
                     subtitle = if (uiState.emailVerified && maskedUserEmail.isNotBlank()) {
-                        "已验证邮箱 · $maskedUserEmail"
+                        maskedUserEmail
                     } else {
-                        "已登录 · 尚未绑定验证邮箱"
+                        stringResource(R.string.common_not_set)
                     },
                     leading = {
                         MemberAvatar(
@@ -1239,33 +1298,33 @@ fun SettingsScreen(
                 )
                 LedgerHairlineDivider(startIndent = 16.dp)
                 SettingsRow(
-                    title = "验证邮箱",
+                    title = stringResource(R.string.settings_verify_email),
                     subtitle = if (uiState.emailVerified && maskedUserEmail.isNotBlank()) {
                         maskedUserEmail
                     } else {
-                        "用于修改密码与忘记密码找回"
+                        stringResource(R.string.auth_email_hint)
                     },
-                    trailingValue = if (uiState.emailVerified) "更换" else "去绑定",
+                    trailingValue = if (uiState.emailVerified) stringResource(R.string.common_edit) else stringResource(R.string.common_not_set),
                     trailingValueColor = if (uiState.emailVerified) colors.textSecondary else colors.brand,
                     showChevron = true,
                     onClick = { showBindEmailDialog = true }
                 )
                 LedgerHairlineDivider(startIndent = 16.dp)
                 SettingsRow(
-                    title = "版本",
+                    title = stringResource(R.string.settings_version),
                     trailingValue = "v${BuildConfig.VERSION_NAME}"
                 )
                 LedgerHairlineDivider(startIndent = 16.dp)
                 SettingsRow(
-                    title = "检查更新",
-                    trailingValue = if (uiState.isCheckingUpdate) "检查中…" else null,
+                    title = stringResource(R.string.settings_check_update),
+                    trailingValue = if (uiState.isCheckingUpdate) stringResource(R.string.settings_checking) else null,
                     trailingValueColor = colors.brand,
                     showChevron = true,
                     onClick = { viewModel.checkAppUpdate() }
                 )
                 LedgerHairlineDivider(startIndent = 16.dp)
                 SettingsRow(
-                    title = "仓库地址",
+                    title = stringResource(R.string.settings_repo),
                     subtitle = "github.com/huntuo146/QingZhangShool",
                     leading = {
                         Icon(
@@ -1285,26 +1344,20 @@ fun SettingsScreen(
                 )
                 LedgerHairlineDivider(startIndent = 16.dp)
                 SettingsRow(
-                    title = "修改密码",
-                    subtitle = if (uiState.emailVerified) {
-                        "通过绑定邮箱验证码验证后修改，保持当前登录态"
-                    } else {
-                        "请先绑定验证邮箱后再修改密码"
-                    },
+                    title = stringResource(R.string.settings_change_password),
                     showChevron = true,
                     onClick = { showChangePasswordDialog = true }
                 )
                 LedgerHairlineDivider(startIndent = 16.dp)
                 SettingsRow(
-                    title = "注销账号",
-                    subtitle = "永久删除账号及全部账单、分账、预算、计划与 AI 报告",
+                    title = stringResource(R.string.settings_delete_account),
                     isDestructive = true,
                     showChevron = true,
                     onClick = { showDeleteAccountDialog = true }
                 )
                 LedgerHairlineDivider(startIndent = 16.dp)
                 SettingsRow(
-                    title = "退出登录",
+                    title = stringResource(R.string.settings_logout),
                     isDestructive = true,
                     onClick = { showLogoutConfirm = true }
                 )
@@ -1353,10 +1406,81 @@ fun SettingsScreen(
         )
     }
 
+    if (showLanguageSheet) {
+        LanguagePickerSheet(
+            selectedTag = uiState.appLanguage,
+            onSelect = { option ->
+                showLanguageSheet = false
+                val outcome = viewModel.selectLanguage(option)
+                CampusLedgerWidgetProvider.updateAll(context)
+                val targetContext = com.campusledger.app.core.LocaleContextHelper.wrap(context, option.tag)
+                val synced = outcome.syncedCurrencyCode
+                if (synced != null) {
+                    val syncedSpec = CurrencyCatalog.resolve(synced)
+                    val msg = targetContext.getString(
+                        R.string.settings_lang_synced_currency,
+                        option.nativeName,
+                        "${syncedSpec.code} ${syncedSpec.symbol.trim()}"
+                    )
+                    val undoLabel = targetContext.getString(
+                        R.string.settings_lang_keep_currency,
+                        outcome.previousCurrencyCode
+                    )
+                    onShowActionSnackbar(msg, undoLabel) {
+                        viewModel.selectDefaultCurrency(
+                            code = outcome.previousCurrencyCode,
+                            markManuallyOverridden = true
+                        )
+                        CampusLedgerWidgetProvider.updateAll(context)
+                    }
+                } else if (uiState.currencyManuallyOverridden &&
+                    uiState.defaultCurrencyCode != option.defaultCurrencyCode
+                ) {
+                    onShowSnackbar(
+                        targetContext.getString(
+                            R.string.settings_lang_kept_custom,
+                            option.nativeName,
+                            uiState.defaultCurrencyCode
+                        )
+                    )
+                }
+            },
+            onDismiss = { showLanguageSheet = false }
+        )
+    }
+
+    if (showCurrencySheet) {
+        CurrencyPickerSheet(
+            selectedCurrencyCode = uiState.defaultCurrencyCode,
+            defaultCurrency = activeCurrency,
+            showFollowDefaultOption = false,
+            onSelect = { selectedCode ->
+                showCurrencySheet = false
+                if (!selectedCode.isNullOrBlank()) {
+                    viewModel.selectDefaultCurrency(selectedCode, markManuallyOverridden = true)
+                    CampusLedgerWidgetProvider.updateAll(context)
+                    val spec = CurrencyCatalog.resolve(selectedCode)
+                    onShowSnackbar(
+                        context.getString(
+                            R.string.settings_currency_updated,
+                            spec.code,
+                            spec.symbol.trim()
+                        )
+                    )
+                }
+            },
+            onDismiss = { showCurrencySheet = false }
+        )
+    }
+
     if (showOcrModeSheet) {
         SingleChoiceSheet(
-            title = "OCR 默认模式",
-            options = listOf("auto" to "智能自动", "receipt" to "纸质小票", "takeout" to "外卖截图"),
+            title = stringResource(R.string.settings_ocr_mode),
+            options = listOf(
+                "auto" to stringResource(R.string.settings_ocr_mode_auto),
+                "receipt" to stringResource(R.string.settings_ocr_mode_receipt),
+                "takeout" to stringResource(R.string.settings_ocr_mode_takeout)
+            ),
             selected = uiState.defaultOcrMode,
             onSelect = {
                 viewModel.selectDefaultOcrMode(it)
@@ -1368,14 +1492,14 @@ fun SettingsScreen(
 
     if (showCategorySheet) {
         SingleChoiceSheet(
-            title = "记一笔默认支出分类",
+            title = stringResource(R.string.settings_default_category),
             options = listOf(
-                "餐饮" to "餐饮",
-                "外卖" to "外卖",
-                "奶茶零食" to "奶茶零食",
-                "日用" to "日用",
-                "交通" to "交通",
-                "" to "每次手选"
+                "食堂正餐" to CategoryLocalization.displayCategory(context, "食堂正餐"),
+                "外卖聚餐" to CategoryLocalization.displayCategory(context, "外卖聚餐"),
+                "奶茶零食" to CategoryLocalization.displayCategory(context, "奶茶零食"),
+                "日用百货" to CategoryLocalization.displayCategory(context, "日用百货"),
+                "交通出行" to CategoryLocalization.displayCategory(context, "交通出行"),
+                "" to stringResource(R.string.settings_ask_every_time)
             ),
             selected = uiState.defaultExpenseCategory,
             onSelect = {

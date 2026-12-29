@@ -69,22 +69,22 @@ class LedgerNotifier(context: Context) {
         expenseCents: Long
     ): Boolean {
         if (!hasNotificationPermission(appContext)) return false
+        val localizedCtx = LocaleContextHelper.wrapWithPrefs(appContext)
+        val currency = runCatching {
+            CurrencyCatalog.resolve(SecurePrefs(appContext).defaultCurrencyCode)
+        }.getOrDefault(CurrencyCatalog.CNY)
         val percent = (usedRatio * 100.0).roundToInt().coerceAtLeast(0)
-        val label = monthLabel(yearMonth)
-        val title = if (level == "exceeded") {
-            "本月预算已超支"
-        } else {
-            "本月预算即将用完"
-        }
-        val text = if (level == "exceeded") {
-            "${label}已使用 ${percent}%（${formatYuan(expenseCents)} / ${formatYuan(limitCents)}），点开查看哪些分类花超了。"
-        } else {
-            "${label}已使用 ${percent}%（${formatYuan(expenseCents)} / ${formatYuan(limitCents)}），注意控制接下来的开销。"
-        }
+        val spentText = AmountFormatter.formatAbsolute(expenseCents, currency = currency)
+        val limitText = AmountFormatter.formatAbsolute(limitCents, currency = currency)
+        val title = localizedCtx.getString(
+            if (level == "exceeded") R.string.dashboard_budget_overspent
+            else R.string.settings_budget_notify
+        )
+        val text = "$yearMonth · ${percent}% ($spentText / $limitText)"
 
         return runCatching {
             ensureChannels()
-            val notification = NotificationCompat.Builder(appContext, CHANNEL_BUDGET)
+            val notification = NotificationCompat.Builder(localizedCtx, CHANNEL_BUDGET)
                 .setSmallIcon(R.drawable.ic_launcher_monochrome)
                 .setContentTitle(title)
                 .setContentText(text)
@@ -104,11 +104,12 @@ class LedgerNotifier(context: Context) {
         val resolved = context ?: appContext
         val target = resolved.applicationContext ?: resolved
         if (!hasNotificationPermission(target)) return false
-        val title = "今天记账了吗？"
-        val text = "花 1 分钟记下今天的开销，让每一笔都算数。"
+        val localizedCtx = LocaleContextHelper.wrapWithPrefs(target)
+        val title = localizedCtx.getString(R.string.notif_daily_title)
+        val text = localizedCtx.getString(R.string.notif_daily_body)
         return runCatching {
             ensureChannels()
-            val notification = NotificationCompat.Builder(target, CHANNEL_DAILY)
+            val notification = NotificationCompat.Builder(localizedCtx, CHANNEL_DAILY)
                 .setSmallIcon(R.drawable.ic_launcher_monochrome)
                 .setContentTitle(title)
                 .setContentText(text)

@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -49,6 +50,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.campusledger.app.R
 import com.campusledger.app.ui.components.BannerTone
 import com.campusledger.app.ui.components.InlineFieldActionButton
+import com.campusledger.app.ui.components.LanguageQuickPill
 import com.campusledger.app.ui.components.LedgerBanner
 import com.campusledger.app.ui.components.LedgerCardContent
 import com.campusledger.app.ui.components.LedgerPrimaryButton
@@ -68,7 +70,8 @@ import com.campusledger.app.ui.theme.LedgerTheme
 fun AuthScreen(
     viewModel: AuthViewModel,
     onAuthSuccess: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onChangeLanguage: (() -> Unit)? = null
 ) {
     val colors = LedgerTheme.colors
     val layout = LedgerTheme.layout
@@ -88,12 +91,28 @@ fun AuthScreen(
             horizontalAlignment = Alignment.Start
         ) {
             if (!layout.useTwoPane) {
-                CampusLedgerLogoMark()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    CampusLedgerLogoMark()
+                    if (onChangeLanguage != null) {
+                        LanguageQuickPill(
+                            languageTag = LedgerTheme.languageTag,
+                            onClick = onChangeLanguage
+                        )
+                    }
+                }
 
                 Spacer(modifier = Modifier.height(16.dp))
 
                 Text(
-                    text = if (uiState.mode == AuthMode.RESET_PASSWORD) "重置登录密码" else "轻账校园",
+                    text = if (uiState.mode == AuthMode.RESET_PASSWORD) {
+                        stringResource(R.string.auth_tab_reset)
+                    } else {
+                        stringResource(R.string.app_name)
+                    },
                     style = LedgerTheme.typography.pageTitle,
                     color = colors.textPrimary
                 )
@@ -101,33 +120,37 @@ fun AuthScreen(
                 Spacer(modifier = Modifier.height(6.dp))
 
                 Text(
-                    text = when (uiState.mode) {
-                        AuthMode.RESET_PASSWORD -> "通过账号绑定的验证邮箱接收验证码并设置新密码"
-                        AuthMode.REGISTER -> "完成邮箱验证，开启清晰克制的校园记账"
-                        AuthMode.LOGIN -> "每一笔都清楚，月底不慌"
-                    },
+                    text = stringResource(R.string.app_slogan),
                     style = LedgerTheme.typography.body,
                     color = colors.textSecondary
                 )
 
                 Spacer(modifier = Modifier.height(28.dp))
             } else {
-                Text(
-                    text = when (uiState.mode) {
-                        AuthMode.RESET_PASSWORD -> "重置登录密码"
-                        AuthMode.REGISTER -> "创建新账号"
-                        AuthMode.LOGIN -> "欢迎回来"
-                    },
-                    style = LedgerTheme.typography.sectionTitle,
-                    color = colors.textPrimary
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = when (uiState.mode) {
+                            AuthMode.RESET_PASSWORD -> stringResource(R.string.auth_tab_reset)
+                            AuthMode.REGISTER -> stringResource(R.string.auth_tab_register)
+                            AuthMode.LOGIN -> stringResource(R.string.auth_tab_login)
+                        },
+                        style = LedgerTheme.typography.sectionTitle,
+                        color = colors.textPrimary
+                    )
+                    if (onChangeLanguage != null) {
+                        LanguageQuickPill(
+                            languageTag = LedgerTheme.languageTag,
+                            onClick = onChangeLanguage
+                        )
+                    }
+                }
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = when (uiState.mode) {
-                        AuthMode.RESET_PASSWORD -> "通过绑定邮箱验证后设置新密码"
-                        AuthMode.REGISTER -> "完成邮箱验证即可跨设备同步账单"
-                        AuthMode.LOGIN -> "使用用户名或已验证邮箱登录"
-                    },
+                    text = stringResource(R.string.app_slogan),
                     style = LedgerTheme.typography.bodySmall,
                     color = colors.textSecondary
                 )
@@ -136,7 +159,7 @@ fun AuthScreen(
 
             if (uiState.mode == AuthMode.RESET_PASSWORD) {
                 Text(
-                    text = "← 返回登录",
+                    text = "← ${stringResource(R.string.auth_back_to_login)}",
                     style = LedgerTheme.typography.label,
                     color = colors.brand,
                     modifier = Modifier
@@ -149,7 +172,10 @@ fun AuthScreen(
                 Spacer(modifier = Modifier.height(16.dp))
             } else {
                 SegmentedControl(
-                    options = listOf(AuthMode.LOGIN to "登录", AuthMode.REGISTER to "注册"),
+                    options = listOf(
+                        AuthMode.LOGIN to stringResource(R.string.auth_tab_login),
+                        AuthMode.REGISTER to stringResource(R.string.auth_tab_register)
+                    ),
                     selected = uiState.mode,
                     onSelect = viewModel::switchMode,
                     height = 40.dp,
@@ -164,8 +190,8 @@ fun AuthScreen(
                         LedgerTextField(
                             value = uiState.username,
                             onValueChange = viewModel::updateUsername,
-                            label = "用户名或邮箱",
-                            placeholder = "请输入用户名或已验证邮箱",
+                            label = stringResource(R.string.auth_username_label),
+                            placeholder = stringResource(R.string.auth_username_hint),
                             enabled = !uiState.isSubmitting,
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                             keyboardActions = KeyboardActions(
@@ -176,8 +202,8 @@ fun AuthScreen(
                         LedgerTextField(
                             value = uiState.password,
                             onValueChange = viewModel::updatePassword,
-                            label = "密码",
-                            placeholder = "请输入密码",
+                            label = stringResource(R.string.auth_password_label),
+                            placeholder = stringResource(R.string.auth_password_hint),
                             isPassword = true,
                             passwordVisible = uiState.passwordVisible,
                             onTogglePasswordVisible = viewModel::togglePasswordVisible,
@@ -196,7 +222,7 @@ fun AuthScreen(
                             horizontalArrangement = Arrangement.End
                         ) {
                             Text(
-                                text = "忘记密码？",
+                                text = stringResource(R.string.auth_forgot_password),
                                 style = LedgerTheme.typography.caption,
                                 color = colors.brand,
                                 modifier = Modifier
@@ -213,9 +239,8 @@ fun AuthScreen(
                         LedgerTextField(
                             value = uiState.username,
                             onValueChange = viewModel::updateUsername,
-                            label = "用户名",
-                            placeholder = "请输入用户名",
-                            helperText = "3–32 个字符，不能包含 @",
+                            label = stringResource(R.string.auth_username_label),
+                            placeholder = stringResource(R.string.auth_username_hint),
                             enabled = !uiState.isSubmitting,
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                             keyboardActions = KeyboardActions(
@@ -226,8 +251,8 @@ fun AuthScreen(
                         LedgerTextField(
                             value = uiState.email,
                             onValueChange = viewModel::updateEmail,
-                            label = "电子邮箱",
-                            placeholder = "用于接收验证码与找回密码",
+                            label = stringResource(R.string.auth_email_label),
+                            placeholder = stringResource(R.string.auth_email_hint),
                             enabled = !uiState.isSubmitting,
                             keyboardOptions = KeyboardOptions(
                                 keyboardType = KeyboardType.Email,
@@ -252,9 +277,8 @@ fun AuthScreen(
                         LedgerTextField(
                             value = uiState.password,
                             onValueChange = viewModel::updatePassword,
-                            label = "密码",
-                            placeholder = "请设置登录密码",
-                            helperText = "至少 6 位字符",
+                            label = stringResource(R.string.auth_password_label),
+                            placeholder = stringResource(R.string.auth_password_hint),
                             isPassword = true,
                             passwordVisible = uiState.passwordVisible,
                             onTogglePasswordVisible = viewModel::togglePasswordVisible,
@@ -273,8 +297,8 @@ fun AuthScreen(
                         LedgerTextField(
                             value = uiState.email,
                             onValueChange = viewModel::updateEmail,
-                            label = "绑定邮箱",
-                            placeholder = "请输入注册或绑定的电子邮箱",
+                            label = stringResource(R.string.auth_email_label),
+                            placeholder = stringResource(R.string.auth_email_hint),
                             enabled = !uiState.isSubmitting,
                             keyboardOptions = KeyboardOptions(
                                 keyboardType = KeyboardType.Email,
@@ -299,9 +323,8 @@ fun AuthScreen(
                         LedgerTextField(
                             value = uiState.password,
                             onValueChange = viewModel::updatePassword,
-                            label = "新密码",
-                            placeholder = "请设置新登录密码",
-                            helperText = "至少 6 位字符",
+                            label = stringResource(R.string.auth_new_password_label),
+                            placeholder = stringResource(R.string.auth_password_hint),
                             isPassword = true,
                             passwordVisible = uiState.passwordVisible,
                             onTogglePasswordVisible = viewModel::togglePasswordVisible,
@@ -332,9 +355,9 @@ fun AuthScreen(
 
             LedgerPrimaryButton(
                 text = when (uiState.mode) {
-                    AuthMode.LOGIN -> "登录"
-                    AuthMode.REGISTER -> "验证并注册"
-                    AuthMode.RESET_PASSWORD -> "重置密码"
+                    AuthMode.LOGIN -> stringResource(R.string.auth_btn_login)
+                    AuthMode.REGISTER -> stringResource(R.string.auth_btn_register)
+                    AuthMode.RESET_PASSWORD -> stringResource(R.string.auth_btn_reset)
                 },
                 loading = uiState.isSubmitting || uiState.isVerifyingSubmitCaptcha,
                 enabled = uiState.canSubmit,
@@ -425,12 +448,12 @@ private fun AuthTabletBrandPane(modifier: Modifier = Modifier) {
         CampusLedgerLogoMark()
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                text = "轻账校园",
+                text = stringResource(R.string.app_name),
                 style = LedgerTheme.typography.pageTitle,
                 color = colors.textPrimary
             )
             Text(
-                text = "每一笔都清楚，月底不慌",
+                text = stringResource(R.string.app_slogan),
                 style = LedgerTheme.typography.body,
                 color = colors.textSecondary
             )
@@ -510,8 +533,8 @@ private fun EmailCodeField(
     LedgerTextField(
         value = code,
         onValueChange = onCodeChange,
-        label = "邮箱验证码",
-        placeholder = "请输入 6 位数字验证码",
+        label = stringResource(R.string.auth_code_label),
+        placeholder = stringResource(R.string.auth_code_hint),
         enabled = enabled,
         keyboardOptions = KeyboardOptions(
             keyboardType = KeyboardType.Number,
@@ -520,9 +543,9 @@ private fun EmailCodeField(
         keyboardActions = KeyboardActions(onNext = { onNext() }),
         trailing = {
             val label = when {
-                isSending -> "发送中…"
-                cooldownSeconds > 0 -> "${cooldownSeconds}s"
-                else -> "获取验证码"
+                isSending -> stringResource(R.string.loading)
+                cooldownSeconds > 0 -> stringResource(R.string.auth_resend_cooldown_fmt, cooldownSeconds)
+                else -> stringResource(R.string.auth_send_code)
             }
             InlineFieldActionButton(
                 text = label,

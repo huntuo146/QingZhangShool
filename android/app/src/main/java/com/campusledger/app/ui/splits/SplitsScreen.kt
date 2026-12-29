@@ -66,12 +66,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.campusledger.app.R
 import com.campusledger.app.core.AmountFormatter
 import com.campusledger.app.core.AppPermissions
 import com.campusledger.app.data.remote.dto.GroupSettlementOut
@@ -240,7 +242,7 @@ fun SplitsScreen(
         contentWindowInsets = WindowInsets(0),
         topBar = {
             LedgerLargeTopBar(
-                title = "分账",
+                title = stringResource(R.string.splits_title),
                 scrollBehavior = scrollBehavior,
                 actions = {
                     Box {
@@ -258,7 +260,7 @@ fun SplitsScreen(
                             shape = LedgerShapes.md
                         ) {
                             DropdownMenuItem(
-                                text = { Text("新建分账组", style = LedgerTheme.typography.body, color = colors.textPrimary) },
+                                text = { Text(stringResource(R.string.splits_new_group), style = LedgerTheme.typography.body, color = colors.textPrimary) },
                                 onClick = {
                                     showOverflowMenu = false
                                     showCreateGroupSheet = true
@@ -1047,6 +1049,7 @@ private fun GroupPickerSheet(
     val colors = LedgerTheme.colors
     val layout = LedgerTheme.layout
     val isPrivate = LedgerTheme.isPrivacyMode
+    val activeCurrency = LedgerTheme.currency
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = colors.sheet,
@@ -1061,14 +1064,14 @@ private fun GroupPickerSheet(
                 .padding(bottom = LedgerSpacing.s24),
             verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s16)
         ) {
-            LedgerSheetPickerHeader(title = "分账组", onClose = onDismiss)
+            LedgerSheetPickerHeader(title = stringResource(R.string.splits_title), onClose = onDismiss)
             LedgerCardList {
                 groups.forEachIndexed { idx, group ->
                     val isSelected = group.id == selectedGroupId
                     val totalStr = if (isPrivate) {
-                        "${AmountFormatter.CURRENCY}${AmountFormatter.MASK}"
+                        "${activeCurrency.symbol}${AmountFormatter.MASK}"
                     } else {
-                        AmountFormatter.formatAbsolute(group.unsettledTotalCents)
+                        AmountFormatter.formatAbsolute(group.unsettledTotalCents, currency = activeCurrency)
                     }
                     Row(
                         modifier = Modifier

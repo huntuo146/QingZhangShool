@@ -14,6 +14,7 @@ class DailyReminderReceiver : BroadcastReceiver() {
         val ctx = context?.applicationContext ?: context ?: return
         val prefs = runCatching { SecurePrefs(ctx) }.getOrNull() ?: return
         if (!prefs.dailyReminderEnabled) return
-        runCatching { LedgerNotifier(ctx).showDailyReminder(ctx) }
+        val localizedCtx = LocaleContextHelper.wrapWithPrefs(ctx)
+        runCatching { LedgerNotifier(localizedCtx).showDailyReminder(localizedCtx) }
     }
 }

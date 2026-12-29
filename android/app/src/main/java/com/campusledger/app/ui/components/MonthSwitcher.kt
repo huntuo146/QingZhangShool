@@ -41,11 +41,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.campusledger.app.R
 import com.campusledger.app.core.AmountFormatter
+import com.campusledger.app.core.CurrencySpec
 import com.campusledger.app.core.MoneyFormat
 import com.campusledger.app.ui.theme.LedgerShapes
 import com.campusledger.app.ui.theme.LedgerSpacing
@@ -305,11 +308,12 @@ fun BudgetSettingSheet(
     onSave: (limitCents: Int, warningPercent: Int) -> Unit
 ) {
     val colors = LedgerTheme.colors
+    val currency = LedgerTheme.currency
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var amountText by remember(initialBudgetCents) {
+    var amountText by remember(initialBudgetCents, currency.code) {
         mutableStateOf(
             if (initialBudgetCents > 0) {
-                MoneyFormat.formatCents(initialBudgetCents, withSymbol = false)
+                MoneyFormat.formatCents(initialBudgetCents, withSymbol = false, currency = currency)
                     .removeSuffix(".00")
             } else {
                 ""
@@ -319,6 +323,10 @@ fun BudgetSettingSheet(
     var warningPercent by remember(initialWarningPercent) { mutableIntStateOf(initialWarningPercent) }
     var focused by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf<String?>(null) }
+    val presets = remember(currency.code) { buildBudgetPresets(currency) }
+    val placeholderMajor = remember(currency.code) {
+        (currency.defaultBudgetCents / 100L).toString()
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -337,7 +345,10 @@ fun BudgetSettingSheet(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s16)
         ) {
-            LedgerSheetPickerHeader(title = "设置 $monthLabel 总预算", onClose = onDismiss)
+            LedgerSheetPickerHeader(
+                title = "${stringResource(R.string.settings_monthly_budget)} · $monthLabel",
+                onClose = onDismiss
+            )
 
             // 居中大金额输入
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -346,7 +357,7 @@ fun BudgetSettingSheet(
                     horizontalArrangement = Arrangement.Center
                 ) {
                     Text(
-                        text = AmountFormatter.CURRENCY,
+                        text = currency.symbol,
                         style = LedgerTheme.typography.heroCurrency,
                         color = colors.textSecondary,
                         modifier = Modifier.alignByBaseline()
@@ -355,7 +366,11 @@ fun BudgetSettingSheet(
                     BasicTextField(
                         value = amountText,
                         onValueChange = { raw ->
-                            val clean = raw.filter { it.isDigit() || it == '.' }.take(10)
+                            val clean = if (currency.isZeroDecimal) {
+                                raw.filter { it.isDigit() }.take(10)
+                            } else {
+                                raw.filter { it.isDigit() || it == '.' }.take(10)
+                            }
                             amountText = clean
                             errorText = null
                         },
@@ -365,7 +380,9 @@ fun BudgetSettingSheet(
                             textAlign = TextAlign.Center
                         ),
                         cursorBrush = SolidColor(colors.brand),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = if (currency.isZeroDecimal) KeyboardType.Number else KeyboardType.Decimal
+                        ),
                         modifier = Modifier
                             .width(200.dp)
                             .alignByBaseline()
@@ -374,7 +391,7 @@ fun BudgetSettingSheet(
                             Box(contentAlignment = Alignment.Center) {
                                 if (amountText.isEmpty()) {
                                     Text(
-                                        text = "2000",
+                                        text = placeholderMajor,
                                         style = LedgerTheme.typography.heroAmount,
                                         color = colors.textDisabled
                                     )
@@ -401,22 +418,21 @@ fun BudgetSettingSheet(
                 }
             }
 
-            // 快捷金额
+            // 快捷金额（按当前币种量级生成）
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                listOf("1000" to "¥1,000", "1500" to "¥1,500", "2000" to "¥2,000", "2500" to "¥2,500", "3000" to "¥3,000")
-                    .forEach { (raw, display) ->
-                        FilterPill(
-                            label = display,
-                            selected = amountText == raw,
-                            onClick = {
-                                amountText = raw
-                                errorText = null
-                            }
-                        )
-                    }
+                presets.forEach { (raw, display) ->
+                    FilterPill(
+                        label = display,
+                        selected = amountText == raw,
+                        onClick = {
+                            amountText = raw
+                            errorText = null
+                        }
+                    )
+                }
             }
 
             // 预警阈值
@@ -425,7 +441,7 @@ fun BudgetSettingSheet(
                 verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s8)
             ) {
                 Text(
-                    text = "提前预警线（达到该比例在洞察页提示）",
+                    text = stringResource(R.string.settings_warning_threshold),
                     style = LedgerTheme.typography.groupHeader,
                     color = colors.textSecondary
                 )
@@ -438,13 +454,17 @@ fun BudgetSettingSheet(
             }
 
             LedgerPrimaryButton(
-                text = "保存预算",
+                text = stringResource(R.string.common_save),
                 loading = isSaving,
                 height = 52.dp,
                 onClick = {
-                    val cents = MoneyFormat.parseYuanToCents(amountText)
+                    val cents = MoneyFormat.parseAmountToIntCents(amountText, currency)
                     if (cents == null || cents <= 0) {
-                        errorText = "请输入大于 0 的金额，最多两位小数"
+                        errorText = if (currency.isZeroDecimal) {
+                            "Please enter a positive whole number"
+                        } else {
+                            "请输入大于 0 的金额，最多两位小数"
+                        }
                     } else {
                         onSave(cents, warningPercent)
                     }
@@ -452,5 +472,30 @@ fun BudgetSettingSheet(
                 modifier = Modifier.fillMaxWidth()
             )
         }
+    }
+}
+
+private fun buildBudgetPresets(currency: CurrencySpec): List<Pair<String, String>> {
+    val baseMajor = (currency.defaultBudgetCents / 100L).coerceAtLeast(100L)
+    val rawMajors = when (currency.code) {
+        "CNY", "HKD", "MOP" -> listOf(1000L, 1500L, 2000L, 2500L, 3000L)
+        "TWD" -> listOf(5000L, 8000L, 10000L, 15000L, 20000L)
+        "JPY" -> listOf(50000L, 80000L, 100000L, 120000L, 150000L)
+        "KRW" -> listOf(400000L, 600000L, 800000L, 1000000L, 1200000L)
+        "USD", "EUR", "GBP", "CHF", "SGD", "AUD", "CAD", "NZD" -> listOf(300L, 500L, 800L, 1000L, 1500L)
+        else -> listOf(
+            (baseMajor * 6) / 10,
+            baseMajor,
+            (baseMajor * 13) / 10,
+            (baseMajor * 16) / 10,
+            baseMajor * 2
+        ).map { it.coerceAtLeast(10L) }.distinct()
+    }
+    return rawMajors.map { major ->
+        major.toString() to AmountFormatter.formatAbsolute(
+            cents = major * 100L,
+            currency = currency,
+            omitZeroDecimals = true
+        )
     }
 }

@@ -211,9 +211,9 @@ location / {
     proxy_set_header X-Forwarded-Proto $scheme;
 
     proxy_connect_timeout 15s;
-    proxy_read_timeout 130s;
-    proxy_send_timeout 130s;
-    send_timeout 130s;
+    proxy_read_timeout 180s;
+    proxy_send_timeout 180s;
+    send_timeout 180s;
 
     client_max_body_size 60m;
 }
@@ -222,8 +222,8 @@ location / {
 关键参数说明：
 
 - `client_max_body_size 60m;`：账单 CSV / XLSX 上传上限为 50MB（预留 10MB multipart 边界余量），后端流式解析完成后即刻销毁临时文件；小票图片上传上限保持 10MB。
-- `proxy_read_timeout 130s;`：AI 分析与大账单解析需要较长时间，130 秒留足余量，避免 504。
-- `proxy_send_timeout 130s;`：上传 50MB 大账单文件时不会提前断连。
+- `proxy_read_timeout 180s;`：AI 分析与大账单解析需要较长时间，180 秒为网关层留足余量，避免 504（当前代码侧超时仍低于 180s：后端 AI `120s` / 视觉 OCR `45s`、客户端读 `135s` / 写 `120s`，如需端到端接近 180s 需同步调整）。
+- `proxy_send_timeout 180s;`：上传 50MB 大账单文件与发送长请求时不会提前断连。
 - `X-Forwarded-For` / `X-Forwarded-Proto`：让 FastAPI 获知真实客户端 IP 与 HTTPS 协议。
 
 > 一个 server 块中只保留一个 `location /`。如果宝塔已生成同名配置，请替换而不是追加，否则 Nginx 会报重复 location。
@@ -235,7 +235,7 @@ curl -I https://ledger.yourdomain.com/health
 curl https://ledger.yourdomain.com/health
 ```
 
-浏览器访问 `https://ledger.yourdomain.com/docs` 可打开 FastAPI 文档。
+生产环境建议通过 `ENABLE_DOCS=false` 或在 Nginx 中屏蔽 `/docs`、`/redoc`、`/openapi.json`；仅在本地调试时开启 FastAPI 交互文档。
 
 ### 4.5 网络与安全确认
 
@@ -332,7 +332,7 @@ docker compose start
 | 构建卡在 apt / pip | 确认 Docker 镜像加速；切换 `BASE_IMAGE` 或 `APT_MIRROR` |
 | 容器启动即退出 | 看日志中的数据库路径、依赖或端口错误 |
 | OCR 慢或内存高 | 确认只有一个 Worker；`docker stats`；保留 2GB Swap |
-| AI 分析等待后失败 | Nginx 90s 超时、后端 45s 上游超时；检查自定义 AI 地址与 Key |
+| AI 分析等待后失败 | 核对 Nginx `180s` 超时、后端 AI 上游 `120s`（模型探测 `20s`）/ 视觉 OCR `45s` 与客户端读 `135s` 超时；检查自定义 AI 地址与 Key |
 | 登录突然全部失效 | 检查 `data/.jwt_secret` 是否被误删或覆盖 |
 
 ### 5.6 上线前检查清单
@@ -342,7 +342,7 @@ docker compose start
 - [ ] `curl http://127.0.0.1:8000/health` 返回 `status=ok`。
 - [ ] `ss -lntp | grep 8000` 只显示 `127.0.0.1:8000`。
 - [ ] HTTPS 证书已签发并开启强制 HTTPS。
-- [ ] `client_max_body_size 60m;`、`proxy_read_timeout 130s;`、`proxy_send_timeout 130s;` 已配置。
+- [ ] `client_max_body_size 60m;`、`proxy_connect_timeout 15s;`、`proxy_read_timeout 180s;`、`proxy_send_timeout 180s;`、`send_timeout 180s;` 已配置。
 - [ ] 安全组未放行 8000。
 - [ ] `data/campus_ledger.db` 与 `data/.jwt_secret` 已纳入备份。
 - [ ] `docker stats --no-stream` 内存占用在 800MiB 限制内。

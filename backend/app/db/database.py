@@ -130,6 +130,23 @@ def _migrate_users_email_columns(engine: Engine) -> None:
         )
 
 
+def _migrate_transactions_currency(engine: Engine) -> None:
+    """幂等轻量列迁移：为历史 transactions 表补可空 currency 列（NULL 表示跟随默认货币）。"""
+    with engine.begin() as connection:
+        if engine.dialect.name != "sqlite":
+            return
+        columns = _sqlite_existing_columns(connection, "transactions")
+        if not columns:
+            return
+        if "currency" not in columns:
+            connection.exec_driver_sql(
+                "ALTER TABLE transactions ADD COLUMN currency VARCHAR(8) DEFAULT NULL"
+            )
+        connection.exec_driver_sql(
+            "CREATE INDEX IF NOT EXISTS ix_transactions_currency ON transactions (currency)"
+        )
+
+
 def init_db(target_engine: Engine | None = None) -> None:
     """创建全部数据表（幂等），并对历史库做轻量列迁移。"""
     from app.db import models  # noqa: F401  导入以注册全部模型
@@ -138,6 +155,7 @@ def init_db(target_engine: Engine | None = None) -> None:
     Base.metadata.create_all(bind=engine)
     _migrate_ai_reports_title(engine)
     _migrate_transactions_tags_json(engine)
+    _migrate_transactions_currency(engine)
     _migrate_split_bills_synced_transaction_id(engine)
     _migrate_users_email_columns(engine)
 

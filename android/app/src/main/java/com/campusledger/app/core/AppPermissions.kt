@@ -153,6 +153,49 @@ object AppPermissions {
         }
     }
 
+    fun localizedTitle(context: Context, spec: AppPermissionSpec): String = when (spec.key) {
+        AppPermissionKey.CAMERA -> context.getString(com.campusledger.app.R.string.perm_camera_title)
+        AppPermissionKey.MEDIA_IMAGES -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.getString(com.campusledger.app.R.string.perm_media_title)
+        } else {
+            context.getString(com.campusledger.app.R.string.perm_storage_title)
+        }
+        AppPermissionKey.NOTIFICATIONS -> context.getString(com.campusledger.app.R.string.perm_notif_title)
+    }
+
+    fun localizedShortLabel(context: Context, spec: AppPermissionSpec): String = when (spec.key) {
+        AppPermissionKey.CAMERA -> context.getString(com.campusledger.app.R.string.perm_camera_short)
+        AppPermissionKey.MEDIA_IMAGES -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.getString(com.campusledger.app.R.string.perm_media_short)
+        } else {
+            context.getString(com.campusledger.app.R.string.perm_storage_short)
+        }
+        AppPermissionKey.NOTIFICATIONS -> context.getString(com.campusledger.app.R.string.perm_notif_short)
+    }
+
+    fun localizedUsage(context: Context, spec: AppPermissionSpec): String = when (spec.key) {
+        AppPermissionKey.CAMERA -> context.getString(com.campusledger.app.R.string.perm_camera_usage)
+        AppPermissionKey.MEDIA_IMAGES -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.getString(com.campusledger.app.R.string.perm_media_usage)
+        } else {
+            context.getString(com.campusledger.app.R.string.perm_storage_usage)
+        }
+        AppPermissionKey.NOTIFICATIONS -> context.getString(com.campusledger.app.R.string.perm_notif_usage)
+    }
+
+    fun localizedDeniedImpact(context: Context, spec: AppPermissionSpec): String = when (spec.key) {
+        AppPermissionKey.CAMERA -> context.getString(com.campusledger.app.R.string.perm_camera_impact)
+        AppPermissionKey.MEDIA_IMAGES -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.getString(com.campusledger.app.R.string.perm_media_impact)
+        } else {
+            context.getString(com.campusledger.app.R.string.perm_storage_impact)
+        }
+        AppPermissionKey.NOTIFICATIONS -> context.getString(com.campusledger.app.R.string.perm_notif_impact)
+    }
+
+    fun formatLocalizedDeniedNames(context: Context, deniedSpecs: List<AppPermissionSpec>): String =
+        deniedSpecs.joinToString(" / ") { localizedShortLabel(context, it) }
+
     /** 汇总被拒绝权限的名称，如「相机、相册图片」。 */
     fun formatDeniedNames(deniedSpecs: List<AppPermissionSpec>): String =
         deniedSpecs.joinToString("、") { it.shortLabel }

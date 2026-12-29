@@ -94,6 +94,15 @@ class PeriodHighlightBillOut(BaseModel):
     amount_cents: int
 
 
+class OtherCurrencyTotalOut(BaseModel):
+    """未计入主币种预算的异币种小计。"""
+
+    currency: str
+    expense_cents: int
+    income_cents: int
+    count: int
+
+
 class PeriodAnalyticsOut(BaseModel):
     """年度 / 学期账单总结完整响应。"""
 
@@ -101,6 +110,7 @@ class PeriodAnalyticsOut(BaseModel):
     period_label: str
     start_month: str
     end_month: str
+    default_currency: str = "CNY"
     total_expense_cents: int
     total_income_cents: int
     net_balance_cents: int
@@ -111,12 +121,14 @@ class PeriodAnalyticsOut(BaseModel):
     top_merchants: list[PeriodMerchantOut] = Field(default_factory=list)
     max_expense_bill: PeriodHighlightBillOut | None = None
     most_expensive_day: DailySpendPoint | None = None
+    other_currency_totals: list[OtherCurrencyTotalOut] = Field(default_factory=list)
 
 
 class MonthlyAnalyticsOut(BaseModel):
     """月度消费洞察完整响应。"""
 
     year_month: str
+    default_currency: str = "CNY"
     total_expense_cents: int
     total_income_cents: int
     net_balance_cents: int
@@ -130,3 +142,4 @@ class MonthlyAnalyticsOut(BaseModel):
     anomalies: list[AnomalyItemOut]
     forecast: ForecastOut
     category_budgets: list[CategoryBudgetProgressOut] = Field(default_factory=list)
+    other_currency_totals: list[OtherCurrencyTotalOut] = Field(default_factory=list)

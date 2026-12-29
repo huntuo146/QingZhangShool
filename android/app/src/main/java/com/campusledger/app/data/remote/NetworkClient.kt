@@ -2,6 +2,8 @@ package com.campusledger.app.data.remote
 
 import com.campusledger.app.BuildConfig
 import com.campusledger.app.core.AppPreferences
+import com.campusledger.app.core.CurrencyCatalog
+import com.campusledger.app.core.LocaleCatalog
 import com.campusledger.app.core.UrlNormalizer
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -67,6 +69,34 @@ class DynamicBaseUrlInterceptor(
         val configured = prefs.serverBaseUrl
         val normalized = UrlNormalizer.normalizeBaseUrl(configured).getOrNull() ?: configured
         return normalized.toHttpUrlOrNull()
+    }
+}
+
+/**
+ * 语言与默认货币请求头拦截器：每次请求实时附带 `Accept-Language` 与 `X-Default-Currency`，
+ * 供后端洞察防错加、AI 消费顾问报告、分账群发结算文案及默认月预算对齐当前偏好。
+ */
+class LocaleAndCurrencyInterceptor(
+    private val prefs: AppPreferences
+) : Interceptor {
+
+    override fun intercept(chain: Interceptor.Chain): Response {
+        val original = chain.request()
+        val languageTag = LocaleCatalog.normalizeTag(prefs.appLanguage)
+        val currencyCode = CurrencyCatalog.resolve(prefs.defaultCurrencyCode).code
+        val builder = original.newBuilder()
+        if (original.header(HEADER_ACCEPT_LANGUAGE) == null) {
+            builder.header(HEADER_ACCEPT_LANGUAGE, languageTag)
+        }
+        if (original.header(HEADER_DEFAULT_CURRENCY) == null) {
+            builder.header(HEADER_DEFAULT_CURRENCY, currencyCode)
+        }
+        return chain.proceed(builder.build())
+    }
+
+    companion object {
+        const val HEADER_ACCEPT_LANGUAGE = "Accept-Language"
+        const val HEADER_DEFAULT_CURRENCY = "X-Default-Currency"
     }
 }
 
@@ -227,6 +257,7 @@ class NetworkClient(
         .connectionPool(ConnectionPool(5, 3, TimeUnit.MINUTES))
         .cookieJar(InMemoryBackendCookieJar())
         .retryOnConnectionFailure(true)
+        .addInterceptor(LocaleAndCurrencyInterceptor(prefs))
         .addInterceptor(AuthInterceptor(prefs) { _unauthorizedEvents.tryEmit(Unit) })
         .addInterceptor(DynamicBaseUrlInterceptor(prefs))
         .addInterceptor(TransientNetworkRetryInterceptor(maxRetries = 2, baseBackoffMs = 300L))

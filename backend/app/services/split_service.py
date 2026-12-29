@@ -7,6 +7,12 @@ import json
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.i18n import (
+    DEFAULT_CURRENCY,
+    DEFAULT_LOCALE,
+    currency_step_cents,
+    format_split_share_text,
+)
 from app.db.models import SplitBill, SplitGroup, SplitItem, SplitSettlement
 from app.schemas.splits import (
     GroupSettlementOut,
@@ -27,12 +33,22 @@ def calculate_bill_shares(
     items: list[SplitItemInput],
     extra_fee_cents: int,
     member_order: list[str],
+    *,
+    step_cents: int = 1,
 ) -> tuple[int, dict[str, int]]:
-    """按整数分精确分摊商品与附加费/满减，返回 (实付总额, 每人应付)。"""
+    """按整数步长精确分摊商品与附加费/满减（0 位小数币种步长为 100 分），返回 (实付总额, 每人应付)。"""
     if not member_order:
         raise ValueError("分账组成员列表为空")
     if not items:
         raise ValueError("至少需要一件商品")
+
+    effective_step = (
+        step_cents
+        if step_cents > 1
+        and int(extra_fee_cents) % step_cents == 0
+        and all(int(item.price_cents) % step_cents == 0 for item in items)
+        else 1
+    )
 
     member_index = {name: index for index, name in enumerate(member_order)}
     subtotal = {name: 0 for name in member_order}
@@ -51,9 +67,10 @@ def calculate_bill_shares(
             raise ValueError("每个商品至少需要 1 位参与者")
 
         ordered = sorted(participants, key=lambda name: member_index[name])
-        base, remainder = divmod(int(item.price_cents), len(ordered))
+        price_units = int(item.price_cents) // effective_step
+        base, remainder = divmod(price_units, len(ordered))
         for index, member in enumerate(ordered):
-            subtotal[member] += base + (1 if index < remainder else 0)
+            subtotal[member] += (base + (1 if index < remainder else 0)) * effective_step
 
     items_sum = sum(subtotal.values())
     total_cents = items_sum + int(extra_fee_cents)
@@ -64,16 +81,16 @@ def calculate_bill_shares(
     if extra_fee_cents != 0 and items_sum > 0:
         active = [member for member in member_order if subtotal[member] > 0]
         sign = 1 if extra_fee_cents > 0 else -1
-        abs_extra = abs(int(extra_fee_cents))
+        abs_extra_units = abs(int(extra_fee_cents)) // effective_step
         allocated: dict[str, int] = {}
         remainders: dict[str, int] = {}
         for member in active:
             quotient, remainder = divmod(
-                abs_extra * subtotal[member], items_sum
+                abs_extra_units * subtotal[member], items_sum
             )
             allocated[member] = quotient
             remainders[member] = remainder
-        remaining = abs_extra - sum(allocated.values())
+        remaining = abs_extra_units - sum(allocated.values())
         if remaining > 0:
             ranked = sorted(
                 active,
@@ -82,7 +99,7 @@ def calculate_bill_shares(
             for member in ranked[:remaining]:
                 allocated[member] += 1
         for member in active:
-            per_person[member] += sign * allocated[member]
+            per_person[member] += sign * allocated[member] * effective_step
 
     result = {member: per_person.get(member, 0) for member in member_order}
     if sum(result.values()) != total_cents:
@@ -184,9 +201,15 @@ def _load_group_items(db: Session, bill_id: int) -> list[SplitItem]:
 
 
 def compute_group_settlement(
-    db: Session, user_id: int, group: SplitGroup
+    db: Session,
+    user_id: int,
+    group: SplitGroup,
+    *,
+    locale: str = DEFAULT_LOCALE,
+    currency_code: str = DEFAULT_CURRENCY,
 ) -> GroupSettlementOut:
     """实时聚合未结清账单与未归档还款，产出最少转账清账方案。"""
+    step_cents = currency_step_cents(currency_code)
     members = [str(member) for member in json.loads(group.members_json or "[]")]
     member_order = list(members)
     balances = {member: 0 for member in member_order}
@@ -217,7 +240,7 @@ def compute_group_settlement(
             for item in items
         ]
         total_cents, shares = calculate_bill_shares(
-            item_inputs, bill.extra_fee_cents, member_order
+            item_inputs, bill.extra_fee_cents, member_order, step_cents=step_cents
         )
         if bill.payer_name not in balances:
             balances[bill.payer_name] = 0
@@ -269,18 +292,17 @@ def compute_group_settlement(
         for settlement in settlements
     ]
 
-    lines = [
-        f"【{group.name}】本期未结清账单 {len(bills)} 笔，合计 ¥{_format_yuan(unsettled_total_cents)}",
-        f"优化前 {naive_transfer_count} 笔，优化后 {len(transfers)} 笔：",
-    ]
-    if transfers:
-        lines.extend(
-            f"• {transfer.from_member} → {transfer.to_member}：¥{_format_yuan(transfer.amount_cents)}"
-            for transfer in transfers
-        )
-    else:
-        lines.append("本期已全部结清")
-    share_text = "\n".join(lines)
+    share_text = format_split_share_text(
+        group_name=group.name,
+        bill_count=len(bills),
+        unsettled_total_cents=unsettled_total_cents,
+        transfers=[
+            (t.from_member, t.to_member, t.amount_cents) for t in transfers
+        ],
+        naive_transfer_count=naive_transfer_count,
+        locale=locale,
+        currency_code=currency_code,
+    )
 
     return GroupSettlementOut(
         group_id=group.id,
