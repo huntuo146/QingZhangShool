@@ -245,8 +245,9 @@ fun AiAdvisorScreen(
         }
     }
 
-    val localizedMonthLabel = remember(uiState.selectedMonth, LedgerTheme.languageTag) {
-        formatLocalizedYearMonth(uiState.selectedMonth, LedgerTheme.languageTag)
+    val aiLanguageTag = LedgerTheme.languageTag
+    val localizedMonthLabel = remember(uiState.selectedMonth, aiLanguageTag) {
+        formatLocalizedYearMonth(uiState.selectedMonth, aiLanguageTag)
     }
 
     val configControlsContent: @Composable () -> Unit = {

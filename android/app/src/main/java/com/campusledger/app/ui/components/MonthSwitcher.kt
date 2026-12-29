@@ -258,10 +258,11 @@ private fun MonthPickerSheet(
                 }
             }
 
-            val monthLocale = remember(LedgerTheme.languageTag) {
-                LocaleCatalog.toJavaLocale(LedgerTheme.languageTag)
+            val sheetLangTag = LedgerTheme.languageTag
+            val monthLocale = remember(sheetLangTag) {
+                LocaleCatalog.toJavaLocale(sheetLangTag)
             }
-            val isCjk = LedgerTheme.languageTag.startsWith("zh") || LedgerTheme.languageTag == LocaleCatalog.TAG_JA
+            val isCjk = sheetLangTag.startsWith("zh") || sheetLangTag == LocaleCatalog.TAG_JA
             Column(verticalArrangement = Arrangement.spacedBy(LedgerSpacing.s8)) {
                 for (row in 0 until 3) {
                     Row(

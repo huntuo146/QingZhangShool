@@ -838,14 +838,14 @@ fun DailyTrendChart(
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                                 verticalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
-                                val tipDateText = remember(selectedMonth, selDay, LedgerTheme.languageTag) {
-                                    val tag = LedgerTheme.languageTag
-                                    if (tag.startsWith("zh") || tag.startsWith("ja")) {
+                                val tipLangTag = LedgerTheme.languageTag
+                                val tipDateText = remember(selectedMonth, selDay, tipLangTag) {
+                                    if (tipLangTag.startsWith("zh") || tipLangTag.startsWith("ja")) {
                                         "${selectedMonth.monthValue}月${selDay}日"
                                     } else {
                                         val date = java.time.LocalDate.of(selectedMonth.year, selectedMonth.monthValue, selDay)
                                         java.time.format.DateTimeFormatter
-                                            .ofPattern("MMM d", java.util.Locale.forLanguageTag(tag))
+                                            .ofPattern("MMM d", java.util.Locale.forLanguageTag(tipLangTag))
                                             .format(date)
                                     }
                                 }
